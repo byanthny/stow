@@ -2,14 +2,15 @@ import AppKit
 import StowCore
 import SwiftUI
 
-/// The board header's owner control, separate from the profile menu: a filter icon whose menu lists All owners,
-/// each known owner with its count, and Add owner…. The board shows it while `AppStore.showsOwnerControl` says so.
+/// The board header's owner control, separate from the profile menu: a filter icon whose menu lists All
+/// organizations, each known owner with its count, and Add organization…. The board shows it while
+/// `AppStore.showsOwnerControl` says so.
 struct OwnerControl: View {
     let store: AppStore
     @Environment(\.stowTheme) private var theme
 
     var body: some View {
-        // Empty while All owners is selected, since the selection then names no owner.
+        // Empty while All organizations is selected, since the selection then names no owner.
         let selected = store.ownerSummaries.filter(\.isSelected).map(\.owner)
         // The icon fills in while a selection hides other owners' cards.
         let symbol = selected.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
@@ -18,9 +19,10 @@ struct OwnerControl: View {
             .overlay {
                 let owners = selected.joined(separator: ", ")
                 PullDownMenu(
-                    provider: menu, label: "Owners", identifier: "board.ownerMenu",
-                    toolTip: owners.isEmpty ? "Owners" : "Owners: \(owners)", help: "Chooses whose pull requests show",
-                    value: owners.isEmpty ? "All owners" : owners, covers: true
+                    provider: menu, label: "Organizations", identifier: "board.ownerMenu",
+                    toolTip: owners.isEmpty ? "Organizations" : "Organizations: \(owners)",
+                    help: "Chooses whose pull requests show", value: owners.isEmpty ? "All organizations" : owners,
+                    covers: true
                 ).frame(minWidth: 22, minHeight: 22)
             }
     }
@@ -38,14 +40,14 @@ struct OwnerControl: View {
         let sections: [[PullDownMenu.Item]] = [
             [
                 PullDownMenu.Item(
-                    title: "All owners", state: store.base.ownerSelection.isAll ? .on : .off
+                    title: "All organizations", state: store.base.ownerSelection.isAll ? .on : .off
                 ) { [store] in
                     store.setOwnerSelection(OwnerSelection())
                 }
             ],
             owners,
             [
-                PullDownMenu.Item(title: "Add owner…") { [store] in
+                PullDownMenu.Item(title: "Add organization…") { [store] in
                     guard let login = AddOwnerPrompt.run(appearance: appearance) else { return }
                     store.setOwnerSelection(store.base.ownerSelection.adding(login))
                 }
@@ -55,8 +57,8 @@ struct OwnerControl: View {
     }
 }
 
-/// Add owner…: asks for the GitHub login of an owner, such as one with no cards yet, and says why a login can't be
-/// used.
+/// Add organization…: asks for the GitHub login of an owner, such as one with no cards yet, and says why a login
+/// can't be used.
 enum AddOwnerPrompt {
     /// Asks until the person enters a GitHub login or cancels. A login that can't be used asks again, saying why
     /// and keeping what was typed. Returns nil when cancelled.
@@ -70,7 +72,7 @@ enum AddOwnerPrompt {
             field.setAccessibilityLabel("GitHub login")
             field.setAccessibilityIdentifier("owners.addOwner.login")
             let choice = StowAlert.run(
-                "Add owner", problem ?? "Enter the GitHub login of an organization or user.",
+                "Add organization", problem ?? "Enter the GitHub login of an organization or user.",
                 buttons: ["Add", "Cancel"], accessory: field, appearance: appearance)
             guard choice == 0 else { return nil }
             login = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)

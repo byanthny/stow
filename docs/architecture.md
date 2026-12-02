@@ -37,7 +37,7 @@ Deleting a profile moves its folder to the Trash; the first profile is moved int
 
 A profile folder Stow has not seen before opens with GitHub and accessories off and no saved `gh` location. Each profile remembers the login it last refreshed as. A refresh that answers as a different login is discarded and pauses the profile until the user chooses **Use X here**, which clears that profile's cached pull requests, details, and dismissals and keeps pins and notes.
 
-Owners are the repository owners in pull request references, compared ignoring case. Each profile saves an owner selection that changes only what is visible; classification, warnings, pins, and refreshes are unaffected. Grouping and order are per-profile board layout settings. See the [profile design](profiles.md).
+Owners are the repository owners in pull request references, compared ignoring case. The interface calls them organizations. Each profile saves an owner selection that changes only what is visible; classification, warnings, pins, and refreshes are unaffected. Grouping and order are per-profile board layout settings. See the [profile design](profiles.md).
 
 ## GitHub reads
 

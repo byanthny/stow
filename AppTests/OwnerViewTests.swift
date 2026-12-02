@@ -244,7 +244,7 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertTrue(persisted.boardLayout.hidesNotesForHiddenOwners)
         XCTAssertEqual(persisted.notes.count, notes.count)
 
-        // All owners hides nothing.
+        // All organizations hides nothing.
         store.setOwnerSelection(OwnerSelection())
         XCTAssertEqual(store.visibleNotes.map(\.id), notes.map(\.id))
         XCTAssertNil(NotesHeading(store: store).detail)
@@ -343,10 +343,10 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertTrue(store.showsOwnerControl)
         let button = try await ownerButton(in: session)
         XCTAssertEqual(button.accessibilityIdentifier(), "board.ownerMenu")
-        XCTAssertEqual(button.accessibilityLabel(), "Owners")
-        XCTAssertEqual(button.accessibilityValue() as? String, "All owners")
-        XCTAssertEqual(button.toolTip, "Owners")
-        XCTAssertEqual(menuTitles(button), ["All owners", "", "acme (1)", "beta (1)", "", "Add owner…"])
+        XCTAssertEqual(button.accessibilityLabel(), "Organizations")
+        XCTAssertEqual(button.accessibilityValue() as? String, "All organizations")
+        XCTAssertEqual(button.toolTip, "Organizations")
+        XCTAssertEqual(menuTitles(button), ["All organizations", "", "acme (1)", "beta (1)", "", "Add organization…"])
         XCTAssertEqual(menuStates(button), [.on, .off, .off, .off])
 
         perform("beta (1)", in: button)
@@ -358,12 +358,12 @@ final class OwnerViewTests: XCTestCase {
             return button.accessibilityValue() as? String == "beta"
         }
         XCTAssertTrue(described)
-        XCTAssertEqual(button.toolTip, "Owners: beta")
+        XCTAssertEqual(button.toolTip, "Organizations: beta")
         perform("acme (1)", in: button)
         XCTAssertEqual(store.base.ownerSelection.owners, ["acme", "beta"])
         perform("beta (1)", in: button)
         XCTAssertEqual(store.base.ownerSelection.owners, ["acme"])
-        perform("All owners", in: button)
+        perform("All organizations", in: button)
         XCTAssertTrue(store.base.ownerSelection.isAll)
         XCTAssertEqual(menuStates(button), [.on, .off, .off, .off])
 
@@ -371,7 +371,7 @@ final class OwnerViewTests: XCTestCase {
         await client.answer(with: [acme, beta, card("beta", "kit", 3, "Synthetic second beta card")])
         await store.refresh()
         store.setOwnerOrder(.mostCards)
-        XCTAssertEqual(menuTitles(button), ["All owners", "", "beta (2)", "acme (1)", "", "Add owner…"])
+        XCTAssertEqual(menuTitles(button), ["All organizations", "", "beta (2)", "acme (1)", "", "Add organization…"])
     }
 
     func testOwnerGroupingSettingsPersist() async throws {

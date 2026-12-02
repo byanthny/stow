@@ -25,7 +25,7 @@ Before exporting notes or saving a full backup, Stow synchronizes live edits. If
 
 ## Profiles
 
-A backup, export, or import acts on the profile whose Settings window you use. A backup holds one profile's setup and never the profile list, names, or colors. Restoring replaces only that profile. Owner selection, grouping, order, and the owner-related settings travel in a backup with the board layout. A backup includes cached cards from every owner unless the profile keeps only its selected owners on disk; see [privacy](privacy.md#profiles).
+A backup, export, or import acts on the profile whose Settings window you use. A backup holds one profile's setup and never the profile list, names, or colors. Restoring replaces only that profile. The organization selection, grouping, order, and related settings travel in a backup with the board layout. A backup includes cached cards from every organization unless the profile keeps only its selected organizations on disk; see [privacy](privacy.md#profiles).
 
 ## Appearance configs
 

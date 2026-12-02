@@ -114,7 +114,7 @@ final class OwnerTests: XCTestCase {
         for login in ["a", "acme-labs", "Acme2", String(repeating: "a", count: 39)] {
             XCTAssertNil(OwnerSelection.problem(with: login), login)
         }
-        XCTAssertEqual(OwnerSelection.problem(with: ""), "Enter the owner’s GitHub login.")
+        XCTAssertEqual(OwnerSelection.problem(with: ""), "Enter the GitHub login of an organization or user.")
         XCTAssertEqual(
             OwnerSelection.problem(with: "a_b"), "A GitHub login uses only letters from A to Z, numbers, and hyphens.")
         XCTAssertEqual(
@@ -127,6 +127,7 @@ final class OwnerTests: XCTestCase {
         XCTAssertEqual(OwnerSelection(["acme"]).adding("Beta").owners, ["acme", "Beta"])
         XCTAssertEqual(OwnerSelection(["acme"]).adding("ACME").owners, ["acme"])
         XCTAssertEqual(OwnerSelection(["acme", "beta"]).toggling("ACME").owners, ["beta"])
-        XCTAssertTrue(OwnerSelection(["acme"]).toggling("acme").isAll, "Taking out the last owner selects All owners")
+        XCTAssertTrue(
+            OwnerSelection(["acme"]).toggling("acme").isAll, "Taking out the last owner selects All organizations")
     }
 }

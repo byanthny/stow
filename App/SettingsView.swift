@@ -158,40 +158,43 @@ private struct BoardSettingsView: View {
             SettingsToggle(
                 "Notes start collapsed",
                 isOn: Binding(get: { layout.notesStartCollapsed }, set: { store.setNotesStartCollapsed($0) }))
-            Text("Owners").font(theme.font(size: 11)).foregroundStyle(.secondary)
+            Text("Organizations").font(theme.font(size: 11)).foregroundStyle(.secondary)
+            Text("The GitHub organization or user each repository belongs to.")
+                .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SettingsToggle(
-                "Group by owner", identifier: "board.groupByOwner",
+                "Group by organization", identifier: "board.groupByOwner",
                 isOn: Binding(get: { layout.groupByOwner }, set: { store.setGroupByOwner($0) }))
             HStack {
-                Text("Owner order")
+                Text("Organization order")
                 Spacer()
                 Picker(
-                    "Owner order", selection: Binding(get: { layout.ownerOrder }, set: { store.setOwnerOrder($0) })
+                    "Organization order",
+                    selection: Binding(get: { layout.ownerOrder }, set: { store.setOwnerOrder($0) })
                 ) {
                     Text("A to Z").tag(BoardLayout.OwnerOrder.alphabetical)
                     Text("Most cards first").tag(BoardLayout.OwnerOrder.mostCards)
                 }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("board.ownerOrder")
             }.font(theme.font(size: 12))
             SettingsToggle(
-                "Always show owner control", identifier: "board.alwaysShowOwnerControl",
+                "Always show organization filter", identifier: "board.alwaysShowOwnerControl",
                 isOn: Binding(get: { layout.alwaysShowOwnerControl }, set: { store.setAlwaysShowOwnerControl($0) }))
             SettingsToggle(
-                "Hide notes linked to hidden owners", identifier: "board.hidesNotesForHiddenOwners",
+                "Hide notes linked to hidden organizations", identifier: "board.hidesNotesForHiddenOwners",
                 isOn: Binding(
                     get: { layout.hidesNotesForHiddenOwners }, set: { store.setHidesNotesForHiddenOwners($0) }))
             HStack {
                 Text(
-                    "Defaults: title shown; Needs you, Notes, Waiting; 3 pull requests per section; notes start collapsed; owners A to Z and not grouped; the owner control shows only when needed; owner filters never hide notes."
+                    "Defaults: title shown; Needs you, Notes, Waiting; 3 pull requests per section; notes start collapsed; organizations A to Z and not grouped; the organization filter shows only when needed; it never hides notes."
                 )
                 .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Reset") { store.resetBoardLayout() }.disabled(layout == BoardLayout())
             }
             SettingsToggle(
-                "Keep only selected owners on disk", identifier: "board.keepsOnlySelectedOwners",
+                "Keep only selected organizations on disk", identifier: "board.keepsOnlySelectedOwners",
                 isOn: Binding(
                     get: { store.base.keepsOnlySelectedOwners }, set: { store.setKeepsOnlySelectedOwners($0) }))
-            Text("Leaves other owners’ pull requests out of this profile’s files and backups. Pins are kept.")
+            Text("Leaves other organizations’ pull requests out of this profile’s files and backups. Pins are kept.")
                 .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Text("Keep merged and closed")

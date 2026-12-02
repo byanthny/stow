@@ -108,10 +108,10 @@ public func isNoteShown(linkedTo reference: PullRequestReference?, selection: Ow
 }
 
 extension OwnerSelection {
-    /// Why `login` can't be an owner in Add owner…, or nil when it is a GitHub login.
+    /// Why `login` can't be an owner in Add organization…, or nil when it is a GitHub login.
     public static func problem(with login: String) -> String? {
         if OwnerSelection.isValidLogin(login) { return nil }
-        if login.isEmpty { return "Enter the owner’s GitHub login." }
+        if login.isEmpty { return "Enter the GitHub login of an organization or user." }
         let usesAllowedCharacters = login.unicodeScalars.allSatisfy {
             $0 == "-" || ($0.isASCII && CharacterSet.alphanumerics.contains($0))
         }
@@ -124,7 +124,7 @@ extension OwnerSelection {
     public func adding(_ owner: String) -> OwnerSelection { OwnerSelection(owners + [owner]) }
 
     /// The selection with `owner` added, or taken out when it is selected. Taking out the last owner selects All
-    /// owners.
+    /// organizations.
     public func toggling(_ owner: String) -> OwnerSelection {
         guard contains(owner) else { return adding(owner) }
         return OwnerSelection(owners.filter { $0.caseInsensitiveCompare(owner) != .orderedSame })
