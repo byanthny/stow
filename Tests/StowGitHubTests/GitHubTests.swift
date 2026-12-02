@@ -256,7 +256,7 @@ struct GitHubTests {
     }
 
     @Test func reviewRequestSearchAsksForTwentyFiveAPageAndFollowsEveryPage() async throws {
-        // Twelve pages, past the ten the search followed when it asked for 100 at a time.
+        // Twelve pages of 25.
         let pages = 12
         var steps: [ScriptedTransport.Step] = [.init("StowViewer", try encoded(fixture()))]
         for page in 1...pages {
