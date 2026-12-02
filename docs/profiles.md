@@ -1,4 +1,4 @@
-# Profiles and owner views
+# Profiles and organization views
 
 Design approved by the owner on 2026-11-03, after a final security, privacy, and cost pass. It replaces the earlier proposal. It is implemented and not yet released; the [implementation plan](profiles-plan.md) records the work. Calls made during the design, rather than by the owner, are marked *(call)* so they are easy to revisit.
 
@@ -65,7 +65,7 @@ These count as failures even if everything else works:
 - Stow creates a first profile only for a new installation: no index and no profile data anywhere. It never creates empty state where it expected a profile, and never creates a new first profile while any profile data exists.
 - The index is written atomically with owner-only permissions, like `state.json`. An unreadable, corrupt, or newer index is preserved and never overwritten. Stow still finds every profile, lists them by name, opens the profile in the data folder (or the first listed profile if there is none), and offers **Reset profile list**, which moves the old index to a backup before writing a new one *(call)*. Until then, profile order and open windows are not saved.
 - If two profiles end up with the same name, for example after a Put Back, Stow numbers the later one on screen until it is renamed, without rewriting its files *(call)*.
-- New `AppState` fields decode with defaults. An older build ignores them and drops them on its next save. That resets display preferences and also turns off **Keep only selected owners on disk**, a privacy setting: the older build saves every owner's cards, and so does this one until the setting is turned on again.
+- New `AppState` fields decode with defaults. An older build ignores them and drops them on its next save. That resets display preferences and also turns off **Keep only selected organizations on disk**, a privacy setting: the older build saves every owner's cards, and so does this one until the setting is turned on again.
 
 ## One app, several open profiles
 
@@ -118,15 +118,15 @@ All of this section is an *(owner request)*.
 
 ## Owners
 
-- An owner is the repository owner in a pull request reference: an organization or a user. Owners compare ignoring case and display as GitHub returns them.
-- Each profile saves an owner selection: All owners, the default, or any set of owners. Changes save immediately.
-- An owner control in the board header, separate from the profile menu, lists All owners and each known owner with a checkmark and a count of its cards that are not dismissed. Known owners come from cached cards, pins, and the current selection. **Add owner…** accepts a GitHub login for an owner that has no cards yet *(call)*.
-- The owner control appears when GitHub is on and the profile's cards come from more than one owner, and whenever a selection other than All owners is active, so a filter never hides cards silently. Settings → Board → **Always show owner control** can make it always visible *(call)*.
+- An owner is the repository owner in a pull request reference: an organization or a user. Owners compare ignoring case and display as GitHub returns them. Menus and Settings call them organizations.
+- Each profile saves an owner selection: **All organizations**, the default, or any set of owners. Changes save immediately.
+- An organization filter in the board header (the owner control in code), separate from the profile menu, lists **All organizations** and each known owner with a checkmark and a count of its cards that are not dismissed. Known owners come from cached cards, pins, and the current selection. **Add organization…** accepts a GitHub login for an owner that has no cards yet *(call)*.
+- The organization filter appears when GitHub is on and the profile's cards come from more than one owner, and whenever a selection other than All organizations is active, so a filter never hides cards silently. Settings → Board → **Always show organization filter** can make it always visible *(call)*.
 - The selection only changes what is visible. Refresh, dismissals, and pins are unaffected, and classification is identical in every view. GitHub warnings, incomplete-data messages, and account mismatches always show.
-- A per-profile setting, off by default, keeps only the selected owners' pull requests on disk, plus pins *(call)*. With it on, the profile's files and backups leave out other owners' cards, the owner control shows counts for other owners only from the latest refresh, and adding an owner refreshes at once.
+- A per-profile setting, off by default, keeps only the selected owners' pull requests on disk, plus pins *(call)*. With it on, the profile's files and backups leave out other owners' cards, the organization filter shows counts for other owners only from the latest refresh, and adding an owner refreshes at once.
 - Pinned cards stay visible whatever the selection, because pinning is an explicit choice made in that profile *(call)*.
 - An owner that disappears, for example after an organization rename, stays in the selection with a count of zero until the user removes it.
-- Board layout gains **Group by owner**, off by default, and **Owner order**, A to Z by default or most cards first. With grouping on, each pull-request section shows owner subheadings with counts. Cards keep their existing order within each owner, and Show more still counts cards per section *(call)*.
+- Board layout gains **Group by organization**, off by default, and **Organization order**, A to Z by default or most cards first. With grouping on, each pull-request section shows organization subheadings with counts. Cards keep their existing order within each owner, and Show more still counts cards per section *(call)*.
 
 ## Notes and owner filters
 
@@ -176,7 +176,7 @@ A read-only spike on 2026-11-03 used `gh` 2.96.0 with temporary config folders a
 1. Profile index, per-profile folders and locks, the instance lock, and the upgrade path, with no visible change for one profile.
 2. Profile sessions: per-profile themes, windows keyed by profile, hide, show, close, and open, menus, the Dock menu, per-profile Settings, and profile management.
 3. GitHub per profile: per-profile opt-in and the account-mismatch flow.
-4. Owners: the selection, the owner control, grouping and order, and the notes setting.
+4. Owners: the selection, the organization filter, grouping and order, and the notes setting.
 5. Documentation and verification updates.
 
 Each step leaves the app working and ships on its own. The [implementation plan](profiles-plan.md) breaks the steps into tasks.
