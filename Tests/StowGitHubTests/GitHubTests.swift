@@ -255,6 +255,49 @@ struct GitHubTests {
         #expect(await transport.count == 4)
     }
 
+    @Test func reviewRequestSearchAsksForTwentyFiveAPageAndFollowsEveryPage() async throws {
+        // Twelve pages, past the ten the search followed when it asked for 100 at a time.
+        let pages = 12
+        var steps: [ScriptedTransport.Step] = [.init("StowViewer", try encoded(fixture()))]
+        for page in 1...pages {
+            let next =
+                page < pages
+                ? #"{"hasNextPage":true,"endCursor":"search-\#(page + 1)"}"#
+                : #"{"hasNextPage":false,"endCursor":null}"#
+            let response = json(#"{"data":{"search":{"issueCount":300,"nodes":[],"pageInfo":\#(next)}}}"#)
+            steps.append(.init("StowReviewRequests", response, cursor: page == 1 ? nil : "search-\(page)"))
+        }
+        let transport = ScriptedTransport(steps)
+        let result = try await GHClient(transport: transport).refresh(pins: [], previous: [])
+        #expect(result.isComplete)
+        let searches = await transport.queries.filter { $0.contains("StowReviewRequests") }
+        #expect(searches.count == pages)
+        #expect(searches.allSatisfy { $0.contains("type:ISSUE, first:25,") })
+    }
+
+    @Test func aFailedSearchPageKeepsEarlierPagesAndIsIncomplete() async throws {
+        let requested = try pullRequest("requested", 5, ["author": .object(["login": .string("synthetic-author")])])
+        let first = try encoded(
+            .object([
+                "data": .object([
+                    "search": .object([
+                        "issueCount": .integer(30), "nodes": .array([requested]),
+                        "pageInfo": .object(["hasNextPage": .bool(true), "endCursor": .string("search-2")]),
+                    ])
+                ])
+            ]))
+        let failed = json(
+            #"{"data":{"search":null},"errors":[{"type":"INTERNAL","message":"Synthetic search failure"}]}"#, exit: 1)
+        let transport = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", first),
+            .init("StowReviewRequests", failed, cursor: "search-2"),
+        ])
+        let result = try await GHClient(transport: transport).refresh(pins: [], previous: [])
+        #expect(!result.isComplete)
+        #expect(result.snapshots.contains { $0.reference.repository == "requested" })
+        #expect(await transport.count == 3)
+    }
+
     @Test func searchCapAndInaccessiblePinnedRequestsAreIncomplete() async throws {
         let search = json(
             #"{"data":{"search":{"issueCount":1001,"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}"#)
