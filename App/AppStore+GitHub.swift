@@ -75,6 +75,7 @@ extension AppStore {
                 reconcileSnapshots(
                     previous: knownPullRequests, incoming: result.snapshots, pins: base.pins, now: result.fetchedAt,
                     keepTime: base.terminalCardKeepTime))
+            seedReviewSeen(at: result.fetchedAt)
             isRefreshing = false
             base.lastRefreshAt = result.fetchedAt
             githubMessage =
@@ -134,6 +135,7 @@ extension AppStore {
         base.pullRequests = []
         memoryOnlyPullRequests = []
         base.dismissedIDs = []
+        base.reviewSeenAt = [:]
         expandedPRs = []
         cancelDetails()
         sessionGeneration += 1
@@ -160,6 +162,7 @@ extension AppStore {
             return
         }
         expandedPRs.insert(reference.id)
+        markReviewSeen(reference)
         guard !isDemo, base.githubEnabled, accountMismatch == nil, let githubClient,
             !loadingDetails.contains(reference.id)
         else { return }
@@ -227,6 +230,12 @@ extension AppStore {
     /// Replaces the cards. While the profile keeps only its selected owners on disk, other owners' cards go to
     /// memory instead of the saved state, unless they are pinned.
     private func setPullRequests(_ cards: [PullRequestSnapshot]) {
+        defer {
+            // Seen dates follow the saved cards, so another owner's pull request leaves no ID on disk.
+            let saved = Set(base.pullRequests.map(\.id))
+            let kept = base.reviewSeenAt.filter { saved.contains($0.key) }
+            if kept.count != base.reviewSeenAt.count { base.reviewSeenAt = kept }
+        }
         guard base.keepsOnlySelectedOwners else {
             base.pullRequests = cards
             memoryOnlyPullRequests = []
@@ -236,6 +245,29 @@ extension AppStore {
         let keptIDs = Set(kept.map(\.id))
         base.pullRequests = kept
         memoryOnlyPullRequests = cards.filter { !keptIDs.contains($0.id) }
+    }
+
+    /// Saved cards seen for the first time start as seen, so nothing shows as new on first sight or after upgrading.
+    private func seedReviewSeen(at date: Date) {
+        for card in base.pullRequests where base.reviewSeenAt[card.id] == nil { base.reviewSeenAt[card.id] = date }
+    }
+
+    /// Marks a saved card's review comments as seen now.
+    func markReviewSeen(_ reference: PullRequestReference) {
+        guard base.pullRequests.contains(where: { $0.id == reference.id }) else { return }
+        base.reviewSeenAt[reference.id] = .now
+        changed()
+    }
+
+    /// Opens a pull request on GitHub, which counts as seeing its review comments.
+    func openPullRequest(_ reference: PullRequestReference) {
+        markReviewSeen(reference)
+        AppStore.openLink(reference.url)
+    }
+
+    /// What a collapsed card shows about its review conversations.
+    func reviewBadge(for card: PullRequestSnapshot) -> ReviewBadge? {
+        card.reviewBadge(viewer: base.viewerLogin, seenAt: base.reviewSeenAt[card.id])
     }
 
     /// Moves cards between the saved state and memory after the selection, the pins, or the storage setting change.

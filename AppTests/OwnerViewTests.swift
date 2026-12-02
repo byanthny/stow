@@ -458,6 +458,83 @@ final class OwnerViewTests: XCTestCase {
         return (store, client)
     }
 
+    // MARK: Review comments
+
+    func testReviewCommentsStartSeenAndCountNewOnesUntilTheCardIsExpanded() async throws {
+        var acme = card("acme", "app", 1, "Synthetic acme card")
+        let earlier = ReviewThreadSummary(
+            isResolved: false, lastCommentAuthor: "reviewer", lastCommentAt: .now.addingTimeInterval(-3600))
+        acme.reviewActivity = ReviewActivity(threads: [earlier])
+        let (store, client) = try await startStore(cards: [acme])
+        await store.refresh()
+        let seen = try XCTUnwrap(store.base.reviewSeenAt[acme.id], "A card seen for the first time starts as seen")
+        var badge = try XCTUnwrap(store.reviewBadge(for: try XCTUnwrap(store.base.pullRequests.first)))
+        XCTAssertEqual(badge.unresolved, 1)
+        XCTAssertEqual(badge.newComments, 0)
+
+        let mine = ReviewThreadSummary(
+            isResolved: false, lastCommentAuthor: "synthetic-viewer", lastCommentAt: seen.addingTimeInterval(60))
+        let theirs = ReviewThreadSummary(
+            isResolved: true, lastCommentAuthor: "reviewer", lastCommentAt: seen.addingTimeInterval(120))
+        acme.reviewActivity = ReviewActivity(threads: [earlier, mine, theirs])
+        await client.answer(with: [acme])
+        await store.refresh()
+        XCTAssertEqual(store.base.reviewSeenAt[acme.id], seen, "A refresh never marks a card seen")
+        badge = try XCTUnwrap(store.reviewBadge(for: try XCTUnwrap(store.base.pullRequests.first)))
+        XCTAssertEqual(badge.unresolved, 2)
+        XCTAssertEqual(badge.newComments, 1, "Only someone else's comment is new")
+        XCTAssertEqual(badge.accessibilityLabel, "2 unresolved conversations, 1 new comment")
+
+        store.toggleDetails(acme.reference)
+        let expandedAt = try XCTUnwrap(store.base.reviewSeenAt[acme.id])
+        XCTAssertGreaterThan(expandedAt, seen)
+        // The comment came after the card was seen at first, but before it was expanded.
+        acme.reviewActivity = ReviewActivity(threads: [
+            earlier, mine,
+            ReviewThreadSummary(isResolved: true, lastCommentAuthor: "reviewer", lastCommentAt: expandedAt),
+        ])
+        await client.answer(with: [acme])
+        await store.refresh()
+        XCTAssertEqual(store.reviewBadge(for: try XCTUnwrap(store.base.pullRequests.first))?.newComments, 0)
+        let saved = await store.flush()
+        XCTAssertTrue(saved)
+        let persisted = try await StateRepository(url: store.stateURL).load()
+        let persistedSeen = try XCTUnwrap(persisted.reviewSeenAt[acme.id])
+        XCTAssertEqual(persistedSeen.timeIntervalSince(expandedAt), 0, accuracy: 1, "Saved to the second")
+    }
+
+    func testSeenDatesFollowTheSavedCardsOnly() async throws {
+        var acme = card("acme", "app", 1, "Synthetic acme card")
+        var beta = card("beta", "lib", 2, "Synthetic beta card")
+        let thread = ReviewThreadSummary(isResolved: false, lastCommentAuthor: "reviewer", lastCommentAt: .now)
+        acme.reviewActivity = ReviewActivity(threads: [thread])
+        beta.reviewActivity = ReviewActivity(threads: [thread])
+        let (store, _) = try await startStore(cards: [acme, beta]) {
+            $0.ownerSelection = OwnerSelection(["acme"])
+            $0.keepsOnlySelectedOwners = true
+        }
+        await store.refresh()
+        XCTAssertEqual(Set(store.base.reviewSeenAt.keys), [acme.id], "Another owner's card leaves no ID on disk")
+    }
+
+    func testAStaleCardShowsNoReviewBadge() async throws {
+        var acme = card("acme", "app", 1, "Synthetic acme card")
+        acme.reviewActivity = ReviewActivity(threads: [
+            ReviewThreadSummary(isResolved: false, lastCommentAuthor: "reviewer", lastCommentAt: .now)
+        ])
+        let (store, client) = try await startStore(cards: [acme])
+        await store.refresh()
+        XCTAssertNotNil(store.reviewBadge(for: try XCTUnwrap(store.base.pullRequests.first)))
+        var failed = acme
+        failed.reviewActivity = nil
+        failed.markStale()
+        await client.answer(with: [failed])
+        await store.refresh()
+        let card = try XCTUnwrap(store.base.pullRequests.first)
+        XCTAssertEqual(card.reviewActivity, acme.reviewActivity, "The last good activity is kept")
+        XCTAssertNil(store.reviewBadge(for: card), "but not shown while the card is stale")
+    }
+
     /// A started profile with its board, GitHub on, answered by a client that holds `cards`.
     private func startProfile(
         cards: [PullRequestSnapshot], _ configure: (inout AppState) -> Void = { _ in }

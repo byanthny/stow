@@ -9,6 +9,8 @@ struct PRCard: View {
     let isPinned: Bool
     let isExpanded: Bool
     let isLoading: Bool
+    /// Unresolved conversations and new comments, when fresh and known.
+    let reviewBadge: ReviewBadge?
     /// The notes linked to this pull request, listed while the card is expanded.
     let notes: [NoteModel]
     private var classification: AttentionClassification { classify(pr, isPinned: isPinned) }
@@ -16,7 +18,7 @@ struct PRCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 7) {
                 Button {
-                    AppStore.openLink(pr.reference.url)
+                    store.openPullRequest(pr.reference)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         // Lead with the repository so cards from different repos are easy to tell apart.
@@ -98,6 +100,16 @@ struct PRCard: View {
                 Image(systemName: "clock").accessibilityLabel("Not refreshed")
                     .help("Stow couldn't refresh this card, so it shows what GitHub said last time.")
             }
+            if let reviewBadge {
+                // The dot's shape marks new comments, not its color alone.
+                HStack(spacing: 2) {
+                    Image(systemName: reviewBadge.newComments > 0 ? "bubble.left.fill" : "bubble.left")
+                    if reviewBadge.unresolved > 0 { Text(verbatim: "\(reviewBadge.unresolved)") }
+                    if reviewBadge.newComments > 0 { Circle().fill(.stowAmber).frame(width: 5, height: 5) }
+                }
+                .accessibilityElement(children: .ignore).accessibilityLabel(reviewBadge.accessibilityLabel)
+                .help(reviewBadge.accessibilityLabel).padding(.trailing, 3)
+            }
             if let updated = pr.updatedAt {
                 MinuteAge(clock: store.clock) { now in Text("Active \(updated.shortAge(relativeTo: now))") }
             }
@@ -136,6 +148,16 @@ struct PRCard: View {
                     .foregroundStyle(.stowMuted)
             }
             if let comment = details.latestComment {
+                if details.latestCommentAuthor != nil || details.latestCommentAt != nil {
+                    HStack(spacing: 4) {
+                        if let author = details.latestCommentAuthor {
+                            Text(verbatim: author).font(theme.font(size: 10, weight: .medium))
+                        }
+                        if let date = details.latestCommentAt {
+                            MinuteAge(clock: store.clock) { now in Text(date.shortAge(relativeTo: now)) }
+                        }
+                    }.font(theme.font(size: 10)).foregroundStyle(.stowMuted)
+                }
                 Text(comment).font(theme.font(size: 11)).foregroundStyle(.stowMuted).lineLimit(4).textSelection(
                     .enabled)
             }

@@ -259,7 +259,7 @@ struct BoardView: View {
                     let isExpanded = store.expandedPRs.contains(pr.id)
                     PRCard(
                         store: store, pr: pr, isPinned: pins.contains(pr.reference), isExpanded: isExpanded,
-                        isLoading: store.loadingDetails.contains(pr.id),
+                        isLoading: store.loadingDetails.contains(pr.id), reviewBadge: store.reviewBadge(for: pr),
                         notes: isExpanded ? store.notes.filter { $0.pullRequest?.id == pr.id } : [])
                 }
             }

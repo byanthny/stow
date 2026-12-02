@@ -25,7 +25,7 @@ enum DemoContent {
                     reviews: [.init(author: "reviewer", state: "CHANGES_REQUESTED")],
                     unresolvedThreadCount: 2,
                     latestComment: "Could we restore the note to the nearest available display?",
-                    latestCommentAuthor: "reviewer")),
+                    latestCommentAuthor: "reviewer", latestCommentAt: .now.addingTimeInterval(-1500))),
             .init(
                 reference: second, title: "Handle refresh retries", authorLogin: "developer", isViewerAuthor: true,
                 isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "UNSTABLE", reviewDecision: "APPROVED",
@@ -92,6 +92,14 @@ enum DemoContent {
                 isDraft: false, reviewDecision: "APPROVED", checksState: "SUCCESS", checksKnown: true,
                 updatedAt: .now.addingTimeInterval(-2400), terminalObservedAt: .now),
         ]
+        // One unresolved conversation and a comment newer than when the card was last seen.
+        if let index = state.pullRequests.firstIndex(where: { $0.reference == second }) {
+            state.pullRequests[index].reviewActivity = ReviewActivity(threads: [
+                .init(isResolved: false, lastCommentAuthor: "reviewer", lastCommentAt: .now.addingTimeInterval(-1200)),
+                .init(isResolved: true, lastCommentAuthor: "developer", lastCommentAt: .now.addingTimeInterval(-9000)),
+            ])
+            state.reviewSeenAt[second.id] = .now.addingTimeInterval(-7200)
+        }
         // Cards show as cached until a refresh, except one fresh approved card that shows the green outline.
         for index in state.pullRequests.indices where state.pullRequests[index].reference != second {
             state.pullRequests[index].markStale()

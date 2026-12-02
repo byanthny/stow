@@ -59,6 +59,8 @@ public func reconcileSnapshots(
                 result = fresh
                 // Detailed data is lazily fetched; absence in a list response does not erase it.
                 if result.details == nil { result.details = old?.details }
+                // A card that couldn't be read keeps its last good review activity, hidden while stale.
+                if result.reviewActivity == nil, result.isStale { result.reviewActivity = old?.reviewActivity }
             }
         } else if var preserved = old {
             preserved.markStale()
