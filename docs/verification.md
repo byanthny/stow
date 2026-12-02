@@ -64,7 +64,14 @@ Release 0.4.0 validation on 2026-11-17, macOS 26.5 (Apple silicon), Xcode 26.6, 
 - An earlier full run on the same code failed one hosted test once: a key typed on the Mac during the run reached a focused test editor. Its rerun passed. Hosted tests take keyboard focus, so leave the Mac alone while they run.
 - `./scripts/build.sh Debug` and `./scripts/build.sh Release` both reported BUILD SUCCEEDED.
 - The Debug smoke test, labeled 0.4.0 build 6, against a new synthetic folder exited 0 and wrote 14 checks, all true.
-- Not run yet: `./scripts/accessibility.sh`, the `acceptance` run on an Intel runner, keyboard navigation, VoiceOver, and the manual checks above. The rebuilt profile and owner menus haven't been checked by hand.
+- On 2026-11-18 the `acceptance` workflow ([run 44209412387](https://github.com/byanthny/stow/actions/runs/44209412387)) built the universal Debug app at the release head and passed all 14 smoke checks on a `macos-15-intel` runner: macOS 15.7.9, x86_64. This is automated runtime evidence for Intel, not a hands-on check.
+
+Release checks on 2026-12-01 and 2026-12-02, macOS 26.5 (Apple silicon, built-in Retina display), Xcode 26.6, after menus and Settings started calling repository owners organizations:
+
+- `./scripts/test.sh` passed: 260 XCTest and 77 Swift Testing cases in the package, and 163 hosted cases with the 4 typing measurements skipped. `./scripts/build.sh Debug` reported BUILD SUCCEEDED. Before the rename, the Debug smoke test against a new synthetic folder wrote 14 checks, all true.
+- `./scripts/accessibility.sh` passed before and after the rename: the board, detached note, and Settings audits, 3 tests with 0 failures, on a 2x display, so contrast was enforced. A first attempt timed out after 60 seconds waiting for Automation Mode approval.
+- Hands-on, with the Debug app and synthetic state holding three owners and neutral and skipped checks: neutral and skipped checks showed the muted minus symbol, and the owner checked the Organizations menu (items, counts, selection, **Add organization…**) and the renamed Settings → Board items.
+- Not run: keyboard navigation, VoiceOver, the board profile menu and the other profile menus by hand, and the rest of the manual checks above. The selection surviving a relaunch wasn't checked by hand; a hosted test checks that it saves.
 
 Resources at 0.4.0 on 2026-11-15, macOS 26.5, Apple silicon (M3), Xcode 26.6, measured back to back with the 0.3.1 baseline and the same load. Typing comes from two full `./scripts/measure.sh` runs of each build. Idle comes from three `./scripts/measure.sh --skip-tests` runs of each, after the script moved to a 3-minute window: ages update once a minute, and the earlier 50-second window caught one update or none depending on when it started.
 
