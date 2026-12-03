@@ -4,7 +4,9 @@ import XCTest
 @testable import StowCore
 
 final class InstallationTests: XCTestCase {
-    private let applications = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/Users/example/Applications")]
+    private let applications = [
+        URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/Users/example/Applications"),
+    ]
     private let download = DiskImage(
         image: URL(fileURLWithPath: "/Users/example/Downloads/Stow-0.5.0.dmg"),
         mountPoints: ["/Volumes/Stow 0.5.0"])
@@ -75,7 +77,10 @@ final class InstallationTests: XCTestCase {
                     "image-path": "/Users/example/Downloads/Stow-0.5.0.dmg",
                     "system-entities": [
                         ["content-hint": "GUID_partition_scheme", "dev-entry": "/dev/disk9"],
-                        ["content-hint": "Apple_HFS", "dev-entry": "/dev/disk9s1", "mount-point": "/Volumes/Stow 0.5.0"],
+                        [
+                            "content-hint": "Apple_HFS", "dev-entry": "/dev/disk9s1",
+                            "mount-point": "/Volumes/Stow 0.5.0",
+                        ],
                     ],
                 ],
                 ["image-path": "/Users/example/Other.dmg", "system-entities": [["dev-entry": "/dev/disk10"]]],
@@ -112,7 +117,9 @@ final class InstallationTests: XCTestCase {
         XCTAssertEqual(try marker(destination), "new")
         XCTAssertEqual(try marker(source), "new", "A disk image keeps its copy")
         XCTAssertEqual(trashed, [destination])
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.deletingLastPathComponent().path), ["Stow.app"])
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: destination.deletingLastPathComponent().path),
+            ["Stow.app"])
     }
 
     func testInstallingFromAFolderMovesTheApp() throws {
@@ -120,7 +127,8 @@ final class InstallationTests: XCTestCase {
         let source = root.appendingPathComponent("Downloads/Stow.app")
         let destination = root.appendingPathComponent("Applications/Stow.app")
         try makeApp(at: source, marker: "new")
-        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Installer.install(source, at: destination, copying: false) { _ in XCTFail("Nothing to trash") }
         XCTAssertEqual(try marker(destination), "new")
         XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
@@ -133,10 +141,13 @@ final class InstallationTests: XCTestCase {
         try makeApp(at: source, marker: "new")
         try makeApp(at: destination, marker: "old")
         struct TrashFailed: Error {}
-        XCTAssertThrowsError(try Installer.install(source, at: destination, copying: false) { _ in throw TrashFailed() })
+        XCTAssertThrowsError(
+            try Installer.install(source, at: destination, copying: false) { _ in throw TrashFailed() })
         XCTAssertEqual(try marker(source), "new")
         XCTAssertEqual(try marker(destination), "old")
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.deletingLastPathComponent().path), ["Stow.app"])
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: destination.deletingLastPathComponent().path),
+            ["Stow.app"])
     }
 
     func testCleanupEjectsThenTrashesOnlyAStowDownloadForThatVolume() {
@@ -154,15 +165,18 @@ final class InstallationTests: XCTestCase {
         struct Busy: Error {}
         var trashed = false
         XCTAssertEqual(
-            Installer.cleanUp(volume: volume, images: [download], eject: { _ in throw Busy() }, trash: { _ in trashed = true }),
+            Installer.cleanUp(
+                volume: volume, images: [download], eject: { _ in throw Busy() }, trash: { _ in trashed = true }),
             .ejectFailed)
         let other = DiskImage(image: URL(fileURLWithPath: "/Users/example/Downloads/Other.dmg"), mountPoints: [volume])
         var ejected = false
         XCTAssertEqual(
-            Installer.cleanUp(volume: volume, images: [other], eject: { _ in ejected = true }, trash: { _ in trashed = true }),
+            Installer.cleanUp(
+                volume: volume, images: [other], eject: { _ in ejected = true }, trash: { _ in trashed = true }),
             .notAStowDiskImage)
         XCTAssertEqual(
-            Installer.cleanUp(volume: volume, images: [], eject: { _ in ejected = true }, trash: { _ in trashed = true }),
+            Installer.cleanUp(
+                volume: volume, images: [], eject: { _ in ejected = true }, trash: { _ in trashed = true }),
             .notAStowDiskImage)
         XCTAssertFalse(trashed)
         XCTAssertFalse(ejected)

@@ -29,7 +29,8 @@ enum MoveToApplications {
 
         var diskImage: (volume: String, image: DiskImage)?
         if case .diskImage(let volume, let image) = location { diskImage = (volume, image) }
-        let eject = NSButton(checkboxWithTitle: "Eject the disk image and move it to the Trash", target: nil, action: nil)
+        let eject = NSButton(
+            checkboxWithTitle: "Eject the disk image and move it to the Trash", target: nil, action: nil)
         let options = NSStackView(views: diskImage?.image.isStowDownload == true ? [eject, dontAsk] : [dontAsk])
         options.orientation = .vertical
         options.alignment = .leading
@@ -91,13 +92,16 @@ enum MoveToApplications {
         // The translocated copy is mounted from where the app was opened.
         var volume = statfs()
         guard statfs(bundle.path, &volume) == 0 else { return bundle }
-        let source = withUnsafeBytes(of: volume.f_mntfromname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let source = withUnsafeBytes(of: volume.f_mntfromname) {
+            String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+        }
         guard source.hasPrefix("/"), !source.contains("/AppTranslocation/") else { return bundle }
         let original = URL(fileURLWithPath: source)
         return original.pathExtension == "app" ? original : original.appendingPathComponent(bundle.lastPathComponent)
     }
 
-    private typealias CreateOriginalPath = @convention(c) (CFURL, UnsafeMutablePointer<Unmanaged<CFError>?>?) ->
+    private typealias CreateOriginalPath =
+        @convention(c) (CFURL, UnsafeMutablePointer<Unmanaged<CFError>?>?) ->
         Unmanaged<CFURL>?
 
     /// The Security framework's answer for a translocated app, when this macOS has the call.

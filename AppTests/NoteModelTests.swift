@@ -282,7 +282,11 @@ final class NoteModelTests: XCTestCase {
         XCTAssertFalse(replaced.isRemoved)
 
         let removal = Flag()
-        withObservationTracking { _ = NoteView(store: store, note: replaced).body } onChange: { removal.raise() }
+        withObservationTracking {
+            _ = NoteView(store: store, note: replaced).body
+        } onChange: {
+            removal.raise()
+        }
         store.adopt(store.snapshot())
         XCTAssertTrue(replaced.isRemoved, "Adopting state replaces every model")
         XCTAssertTrue(removal.isRaised, "The view of a replaced model redraws")
