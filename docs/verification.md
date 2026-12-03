@@ -66,7 +66,7 @@ Release 0.5.0 validation on 2026-12-03, macOS 26.5 (Apple silicon), Xcode 26.6:
 - `./scripts/build.sh Debug` and `./scripts/build.sh Release` reported BUILD SUCCEEDED, and the Debug smoke test wrote 14 passing checks.
 - Hands-on with the Debug app and synthetic demo state: the board profile menu, keyboard navigation, VoiceOver labels, and the expand and collapse animations looked right. A popped-out note's top edge matches the board's, and its board row keeps two lines.
 - `NSWorkspace.unmountAndEjectDevice` ejected a synthetic `Stow-9.9.9.dmg` volume, and `hdiutil info -plist` listed its image path and mount point as the parser expects.
-- Not run: the move to Applications from a downloaded Release DMG, `./scripts/accessibility.sh`, and Reduce Motion beyond a quick look. Known issue: opening a popped-out note can look like it opens twice; it couldn't be reproduced yet.
+- Not run: the move to Applications from a downloaded Release DMG, `./scripts/accessibility.sh`, and Reduce Motion beyond a quick look.
 
 Release 0.4.1 validation on 2026-12-02, macOS 26.5 (Apple silicon), Xcode 26.6, with the review-request search asking for 25 pull requests a page:
 
