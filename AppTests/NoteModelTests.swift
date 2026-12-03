@@ -34,7 +34,9 @@ final class NoteModelTests: XCTestCase {
         XCTAssertTrue(typingNotifies { _ = CollapsedNoteRow(store: store, note: typed).body })
         XCTAssertFalse(typingNotifies { _ = NoteView(store: store, note: linked).body }, "Another note's view")
         XCTAssertFalse(typingNotifies { _ = CollapsedNoteRow(store: store, note: folded).body }, "A folded note")
-        XCTAssertFalse(typingNotifies { _ = DetachedNoteLauncher(note: launcher) {}.body }, "A detached note's row")
+        XCTAssertFalse(
+            typingNotifies { _ = DetachedNoteLauncher(note: launcher, clock: store.clock) {}.body },
+            "A detached note's row")
         let linkedCard = PRCard(
             store: store, pr: card, isPinned: false, isExpanded: true, isLoading: false, reviewBadge: nil,
             notes: [linked])
@@ -119,7 +121,7 @@ final class NoteModelTests: XCTestCase {
                 _ = NoteView(store: store, note: note).body
                 _ = NoteView(store: store, note: note, detached: true).body
                 _ = CollapsedNoteRow(store: store, note: note).body
-                _ = DetachedNoteLauncher(note: note) {}.body
+                _ = DetachedNoteLauncher(note: note, clock: store.clock) {}.body
             }
         } onChange: {
             noteViews.raise()
@@ -230,6 +232,26 @@ final class NoteModelTests: XCTestCase {
             return Text(date, style: .time)
         }.body
         XCTAssertGreaterThan(try XCTUnwrap(shown), stopped, "A newly shown age counts from the last tick")
+    }
+
+    func testAPoppedOutNotesRowShowsWhenItWasEditedLikeAFoldedRow() async throws {
+        let clock = MinuteClock(interval: .seconds(60))
+        let store = AppStore(
+            stateURL: try makeDirectory().appendingPathComponent("state.json"), accessoryProviders: [], clock: clock)
+        let reference = PullRequestReference(owner: "example", repository: "synthetic", number: 24)
+        let note = try model(store, store.addNote("# Popped out", reference: reference))
+        store.detachNote(note.id)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 120), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(
+            rootView: DetachedNoteLauncher(note: note, clock: store.clock) {}.themed(by: store.theme))
+        window.contentView = host
+        window.orderFront(nil)
+        await settle(host)
+        XCTAssertEqual(clock.viewers, 1, "The row shows the note's edited age")
     }
 
     func testAMinuteAgeCountsOnceHoweverOftenItAppearsOrDisappears() {

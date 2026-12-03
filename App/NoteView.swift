@@ -174,18 +174,29 @@ private struct NoteActionsMenu: View {
 
 struct DetachedNoteLauncher: View {
     let note: NoteModel
+    let clock: MinuteClock
     @Environment(\.stowTheme) private var theme
     var action: () -> Void
     var body: some View {
+        // Laid out like a folded note's row, with Open in place of the detach button.
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "arrow.up.right.square").font(theme.font(size: 9, weight: .medium))
-                    .foregroundStyle(.stowMuted)
-                Text(verbatim: note.boardTitle)
-                    .font(theme.font(size: 12)).lineLimit(1)
-                Spacer()
+                    .foregroundStyle(.stowMuted).frame(width: 9)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        if let reference = note.pullRequest { Text(verbatim: reference.displayName) }
+                        MinuteAge(clock: clock) { now in Text("Edited \(note.updatedAt.shortAge(relativeTo: now))") }
+                    }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
                 Text("Open").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
-            }.padding(12).background(.stowSurface, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(.stowNote, in: RoundedRectangle(cornerRadius: 9))
+            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
+            .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Open detached note")
     }
 }
