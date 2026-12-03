@@ -75,7 +75,7 @@ enum MoveToApplications {
 
     /// In the moved copy, after the old one quit: ejects the disk image and moves it to the Trash, as asked.
     static func finishMove(_ move: MoveArguments) async {
-        guard move.movedFrom != nil, let volume = move.ejectVolume else { return }
+        guard let volume = move.ejectVolume else { return }
         _ = await Task.detached {
             Installer.cleanUp(
                 volume: volume, images: mountedDiskImages(),
@@ -84,7 +84,7 @@ enum MoveToApplications {
         }.value
     }
 
-    /// Where the running app really is. macOS may run a downloaded app from a randomized read-only copy.
+    /// Where the running app really is, even when macOS runs it from a randomized read-only copy.
     private static func originalBundleURL() -> URL {
         let bundle = Bundle.main.bundleURL
         guard bundle.path.contains("/AppTranslocation/") else { return bundle }

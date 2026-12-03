@@ -231,7 +231,7 @@ extension AppStore {
     /// memory instead of the saved state, unless they are pinned.
     private func setPullRequests(_ cards: [PullRequestSnapshot]) {
         defer {
-            // Seen dates follow the saved cards, so another owner's pull request leaves no ID on disk.
+            // Seen dates are kept only for saved cards.
             let saved = Set(base.pullRequests.map(\.id))
             let kept = base.reviewSeenAt.filter { saved.contains($0.key) }
             if kept.count != base.reviewSeenAt.count { base.reviewSeenAt = kept }
@@ -247,7 +247,7 @@ extension AppStore {
         memoryOnlyPullRequests = cards.filter { !keptIDs.contains($0.id) }
     }
 
-    /// Saved cards seen for the first time start as seen, so nothing shows as new on first sight or after upgrading.
+    /// Saved cards seen for the first time start as seen.
     private func seedReviewSeen(at date: Date) {
         for card in base.pullRequests where base.reviewSeenAt[card.id] == nil { base.reviewSeenAt[card.id] = date }
     }

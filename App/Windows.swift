@@ -176,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         Task {
-            // Release builds only, so test, demo and development runs never offer it.
+            // Release builds only.
             #if !DEBUG
                 if move.movedFrom == nil, await MoveToApplications.offerIfNeeded() {
                     NSApp.terminate(nil)

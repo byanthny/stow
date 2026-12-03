@@ -343,7 +343,7 @@ public struct AppState: Codable, Equatable, Sendable {
         hideKeepsAlwaysOnTopNotes =
             try container.decodeIfPresent(Bool.self, forKey: .hideKeepsAlwaysOnTopNotes) ?? false
         hidesWhenSwitchingAway = try container.decodeIfPresent(Bool.self, forKey: .hidesWhenSwitchingAway) ?? true
-        // Unreadable seen dates only mean nothing shows as new, so they never reject the state.
+        // Unreadable seen dates read as none.
         reviewSeenAt = (try? container.decodeIfPresent([String: Date].self, forKey: .storedReviewSeenAt)) ?? [:]
     }
 }

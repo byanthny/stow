@@ -22,7 +22,7 @@ struct NoteView: View {
     private var headerChrome: WindowChrome { detached ? chrome : WindowChrome() }
 
     var body: some View {
-        // A note the store has dropped shows nothing, so no stale text or action is left on screen.
+        // A note the store has dropped shows nothing.
         if !note.isRemoved { content }
     }
 
