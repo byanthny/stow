@@ -38,8 +38,13 @@ struct NoteView: View {
                         .accessibilityLabel("Collapse note").help("Collapse note")
                 }
                 if let identity {
-                    Label(identity.name, systemImage: "doc.text")
-                        .font(theme.font(size: 10, weight: .medium)).foregroundStyle(.stowMuted).lineLimit(1)
+                    // The profile's color marks the icon, as on the board's header.
+                    Label {
+                        Text(verbatim: identity.name).foregroundStyle(.stowMuted)
+                    } icon: {
+                        Image(systemName: "doc.text").foregroundStyle(Color(stowHex: identity.color))
+                    }
+                    .font(theme.font(size: 10, weight: .medium)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 headerButton("folder", "Show Markdown file", "note.showFile") {
@@ -104,11 +109,6 @@ struct NoteView: View {
             detached ? StowColor.stowBackground : .stowNote, in: RoundedRectangle(cornerRadius: detached ? 0 : 9)
         )
         .overlay { if !detached { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) } }
-        .overlay(alignment: .top) {
-            if let identity {
-                Rectangle().fill(Color(stowHex: identity.color)).frame(height: 3).accessibilityHidden(true)
-            }
-        }
         .preferredColorScheme(theme.colorScheme)
         .disabled(store.isRestoringBackup)
         .background {
