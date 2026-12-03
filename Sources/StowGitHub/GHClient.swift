@@ -366,8 +366,10 @@ public actor GHClient: GitHubClient {
 
     private static let pageInfo = "pageInfo { hasNextPage endCursor }"
     private static let recentCommits = "commits(last:3) { nodes { commit { messageHeadline committedDate } } }"
-    /// Authored pull requests per page.
-    private static let authoredPageSize = 25
+    /// Pull requests per page of the authored list and the review-request search.
+    private static let listPageSize = 25
+    /// GitHub search returns at most this many results.
+    private static let searchResultLimit = 1000
     /// Review requests per pull request in a list; `StowReviewerPage` fetches the rest.
     private static let reviewRequests =
         "reviewRequests(first:10) { nodes { requestedReviewer { __typename ... on User { id login } ... on Team { id name } } } \(pageInfo) }"
@@ -388,7 +390,7 @@ public actor GHClient: GitHubClient {
         let now = Date.now
         let first = try await request(
             """
-            query StowViewer { viewer { id login pullRequests(first:\(Self.authoredPageSize), states:OPEN, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { \(Self.fields) } \(Self.pageInfo) } } }
+            query StowViewer { viewer { id login pullRequests(first:\(Self.listPageSize), states:OPEN, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { \(Self.fields) } \(Self.pageInfo) } } }
             """)
         guard let login = first.data["viewer"]["login"].string, let viewerID = first.data["viewer"]["id"].string else {
             throw GitHubError.invalidResponse
@@ -421,7 +423,7 @@ public actor GHClient: GitHubClient {
                 }
                 let page = try await request(
                     """
-                    query StowAuthored($cursor:String!) { viewer { pullRequests(first:\(Self.authoredPageSize), after:$cursor, states:OPEN, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { \(Self.fields) } \(Self.pageInfo) } } }
+                    query StowAuthored($cursor:String!) { viewer { pullRequests(first:\(Self.listPageSize), after:$cursor, states:OPEN, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { \(Self.fields) } \(Self.pageInfo) } } }
                     """, ["cursor": .string(cursor)])
                 connection = page.data["viewer"]["pullRequests"]
                 complete = complete && !page.hasErrors && Self.validConnection(connection)
@@ -435,15 +437,15 @@ public actor GHClient: GitHubClient {
             repeat {
                 let page = try await request(
                     """
-                    query StowReviewRequests($cursor:String) { search(query:"is:pr is:open user-review-requested:@me", type:ISSUE, first:100, after:$cursor) { issueCount nodes { ... on PullRequest { \(Self.fields) } } \(Self.pageInfo) } }
+                    query StowReviewRequests($cursor:String) { search(query:"is:pr is:open user-review-requested:@me", type:ISSUE, first:\(Self.listPageSize), after:$cursor) { issueCount nodes { ... on PullRequest { \(Self.fields) } } \(Self.pageInfo) } }
                     """, ["cursor": searchCursor.map(GraphQLValue.string) ?? .null])
                 let search = page.data["search"]
                 complete = complete && !page.hasErrors && Self.validConnection(search)
-                if (search["issueCount"].int ?? 0) > 1000 { complete = false }
+                if (search["issueCount"].int ?? 0) > Self.searchResultLimit { complete = false }
                 collect(search["nodes"].array, valid: !page.hasErrors)
                 searchPages += 1
                 if search["pageInfo"]["hasNextPage"].bool != true { break }
-                guard searchPages < 10, let cursor = search["pageInfo"]["endCursor"].string,
+                guard searchPages < maxPages, let cursor = search["pageInfo"]["endCursor"].string,
                     searchSeen.insert(cursor).inserted
                 else {
                     complete = false

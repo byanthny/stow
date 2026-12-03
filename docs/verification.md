@@ -57,7 +57,14 @@ CI uses Xcode 16.4 on `macos-15`, runs package and hosted Debug app tests, and b
 
 ## Evidence
 
-Current counts, at 0.4.0: `./scripts/test.sh` runs 500 tests. The package suite in `Tests/` has 260 XCTest and 77 Swift Testing cases, and the hosted app suite in `AppTests/` has 163 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
+Current counts, at 0.4.1: `./scripts/test.sh` runs 502 tests. The package suite in `Tests/` has 260 XCTest and 79 Swift Testing cases, and the hosted app suite in `AppTests/` has 163 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
+
+Release 0.4.1 validation on 2026-12-02, macOS 26.5 (Apple silicon), Xcode 26.6, with the review-request search asking for 25 pull requests a page:
+
+- `./scripts/release.sh 0.4.1` ran `./scripts/test.sh`, which passed: 260 XCTest and 79 Swift Testing cases in the package, and 163 hosted cases with the 4 typing measurements skipped. New coverage: the search follows 12 pages of 25 and stays complete, which failed before the change, and a failed second search page keeps the first page's card and leaves the refresh incomplete.
+- `./scripts/build.sh Debug` reported BUILD SUCCEEDED.
+- The organization selection surviving quit and relaunch, which the 0.4.0 hands-on pass couldn't confirm, was retested: a temporary hosted test chose an organization from the menu, changed grouping and order, ran the quit save, and opened the folder again, and the selection, settings, and menu value came back. The Debug app also kept a saved selection through launch. No bug was found, and the temporary test wasn't kept.
+- Not run: `./scripts/accessibility.sh` (no UI change), keyboard navigation, VoiceOver, the profile menus by hand, and a refresh against a real account with more than 25 review requests.
 
 Release 0.4.0 validation on 2026-11-17, macOS 26.5 (Apple silicon), Xcode 26.6, with the note models, the background-task and cleanup changes, and the idle changes merged:
 
