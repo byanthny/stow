@@ -58,7 +58,15 @@ CI uses Xcode 16.4 on `macos-15`, runs package and hosted Debug app tests, and b
 
 ## Evidence
 
-Current counts, at 0.4.1: `./scripts/test.sh` runs 502 tests. The package suite in `Tests/` has 260 XCTest and 79 Swift Testing cases, and the hosted app suite in `AppTests/` has 163 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
+Current counts, at 0.5.0: `./scripts/test.sh` runs 532 tests. The package suite in `Tests/` has 281 XCTest and 81 Swift Testing cases, and the hosted app suite in `AppTests/` has 170 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
+
+Release 0.5.0 validation on 2026-12-03, macOS 26.5 (Apple silicon), Xcode 26.6:
+
+- `./scripts/release.sh 0.5.0` ran `./scripts/test.sh`, which passed: 281 XCTest and 81 Swift Testing cases in the package, and 170 hosted cases with the 4 typing measurements skipped. New coverage: the move to Applications (location for each case, `hdiutil` output, copying and moving, a failed move put back, cleanup only after an eject and only for a Stow download, launch arguments, waiting for a process), a removed note's view and edits, an age counted once, the age cache free while a value is used, and a popped-out note's board row.
+- `./scripts/build.sh Debug` and `./scripts/build.sh Release` reported BUILD SUCCEEDED, and the Debug smoke test wrote 14 passing checks.
+- Hands-on with the Debug app and synthetic demo state: the board profile menu, keyboard navigation, VoiceOver labels, and the expand and collapse animations looked right. A popped-out note's top edge matches the board's, and its board row keeps two lines.
+- `NSWorkspace.unmountAndEjectDevice` ejected a synthetic `Stow-9.9.9.dmg` volume, and `hdiutil info -plist` listed its image path and mount point as the parser expects.
+- Not run: the move to Applications from a downloaded Release DMG, `./scripts/accessibility.sh`, and Reduce Motion beyond a quick look. Known issue: opening a popped-out note can look like it opens twice; it couldn't be reproduced yet.
 
 Release 0.4.1 validation on 2026-12-02, macOS 26.5 (Apple silicon), Xcode 26.6, with the review-request search asking for 25 pull requests a page:
 
