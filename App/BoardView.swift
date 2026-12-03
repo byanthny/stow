@@ -86,7 +86,7 @@ struct BoardView: View {
                     guard let id = store.focusNoteID else { return }
                     Task { @MainActor in
                         await Task.yield()
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                        withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
                             proxy.scrollTo(id, anchor: .center)
                         }
                     }
@@ -215,7 +215,9 @@ struct BoardView: View {
                     } else if store.isNoteExpanded(note.id) {
                         // Leaves room for the pinned section header and the note's own header.
                         NoteView(store: store, note: note, editorHeightLimit: max(176, visibleHeight - 96)) {
-                            store.toggleNoteExpanded(note.id)
+                            withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                                store.toggleNoteExpanded(note.id)
+                            }
                         }
                     } else {
                         CollapsedNoteRow(store: store, note: note)
@@ -265,7 +267,7 @@ struct BoardView: View {
             }
             if limited {
                 Button(expanded ? "Show fewer" : "Show \(listed.moreCount) more") {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                    withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
                         if expanded { expandedSections.remove(id) } else { expandedSections.insert(id) }
                     }
                 }
@@ -331,7 +333,7 @@ private struct BoardSectionHeader: View {
 
     var body: some View {
         Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { toggle() }
+            withAnimation(Motion.animation(reduceMotion: reduceMotion)) { toggle() }
         } label: {
             row
         }.buttonStyle(.plain)

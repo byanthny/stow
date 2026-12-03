@@ -218,11 +218,12 @@ struct CollapsedNoteRow: View {
     @Bindable var store: AppStore
     let note: NoteModel
     @Environment(\.stowTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
             Button {
-                store.toggleNoteExpanded(note.id)
+                withAnimation(Motion.animation(reduceMotion: reduceMotion)) { store.toggleNoteExpanded(note.id) }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.right").font(theme.font(size: 8, weight: .semibold)).frame(width: 9)

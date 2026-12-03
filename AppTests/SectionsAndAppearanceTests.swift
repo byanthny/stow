@@ -151,6 +151,11 @@ final class SectionsAndAppearanceTests: XCTestCase {
         XCTAssertEqual(persisted.notes.first { $0.id == newID }?.markdown, "New synthetic note opens the notes section")
     }
 
+    func testExpandingAndCollapsingAnimateOnlyWithoutReduceMotion() {
+        XCTAssertNotNil(Motion.animation(reduceMotion: false))
+        XCTAssertNil(Motion.animation(reduceMotion: true))
+    }
+
     func testAppearancePersistsAndRestoresThemeControllerAndWindowScheme() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

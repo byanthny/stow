@@ -13,6 +13,7 @@ struct PRCard: View {
     let reviewBadge: ReviewBadge?
     /// The notes linked to this pull request, listed while the card is expanded.
     let notes: [NoteModel]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var classification: AttentionClassification { classify(pr, isPinned: isPinned) }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -47,19 +48,15 @@ struct PRCard: View {
                 CardIconButton(symbol: "xmark", label: "Dismiss pull request", identifier: "card.dismiss") {
                     store.dismiss(pr.reference)
                 }
-                Button {
-                    store.toggleDetails(pr.reference)
-                } label: {
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(theme.font(size: 9, weight: .medium)).frame(width: 18, height: 22)
+                Button(action: toggleDetails) {
+                    Image(systemName: "chevron.down").font(theme.font(size: 9, weight: .medium))
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0)).frame(width: 18, height: 22)
                 }.buttonStyle(.plain).foregroundStyle(.stowMuted).accessibilityLabel(
                     isExpanded ? "Collapse pull request" : "Expand pull request")
             }
             // The state on one line and the checks, always, on the next.
             let status = pr.cardStatus(under: classification)
-            Button {
-                store.toggleDetails(pr.reference)
-            } label: {
+            Button(action: toggleDetails) {
                 HStack(spacing: 8) {
                     if let headline = status.headline {
                         Text(headline).font(theme.font(size: 11)).foregroundStyle(toneColor(status.tone))
@@ -75,7 +72,9 @@ struct PRCard: View {
                 if let tone = status.checks.tone { checksIcon(tone) }
                 Text(status.checks.label)
             }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
-            if isExpanded { details }
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 8) { details }
+            }
         }.padding(12).background(.stowSurface, in: RoundedRectangle(cornerRadius: 9))
             .overlay {
                 if pr.isApproved {
@@ -91,6 +90,10 @@ struct PRCard: View {
                 Button("Add personal note") { store.addNote(reference: pr.reference) }
                 Button("Dismiss") { store.dismiss(pr.reference) }
             }
+    }
+
+    private func toggleDetails() {
+        withAnimation(Motion.animation(reduceMotion: reduceMotion)) { store.toggleDetails(pr.reference) }
     }
 
     /// When the pull request last changed, kept current each minute, and a clock when Stow couldn't refresh it.
