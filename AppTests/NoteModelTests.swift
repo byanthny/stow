@@ -232,6 +232,24 @@ final class NoteModelTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(shown), stopped, "A newly shown age counts from the last tick")
     }
 
+    func testAMinuteAgeCountsOnceHoweverOftenItAppearsOrDisappears() {
+        let clock = MinuteClock(interval: .seconds(60))
+        let first = MinuteClock.Viewer(clock: clock)
+        let second = MinuteClock.Viewer(clock: clock)
+        first.appear()
+        first.appear()
+        second.appear()
+        XCTAssertEqual(clock.viewers, 2, "An age that appears twice counts once")
+        first.disappear()
+        first.disappear()
+        XCTAssertEqual(clock.viewers, 1, "An age that disappears twice leaves the other one counted")
+        second.disappear()
+        XCTAssertEqual(clock.viewers, 0)
+        first.appear()
+        XCTAssertEqual(clock.viewers, 1, "An age that shows again counts again")
+        first.disappear()
+    }
+
     func testTheBoardFollowsNotesBeingDetachedFoldedAddedAndDeleted() async throws {
         let url = try makeDirectory().appendingPathComponent("state.json")
         var initial = AppState()
