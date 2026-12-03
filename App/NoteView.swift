@@ -22,6 +22,11 @@ struct NoteView: View {
     private var headerChrome: WindowChrome { detached ? chrome : WindowChrome() }
 
     var body: some View {
+        // A note the store has dropped shows nothing, so no stale text or action is left on screen.
+        if !note.isRemoved { content }
+    }
+
+    @ViewBuilder private var content: some View {
         let identity = detached ? profile.flatMap { $0.showsIdentity ? $0.entry : nil } : nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
@@ -82,7 +87,7 @@ struct NoteView: View {
             NativeEditor(
                 text: Binding(
                     get: { note.markdown },
-                    set: { store.editNote(note.id, markdown: $0) }), shouldFocus: store.focusNoteID == note.id,
+                    set: { store.edit(note, markdown: $0) }), shouldFocus: store.focusNoteID == note.id,
                 focusRequestID: store.focusRequestID, appearance: theme.settings,
                 fitsText: detached ? nil : 104...(isEditing ? max(176, editorHeightLimit) : 176),
                 onEditingChange: { editing in

@@ -250,6 +250,28 @@ final class NoteModelTests: XCTestCase {
         first.disappear()
     }
 
+    func testAViewOfARemovedNoteShowsNothingAndItsEditsChangeNothing() throws {
+        let store = AppStore(stateURL: try makeDirectory().appendingPathComponent("state.json"))
+        let deleted = try model(store, store.addNote("# Deleted"))
+        let replaced = try model(store, store.addNote("# Replaced"))
+        XCTAssertFalse(deleted.isRemoved)
+        store.deleteNote(deleted.id)
+        XCTAssertTrue(deleted.isRemoved)
+        XCTAssertFalse(replaced.isRemoved)
+
+        let removal = Flag()
+        withObservationTracking { _ = NoteView(store: store, note: replaced).body } onChange: { removal.raise() }
+        store.adopt(store.snapshot())
+        XCTAssertTrue(replaced.isRemoved, "Adopting state replaces every model")
+        XCTAssertTrue(removal.isRaised, "The view of a replaced model redraws")
+        let current = try model(store, replaced.id)
+        XCTAssertFalse(current.isRemoved)
+        store.edit(replaced, markdown: "Stale text typed into the old view")
+        XCTAssertEqual(current.markdown, "# Replaced")
+        store.edit(current, markdown: "# Replaced\n\nTyped into the current view")
+        XCTAssertEqual(current.markdown, "# Replaced\n\nTyped into the current view")
+    }
+
     func testTheBoardFollowsNotesBeingDetachedFoldedAddedAndDeleted() async throws {
         let url = try makeDirectory().appendingPathComponent("state.json")
         var initial = AppState()
