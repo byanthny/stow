@@ -1,6 +1,6 @@
 # Installation
 
-Download `Stow-<version>.dmg` from [Releases](https://github.com/byanthny/stow/releases), open it, and drag Stow to Applications. Alpha builds are unsigned, so macOS asks you to allow Stow the first time it opens. GitHub Actions builds each DMG from its release tag. To check one, run `gh attestation verify Stow-<version>.dmg --repo byanthny/stow`, or compare it with its `.sha256`.
+Download `Stow-<version>.dmg` from [Releases](https://github.com/byanthny/stow/releases), open it, and drag Stow to Applications. If you open Stow from the disk image or from Downloads instead, it offers to move itself to Applications, and from the disk image it can also eject the disk image and move it to the Trash if you tick that box. Alpha builds are unsigned, so macOS asks you to allow Stow the first time it opens. GitHub Actions builds each DMG from its release tag. To check one, run `gh attestation verify Stow-<version>.dmg --repo byanthny/stow`, or compare it with its `.sha256`.
 
 To build it yourself, run `./scripts/package.sh`, unzip `build/Stow.zip`, and move `Stow.app` to Applications. That package is signed ad hoc for your own Mac. Only use DMGs from this repository's Releases, and don't share ad-hoc builds or open ones from anywhere else.
 
