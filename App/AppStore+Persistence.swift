@@ -92,7 +92,7 @@ extension AppStore {
                 continue
             }
             if notes[index].markdown == original.markdown {
-                notes.remove(at: index)
+                notes.remove(at: index).markRemoved()
                 base.extensionInstances.removeAll { $0.noteID == id }
                 onDelete?(id)
                 changeRevision &+= 1

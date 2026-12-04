@@ -4,11 +4,14 @@ Work through this queue in order. These are future tasks, not authorization to p
 
 ## Next
 
-- [ ] Smooth expanding and collapsing that respects Reduce Motion.
-- [ ] Offer to move Stow to Applications, then eject the DMG and move the downloaded DMG to the Trash.
+- [x] Show review comments on cards: unresolved conversations and new comments, from the data the refresh already fetches (0.5.0, 2026-12-03).
+- [x] Smooth expanding and collapsing that respects Reduce Motion (0.5.0, 2026-12-03).
+- [x] Offer to move Stow to Applications, then eject the DMG and move the downloaded DMG to the Trash when asked (0.5.0, 2026-12-03).
+- [x] Code-review follow-ups from 0.4.0: a note view keeps its model if its note is removed while it's on screen, the minute clock relies on balanced appear and disappear calls, and the age cache formats under its lock (0.5.0, 2026-12-03).
+- [x] Check the board profile menu, keyboard navigation, and VoiceOver by hand (0.5.0, 2026-12-03).
+- [x] Say organization instead of owner in the board filter and Settings, with a hint that it's the GitHub organization or user each repository belongs to (0.4.0, 2026-12-02).
 - [x] Use as little CPU, memory, and energy as possible: each note is its own observed model, so typing redraws only that note, note heights are measured again only after a change, Stow's own note writes start no merge, and ages share one minute clock. Typing with the board open is about 4 times faster; idle use was already near zero and stays there (0.4.0, 2026-11-15).
-- [x] Ask GitHub for less: list pages of 25 pull requests with 10 review requests each, by-ID fetches only for cards the lists didn't return, and a pause only when GitHub refuses a request (0.3.1, 2026-11-12).
-- [ ] Show review comments on cards: unresolved conversations and new comments, fetched with the refresh Stow already makes.
+- [x] Ask GitHub for less: list pages of 25 pull requests with 10 review requests each, by-ID fetches only for cards the lists didn't return, and a pause only when GitHub refuses a request (0.3.1, 2026-11-12). The review-request search also asks for 25 a page (0.4.1, 2026-12-02).
 
 ## 1. Finish native acceptance
 

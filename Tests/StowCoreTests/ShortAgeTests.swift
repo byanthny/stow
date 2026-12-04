@@ -26,6 +26,16 @@ final class ShortAgeTests: XCTestCase {
         XCTAssertEqual(formatter.locale, locale)
     }
 
+    func testTheCacheIsFreeWhileAValueIsUsed() {
+        let cache = BoundedCache<String, Int>(limit: 2)
+        XCTAssertEqual(cache.value(for: "a") { cache.count + 1 }, 1, "Making a value can use the cache")
+        XCTAssertEqual(cache.value(for: "a") { 99 }, 1)
+        XCTAssertEqual(cache.value(for: "b") { 2 }, 2)
+        XCTAssertEqual(cache.value(for: "c") { 3 }, 3, "A full cache starts over")
+        XCTAssertEqual(cache.count, 1)
+        XCTAssertNil(cache.cached("a"))
+    }
+
     func testFormattersStayFewAndAgreeAcrossThreads() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let then = now.addingTimeInterval(-7_400)

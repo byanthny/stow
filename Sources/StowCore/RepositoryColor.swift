@@ -16,7 +16,7 @@ public enum RepositoryColor {
     /// A `#RRGGBB` color for the reference's repository that reads at 4.5:1 or better on `surface`.
     public static func hex(for reference: PullRequestReference, onSurface surface: String) -> String {
         let key = Key(repository: "\(reference.owner)/\(reference.repository)".lowercased(), surface: surface)
-        return chosen.withValue(for: key, make: { hex(forRepository: key.repository, onSurface: surface) }) { $0 }
+        return chosen.value(for: key) { hex(forRepository: key.repository, onSurface: surface) }
     }
 
     private static func hex(forRepository name: String, onSurface surface: String) -> String {

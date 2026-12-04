@@ -26,6 +26,8 @@ final class NoteModel: Identifiable {
     var updatedAt: Date
     /// Nothing observes the frame, so moving the note's window redraws nothing.
     @ObservationIgnored var frame: WindowFrame?
+    /// Set once the store drops this model, after which its views show nothing.
+    private(set) var isRemoved = false
 
     init(_ note: Note) {
         id = note.id
@@ -44,6 +46,8 @@ final class NoteModel: Identifiable {
             id: id, markdown: markdown, pullRequest: pullRequest, isDetached: isDetached, isAlwaysOnTop: isAlwaysOnTop,
             frame: frame, createdAt: createdAt, updatedAt: updatedAt)
     }
+
+    func markRemoved() { isRemoved = true }
 
     var title: String? { MarkdownStyle.title(in: markdown) }
     var boardTitle: String { value.boardTitle }
@@ -224,6 +228,7 @@ final class AppStore {
 
     /// Replaces the whole state: the notes become new models and the board's frame leaves `base`.
     func adopt(_ state: AppState) {
+        for note in notes { note.markRemoved() }
         notes = state.notes.map(NoteModel.init)
         boardFrame = state.boardFrame
         var rest = state

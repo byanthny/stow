@@ -146,6 +146,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
         #endif
+        let move = MoveArguments(ProcessInfo.processInfo.arguments)
+        if let movedFrom = move.movedFrom {
+            // A copy just moved to Applications starts once the copy that moved it has quit and let go of its lock.
+            Task {
+                _ = await ProcessExit.wait(for: movedFrom, timeout: 15)
+                start(stateURL: stateURL, demo: demo, move: move)
+            }
+        } else {
+            start(stateURL: stateURL, demo: demo, move: move)
+        }
+    }
+
+    /// Takes the instance lock, offers the move to Applications, and opens the profiles.
+    private func start(stateURL: URL, demo: Bool, move: MoveArguments) {
         let dataFolder = stateURL.deletingLastPathComponent()
         switch StateLock.acquire(named: StateLock.instanceFilename, in: dataFolder) {
         case .acquired(let lock): instanceLock = lock
@@ -162,6 +176,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         Task {
+            // Release builds only.
+            #if !DEBUG
+                if move.movedFrom == nil, await MoveToApplications.offerIfNeeded() {
+                    NSApp.terminate(nil)
+                    return
+                }
+            #endif
             guard await prepare(stateURL: stateURL, isDemo: demo), let manager else {
                 // Another process, such as an older build, has the profiles open: hand over to it. With no profile
                 // to list, or only ones whose locks fail, the manager has already said so.
@@ -177,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return
                 }
             #endif
+            Task { await MoveToApplications.finishMove(move) }
             for session in manager.sessions.values { await session.store.refresh() }
         }
     }

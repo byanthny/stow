@@ -106,20 +106,22 @@ public struct PullRequestDetails: Codable, Equatable, Sendable {
     public var unresolvedThreadCount: Int?
     public var latestComment: String?
     public var latestCommentAuthor: String?
+    public var latestCommentAt: Date?
     /// The last few commits, newest first. Nil in details cached before Stow fetched them.
     public var commits: [CommitSummary]?
     public var fetchedAt: Date
     public var isComplete: Bool
     public init(
         checks: [CheckSummary] = [], reviews: [ReviewSummary] = [], unresolvedThreadCount: Int? = nil,
-        latestComment: String? = nil, latestCommentAuthor: String? = nil, commits: [CommitSummary]? = nil,
-        fetchedAt: Date = .now, isComplete: Bool = true
+        latestComment: String? = nil, latestCommentAuthor: String? = nil, latestCommentAt: Date? = nil,
+        commits: [CommitSummary]? = nil, fetchedAt: Date = .now, isComplete: Bool = true
     ) {
         self.checks = checks
         self.reviews = reviews
         self.unresolvedThreadCount = unresolvedThreadCount
         self.latestComment = latestComment
         self.latestCommentAuthor = latestCommentAuthor
+        self.latestCommentAt = latestCommentAt
         self.commits = commits
         self.fetchedAt = fetchedAt
         self.isComplete = isComplete
@@ -150,6 +152,8 @@ public struct PullRequestSnapshot: Codable, Equatable, Sendable, Identifiable {
     public var isUnavailable: Bool
     public var isStale: Bool
     public var details: PullRequestDetails?
+    /// The review conversations from the last refresh that read them all. Nil when unknown.
+    public var reviewActivity: ReviewActivity?
     public var id: String { reference.id }
     public init(
         reference: PullRequestReference, title: String, nodeID: String? = nil,
@@ -297,6 +301,12 @@ public struct AppState: Codable, Equatable, Sendable {
     public var hideKeepsAlwaysOnTopNotes = false
     /// Switching to another profile hides this one. Read from the profile being left.
     public var hidesWhenSwitchingAway = true
+    /// When each card's review comments were last seen, by pull request ID. Older versions drop it when they save.
+    public var reviewSeenAt: [String: Date] {
+        get { storedReviewSeenAt ?? [:] }
+        set { storedReviewSeenAt = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedReviewSeenAt: [String: Date]?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -304,6 +314,7 @@ public struct AppState: Codable, Equatable, Sendable {
         case ghExecutablePath, viewerLogin, lastRefreshAt, extensionInstances, appearance, collapsedSections
         case boardLayout, ownerSelection, keepsOnlySelectedOwners, hideKeepsAlwaysOnTopNotes, hidesWhenSwitchingAway
         case terminalCardKeepTime
+        case storedReviewSeenAt = "reviewSeenAt"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -332,6 +343,8 @@ public struct AppState: Codable, Equatable, Sendable {
         hideKeepsAlwaysOnTopNotes =
             try container.decodeIfPresent(Bool.self, forKey: .hideKeepsAlwaysOnTopNotes) ?? false
         hidesWhenSwitchingAway = try container.decodeIfPresent(Bool.self, forKey: .hidesWhenSwitchingAway) ?? true
+        // Unreadable seen dates read as none.
+        reviewSeenAt = (try? container.decodeIfPresent([String: Date].self, forKey: .storedReviewSeenAt)) ?? [:]
     }
 }
 

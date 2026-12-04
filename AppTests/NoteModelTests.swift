@@ -34,9 +34,12 @@ final class NoteModelTests: XCTestCase {
         XCTAssertTrue(typingNotifies { _ = CollapsedNoteRow(store: store, note: typed).body })
         XCTAssertFalse(typingNotifies { _ = NoteView(store: store, note: linked).body }, "Another note's view")
         XCTAssertFalse(typingNotifies { _ = CollapsedNoteRow(store: store, note: folded).body }, "A folded note")
-        XCTAssertFalse(typingNotifies { _ = DetachedNoteLauncher(note: launcher) {}.body }, "A detached note's row")
+        XCTAssertFalse(
+            typingNotifies { _ = DetachedNoteLauncher(note: launcher, clock: store.clock) {}.body },
+            "A detached note's row")
         let linkedCard = PRCard(
-            store: store, pr: card, isPinned: false, isExpanded: true, isLoading: false, notes: [linked])
+            store: store, pr: card, isPinned: false, isExpanded: true, isLoading: false, reviewBadge: nil,
+            notes: [linked])
         XCTAssertFalse(typingNotifies { _ = linkedCard.body }, "A card listing another note")
         XCTAssertFalse(typingNotifies { _ = board.body }, "The board")
         XCTAssertFalse(typingNotifies { _ = board.notesSection }, "The board's note list")
@@ -118,7 +121,7 @@ final class NoteModelTests: XCTestCase {
                 _ = NoteView(store: store, note: note).body
                 _ = NoteView(store: store, note: note, detached: true).body
                 _ = CollapsedNoteRow(store: store, note: note).body
-                _ = DetachedNoteLauncher(note: note) {}.body
+                _ = DetachedNoteLauncher(note: note, clock: store.clock) {}.body
             }
         } onChange: {
             noteViews.raise()
@@ -195,11 +198,13 @@ final class NoteModelTests: XCTestCase {
         XCTAssertEqual(clock.viewers, 4, "Two folded notes, a card, and the last refresh show ages")
 
         let views = Flag()
+        let collapsedCard = PRCard(
+            store: store, pr: card, isPinned: false, isExpanded: false, isLoading: false, reviewBadge: nil, notes: [])
         withObservationTracking {
             _ = board.body
             _ = board.notesSection
             _ = CollapsedNoteRow(store: store, note: first).body
-            _ = PRCard(store: store, pr: card, isPinned: false, isExpanded: false, isLoading: false, notes: []).body
+            _ = collapsedCard.body
         } onChange: {
             views.raise()
         }
@@ -227,6 +232,70 @@ final class NoteModelTests: XCTestCase {
             return Text(date, style: .time)
         }.body
         XCTAssertGreaterThan(try XCTUnwrap(shown), stopped, "A newly shown age counts from the last tick")
+    }
+
+    func testAPoppedOutNotesRowShowsWhenItWasEditedLikeAFoldedRow() async throws {
+        let clock = MinuteClock(interval: .seconds(60))
+        let store = AppStore(
+            stateURL: try makeDirectory().appendingPathComponent("state.json"), accessoryProviders: [], clock: clock)
+        let reference = PullRequestReference(owner: "example", repository: "synthetic", number: 24)
+        let note = try model(store, store.addNote("# Popped out", reference: reference))
+        store.detachNote(note.id)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 120), styleMask: [.titled], backing: .buffered,
+            defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(
+            rootView: DetachedNoteLauncher(note: note, clock: store.clock) {}.themed(by: store.theme))
+        window.contentView = host
+        window.orderFront(nil)
+        await settle(host)
+        XCTAssertEqual(clock.viewers, 1, "The row shows the note's edited age")
+    }
+
+    func testAMinuteAgeCountsOnceHoweverOftenItAppearsOrDisappears() {
+        let clock = MinuteClock(interval: .seconds(60))
+        let first = MinuteClock.Viewer(clock: clock)
+        let second = MinuteClock.Viewer(clock: clock)
+        first.appear()
+        first.appear()
+        second.appear()
+        XCTAssertEqual(clock.viewers, 2, "An age that appears twice counts once")
+        first.disappear()
+        first.disappear()
+        XCTAssertEqual(clock.viewers, 1, "An age that disappears twice leaves the other one counted")
+        second.disappear()
+        XCTAssertEqual(clock.viewers, 0)
+        first.appear()
+        XCTAssertEqual(clock.viewers, 1, "An age that shows again counts again")
+        first.disappear()
+    }
+
+    func testAViewOfARemovedNoteShowsNothingAndItsEditsChangeNothing() throws {
+        let store = AppStore(stateURL: try makeDirectory().appendingPathComponent("state.json"))
+        let deleted = try model(store, store.addNote("# Deleted"))
+        let replaced = try model(store, store.addNote("# Replaced"))
+        XCTAssertFalse(deleted.isRemoved)
+        store.deleteNote(deleted.id)
+        XCTAssertTrue(deleted.isRemoved)
+        XCTAssertFalse(replaced.isRemoved)
+
+        let removal = Flag()
+        withObservationTracking {
+            _ = NoteView(store: store, note: replaced).body
+        } onChange: {
+            removal.raise()
+        }
+        store.adopt(store.snapshot())
+        XCTAssertTrue(replaced.isRemoved, "Adopting state replaces every model")
+        XCTAssertTrue(removal.isRaised, "The view of a replaced model redraws")
+        let current = try model(store, replaced.id)
+        XCTAssertFalse(current.isRemoved)
+        store.edit(replaced, markdown: "Stale text typed into the old view")
+        XCTAssertEqual(current.markdown, "# Replaced")
+        store.edit(current, markdown: "# Replaced\n\nTyped into the current view")
+        XCTAssertEqual(current.markdown, "# Replaced\n\nTyped into the current view")
     }
 
     func testTheBoardFollowsNotesBeingDetachedFoldedAddedAndDeleted() async throws {

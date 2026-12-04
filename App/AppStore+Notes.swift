@@ -59,6 +59,12 @@ extension AppStore {
 
     func note(_ id: UUID) -> NoteModel? { notes.first { $0.id == id } }
 
+    /// An edit from a view of `model`; once the store has dropped that model, it changes nothing.
+    func edit(_ model: NoteModel, markdown: String) {
+        guard !model.isRemoved else { return }
+        editNote(model.id, markdown: markdown)
+    }
+
     func editNote(_ id: UUID, markdown: String) {
         guard let note = note(id), note.markdown != markdown else { return }
         note.markdown = markdown
@@ -92,6 +98,7 @@ extension AppStore {
     func deleteNote(_ id: UUID) {
         deletedNoteIDs.insert(id)
         expandedNoteIDs.remove(id)
+        for note in notes where note.id == id { note.markRemoved() }
         notes.removeAll { $0.id == id }
         let removed = base.extensionInstances.filter { $0.noteID == id }
         base.extensionInstances.removeAll { $0.noteID == id }

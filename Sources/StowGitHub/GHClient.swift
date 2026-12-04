@@ -168,8 +168,8 @@ extension GHClient {
         }
         return .init(
             checks: checks, reviews: reviews, unresolvedThreadCount: threadsKnown ? unresolved : nil,
-            latestComment: newestComment?.body, latestCommentAuthor: newestComment?.author, commits: commits,
-            fetchedAt: .now, isComplete: complete)
+            latestComment: newestComment?.body, latestCommentAuthor: newestComment?.author,
+            latestCommentAt: newestComment?.date, commits: commits, fetchedAt: .now, isComplete: complete)
     }
     static let maxDetailPages = 3
     static let maxDetailItems = 100
@@ -373,11 +373,15 @@ public actor GHClient: GitHubClient {
     /// Review requests per pull request in a list; `StowReviewerPage` fetches the rest.
     private static let reviewRequests =
         "reviewRequests(first:10) { nodes { requestedReviewer { __typename ... on User { id login } ... on Team { id name } } } \(pageInfo) }"
+    /// The last review threads, with no comment text.
+    private static let reviewThreads =
+        "reviewThreads(last:\(ReviewActivity.threadLimit)) { totalCount nodes { isResolved comments(last:1) { nodes { author { login } createdAt } } } }"
     private static let fields = """
         id number title url state isDraft mergeable mergeStateStatus reviewDecision createdAt updatedAt
         author { login } repository { name owner { login } }
         statusCheckRollup { state }
         \(reviewRequests)
+        \(reviewThreads)
         """
 
     public func refresh(
@@ -595,7 +599,7 @@ public actor GHClient: GitHubClient {
             && checksKnown
             && (checks == nil || ["SUCCESS", "FAILURE", "ERROR", "PENDING", "EXPECTED"].contains(checks!))
         let readyComplete = complete && fieldsKnown && requestTypesKnown
-        return .init(
+        var snapshot = PullRequestSnapshot(
             reference: ref, title: title, nodeID: node["id"].string, authorLogin: author,
             isViewerAuthor: author.map { $0.caseInsensitiveCompare(viewerLogin) == .orderedSame }, state: state,
             isDraft: node["isDraft"].bool, mergeable: mergeable, mergeStateStatus: mergeState, reviewDecision: review,
@@ -606,6 +610,26 @@ public actor GHClient: GitHubClient {
             fetchedAt: now, observedStateSince: now,
             terminalObservedAt: state == "CLOSED" || state == "MERGED" ? now : nil,
             isStale: !readyComplete)
+        snapshot.reviewActivity = reviewActivity(node["reviewThreads"])
+        return snapshot
+    }
+
+    /// Every review thread, or nil when the pull request has more than a refresh reads or one can't be read.
+    private static func reviewActivity(_ connection: GraphQLValue) -> ReviewActivity? {
+        guard let total = connection["totalCount"].int, total <= ReviewActivity.threadLimit,
+            case .array(let nodes) = connection["nodes"], nodes.count == total
+        else { return nil }
+        var threads: [ReviewThreadSummary] = []
+        for node in nodes {
+            guard let resolved = node["isResolved"].bool, case .array(let comments) = node["comments"]["nodes"] else {
+                return nil
+            }
+            threads.append(
+                .init(
+                    isResolved: resolved, lastCommentAuthor: comments.last?["author"]["login"].string,
+                    lastCommentAt: comments.last?["createdAt"].string.flatMap(date)))
+        }
+        return ReviewActivity(threads: threads)
     }
 
     private static func reference(_ node: GraphQLValue) -> PullRequestReference? {

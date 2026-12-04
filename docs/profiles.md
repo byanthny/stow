@@ -82,10 +82,10 @@ These count as failures even if everything else works:
 
 ## Showing the profile
 
-- With one profile named "Stow", Stow looks exactly as it does today. Profile colors and the detached-note accent appear once a second profile exists, or always if the user turns on Settings → Profiles → **Always show profile name** *(call)*.
+- With one profile named "Stow", Stow looks exactly as it does today. Profile colors and names on detached notes appear once a second profile exists, or always if the user turns on Settings → Profiles → **Always show profile name** *(call)*.
 - The board header keeps its icon beside the title *(owner request)*. It shows the profile's icon if one is set, otherwise the tray, in the profile's color when colors show. The icon opens the profile menu and switcher: switch to or open other profiles, hide or close this one, **New profile…**, and profile settings.
 - The board title is the profile's name, so renaming the profile changes the title *(owner request)*. Settings → Board → **Show board title**, on by default, is part of each profile's board layout. Turning it off hides only the title text; the icon and switcher stay *(owner request)*.
-- Detached notes show the profile color as a thin accent and the profile name in the title area *(call)*.
+- Detached notes show the profile name in the title area, with its icon in the profile color, as on the board's header *(call)*. Their top edge matches the board's *(owner request)*.
 - Window titles include the profile name, such as "Work", "Work note", and "Work settings", so the Window menu, Mission Control, and VoiceOver can tell windows apart.
 - The Dock menu lists every profile with its state, switches to the chosen one, and offers **New profile…**. With one profile, the Dock and File menus offer only **New profile…** *(call)*.
 - New note, Refresh GitHub, Settings…, and Show board act on the profile of the key window, or the most recently active profile when no Stow window is key. With more than one profile, their menu titles name it, as in "New note in Work" *(call)*.

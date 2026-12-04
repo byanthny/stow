@@ -8,14 +8,16 @@ final class BoundedCache<Key: Hashable, Value>: @unchecked Sendable {
 
     init(limit: Int) { self.limit = limit }
 
-    /// Calls `body` with the value for `key`, made by `make` if there is none, while no other thread uses the cache.
-    func withValue<Result>(for key: Key, make: () -> Value, _ body: (Value) -> Result) -> Result {
-        lock.withLock {
-            if let value = values[key] { return body(value) }
+    /// The value for `key`, made by `make` if there is none. Only finding and keeping it holds the lock.
+    func value(for key: Key, make: () -> Value) -> Value {
+        if let value = cached(key) { return value }
+        let made = make()
+        return lock.withLock {
+            // Another thread may have kept one meanwhile.
+            if let value = values[key] { return value }
             if values.count >= limit { values.removeAll() }
-            let value = make()
-            values[key] = value
-            return body(value)
+            values[key] = made
+            return made
         }
     }
 

@@ -86,7 +86,7 @@ struct BoardView: View {
                     guard let id = store.focusNoteID else { return }
                     Task { @MainActor in
                         await Task.yield()
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                        withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
                             proxy.scrollTo(id, anchor: .center)
                         }
                     }
@@ -211,11 +211,13 @@ struct BoardView: View {
             ForEach(notes) { note in
                 Group {
                     if note.isDetached {
-                        DetachedNoteLauncher(note: note) { store.detachNote(note.id) }
+                        DetachedNoteLauncher(note: note, clock: store.clock) { store.detachNote(note.id) }
                     } else if store.isNoteExpanded(note.id) {
                         // Leaves room for the pinned section header and the note's own header.
                         NoteView(store: store, note: note, editorHeightLimit: max(176, visibleHeight - 96)) {
-                            store.toggleNoteExpanded(note.id)
+                            withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                                store.toggleNoteExpanded(note.id)
+                            }
                         }
                     } else {
                         CollapsedNoteRow(store: store, note: note)
@@ -259,13 +261,13 @@ struct BoardView: View {
                     let isExpanded = store.expandedPRs.contains(pr.id)
                     PRCard(
                         store: store, pr: pr, isPinned: pins.contains(pr.reference), isExpanded: isExpanded,
-                        isLoading: store.loadingDetails.contains(pr.id),
+                        isLoading: store.loadingDetails.contains(pr.id), reviewBadge: store.reviewBadge(for: pr),
                         notes: isExpanded ? store.notes.filter { $0.pullRequest?.id == pr.id } : [])
                 }
             }
             if limited {
                 Button(expanded ? "Show fewer" : "Show \(listed.moreCount) more") {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                    withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
                         if expanded { expandedSections.remove(id) } else { expandedSections.insert(id) }
                     }
                 }
@@ -331,7 +333,7 @@ private struct BoardSectionHeader: View {
 
     var body: some View {
         Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { toggle() }
+            withAnimation(Motion.animation(reduceMotion: reduceMotion)) { toggle() }
         } label: {
             row
         }.buttonStyle(.plain)

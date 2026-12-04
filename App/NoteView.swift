@@ -22,6 +22,11 @@ struct NoteView: View {
     private var headerChrome: WindowChrome { detached ? chrome : WindowChrome() }
 
     var body: some View {
+        // A note the store has dropped shows nothing.
+        if !note.isRemoved { content }
+    }
+
+    @ViewBuilder private var content: some View {
         let identity = detached ? profile.flatMap { $0.showsIdentity ? $0.entry : nil } : nil
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
@@ -33,8 +38,13 @@ struct NoteView: View {
                         .accessibilityLabel("Collapse note").help("Collapse note")
                 }
                 if let identity {
-                    Label(identity.name, systemImage: "doc.text")
-                        .font(theme.font(size: 10, weight: .medium)).foregroundStyle(.stowMuted).lineLimit(1)
+                    // The profile's color marks the icon, as on the board's header.
+                    Label {
+                        Text(verbatim: identity.name).foregroundStyle(.stowMuted)
+                    } icon: {
+                        Image(systemName: "doc.text").foregroundStyle(Color(stowHex: identity.color))
+                    }
+                    .font(theme.font(size: 10, weight: .medium)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 headerButton("folder", "Show Markdown file", "note.showFile") {
@@ -82,7 +92,7 @@ struct NoteView: View {
             NativeEditor(
                 text: Binding(
                     get: { note.markdown },
-                    set: { store.editNote(note.id, markdown: $0) }), shouldFocus: store.focusNoteID == note.id,
+                    set: { store.edit(note, markdown: $0) }), shouldFocus: store.focusNoteID == note.id,
                 focusRequestID: store.focusRequestID, appearance: theme.settings,
                 fitsText: detached ? nil : 104...(isEditing ? max(176, editorHeightLimit) : 176),
                 onEditingChange: { editing in
@@ -99,11 +109,6 @@ struct NoteView: View {
             detached ? StowColor.stowBackground : .stowNote, in: RoundedRectangle(cornerRadius: detached ? 0 : 9)
         )
         .overlay { if !detached { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) } }
-        .overlay(alignment: .top) {
-            if let identity {
-                Rectangle().fill(Color(stowHex: identity.color)).frame(height: 3).accessibilityHidden(true)
-            }
-        }
         .preferredColorScheme(theme.colorScheme)
         .disabled(store.isRestoringBackup)
         .background {
@@ -169,18 +174,29 @@ private struct NoteActionsMenu: View {
 
 struct DetachedNoteLauncher: View {
     let note: NoteModel
+    let clock: MinuteClock
     @Environment(\.stowTheme) private var theme
     var action: () -> Void
     var body: some View {
+        // Laid out like a folded note's row, with Open in place of the detach button.
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "arrow.up.right.square").font(theme.font(size: 9, weight: .medium))
-                    .foregroundStyle(.stowMuted)
-                Text(verbatim: note.boardTitle)
-                    .font(theme.font(size: 12)).lineLimit(1)
-                Spacer()
+                    .foregroundStyle(.stowMuted).frame(width: 9)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        if let reference = note.pullRequest { Text(verbatim: reference.displayName) }
+                        MinuteAge(clock: clock) { now in Text("Edited \(note.updatedAt.shortAge(relativeTo: now))") }
+                    }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
                 Text("Open").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
-            }.padding(12).background(.stowSurface, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(.stowNote, in: RoundedRectangle(cornerRadius: 9))
+            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
+            .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Open detached note")
     }
 }
@@ -218,11 +234,12 @@ struct CollapsedNoteRow: View {
     @Bindable var store: AppStore
     let note: NoteModel
     @Environment(\.stowTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
             Button {
-                store.toggleNoteExpanded(note.id)
+                withAnimation(Motion.animation(reduceMotion: reduceMotion)) { store.toggleNoteExpanded(note.id) }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.right").font(theme.font(size: 8, weight: .semibold)).frame(width: 9)

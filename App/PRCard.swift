@@ -9,14 +9,17 @@ struct PRCard: View {
     let isPinned: Bool
     let isExpanded: Bool
     let isLoading: Bool
+    /// Unresolved conversations and new comments, when fresh and known.
+    let reviewBadge: ReviewBadge?
     /// The notes linked to this pull request, listed while the card is expanded.
     let notes: [NoteModel]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var classification: AttentionClassification { classify(pr, isPinned: isPinned) }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 7) {
                 Button {
-                    AppStore.openLink(pr.reference.url)
+                    store.openPullRequest(pr.reference)
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         // Lead with the repository so cards from different repos are easy to tell apart.
@@ -45,19 +48,15 @@ struct PRCard: View {
                 CardIconButton(symbol: "xmark", label: "Dismiss pull request", identifier: "card.dismiss") {
                     store.dismiss(pr.reference)
                 }
-                Button {
-                    store.toggleDetails(pr.reference)
-                } label: {
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(theme.font(size: 9, weight: .medium)).frame(width: 18, height: 22)
+                Button(action: toggleDetails) {
+                    Image(systemName: "chevron.down").font(theme.font(size: 9, weight: .medium))
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0)).frame(width: 18, height: 22)
                 }.buttonStyle(.plain).foregroundStyle(.stowMuted).accessibilityLabel(
                     isExpanded ? "Collapse pull request" : "Expand pull request")
             }
             // The state on one line and the checks, always, on the next.
             let status = pr.cardStatus(under: classification)
-            Button {
-                store.toggleDetails(pr.reference)
-            } label: {
+            Button(action: toggleDetails) {
                 HStack(spacing: 8) {
                     if let headline = status.headline {
                         Text(headline).font(theme.font(size: 11)).foregroundStyle(toneColor(status.tone))
@@ -73,7 +72,9 @@ struct PRCard: View {
                 if let tone = status.checks.tone { checksIcon(tone) }
                 Text(status.checks.label)
             }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
-            if isExpanded { details }
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 8) { details }
+            }
         }.padding(12).background(.stowSurface, in: RoundedRectangle(cornerRadius: 9))
             .overlay {
                 if pr.isApproved {
@@ -91,12 +92,26 @@ struct PRCard: View {
             }
     }
 
+    private func toggleDetails() {
+        withAnimation(Motion.animation(reduceMotion: reduceMotion)) { store.toggleDetails(pr.reference) }
+    }
+
     /// When the pull request last changed, kept current each minute, and a clock when Stow couldn't refresh it.
     private var activity: some View {
         HStack(spacing: 3) {
             if pr.isStale || pr.isUnavailable {
                 Image(systemName: "clock").accessibilityLabel("Not refreshed")
                     .help("Stow couldn't refresh this card, so it shows what GitHub said last time.")
+            }
+            if let reviewBadge {
+                // The dot's shape marks new comments, not its color alone.
+                HStack(spacing: 2) {
+                    Image(systemName: reviewBadge.newComments > 0 ? "bubble.left.fill" : "bubble.left")
+                    if reviewBadge.unresolved > 0 { Text(verbatim: "\(reviewBadge.unresolved)") }
+                    if reviewBadge.newComments > 0 { Circle().fill(.stowAmber).frame(width: 5, height: 5) }
+                }
+                .accessibilityElement(children: .ignore).accessibilityLabel(reviewBadge.accessibilityLabel)
+                .help(reviewBadge.accessibilityLabel).padding(.trailing, 3)
             }
             if let updated = pr.updatedAt {
                 MinuteAge(clock: store.clock) { now in Text("Active \(updated.shortAge(relativeTo: now))") }
@@ -136,6 +151,16 @@ struct PRCard: View {
                     .foregroundStyle(.stowMuted)
             }
             if let comment = details.latestComment {
+                if details.latestCommentAuthor != nil || details.latestCommentAt != nil {
+                    HStack(spacing: 4) {
+                        if let author = details.latestCommentAuthor {
+                            Text(verbatim: author).font(theme.font(size: 10, weight: .medium))
+                        }
+                        if let date = details.latestCommentAt {
+                            MinuteAge(clock: store.clock) { now in Text(date.shortAge(relativeTo: now)) }
+                        }
+                    }.font(theme.font(size: 10)).foregroundStyle(.stowMuted)
+                }
                 Text(comment).font(theme.font(size: 11)).foregroundStyle(.stowMuted).lineLimit(4).textSelection(
                     .enabled)
             }

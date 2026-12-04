@@ -255,6 +255,62 @@ struct GitHubTests {
         #expect(await transport.count == 4)
     }
 
+    @Test func listsBringTheLastTenReviewThreadsWithoutCommentText() async throws {
+        let comment: GraphQLValue = .object([
+            "author": .object(["login": .string("reviewer")]), "createdAt": .string("2026-01-03T00:00:00Z"),
+        ])
+        let threads: GraphQLValue = .object([
+            "totalCount": .integer(2),
+            "nodes": .array([
+                .object(["isResolved": .bool(false), "comments": .object(["nodes": .array([comment])])]),
+                .object(["isResolved": .bool(true), "comments": .object(["nodes": .array([])])]),
+            ]),
+        ])
+        let transport = ScriptedTransport([
+            .init("StowViewer", try encoded(updatingNode(try fixture(), ["reviewThreads": threads]))),
+            .init("StowReviewRequests", emptySearch),
+        ])
+        let result = try await GHClient(transport: transport).refresh(pins: [], previous: [])
+        #expect(result.isComplete)
+        let card = try #require(result.snapshots.first)
+        #expect(
+            card.reviewActivity
+                == ReviewActivity(threads: [
+                    .init(
+                        isResolved: false, lastCommentAuthor: "reviewer",
+                        lastCommentAt: Date(timeIntervalSince1970: 1_767_398_400)),
+                    .init(isResolved: true, lastCommentAuthor: nil, lastCommentAt: nil),
+                ]))
+        let list = try #require(await transport.queries.first)
+        #expect(
+            list.contains(
+                "reviewThreads(last:10) { totalCount nodes { isResolved comments(last:1) { nodes { author { login } createdAt } } } }"
+            ))
+        #expect(!list.contains("body"))
+    }
+
+    @Test func moreThanTenThreadsOrAnUnreadableThreadLeavesReviewActivityUnknown() async throws {
+        let thread: GraphQLValue = .object(["isResolved": .bool(false), "comments": .object(["nodes": .array([])])])
+        let unreadable: GraphQLValue = .object(["comments": .object(["nodes": .array([])])])
+        let cases: [GraphQLValue] = [
+            .object(["totalCount": .integer(11), "nodes": .array(Array(repeating: thread, count: 10))]),
+            .object(["totalCount": .integer(1), "nodes": .array([unreadable])]),
+            .object(["totalCount": .integer(1), "nodes": .null]),
+            .null,
+        ]
+        for threads in cases {
+            let transport = ScriptedTransport([
+                .init("StowViewer", try encoded(updatingNode(try fixture(), ["reviewThreads": threads]))),
+                .init("StowReviewRequests", emptySearch),
+            ])
+            let result = try await GHClient(transport: transport).refresh(pins: [], previous: [])
+            #expect(result.isComplete, "Review activity never changes completeness or readiness")
+            let card = try #require(result.snapshots.first)
+            #expect(card.reviewActivity == nil)
+            #expect(card.readinessIsComplete)
+        }
+    }
+
     @Test func reviewRequestSearchAsksForTwentyFiveAPageAndFollowsEveryPage() async throws {
         // Twelve pages of 25.
         let pages = 12
@@ -551,6 +607,7 @@ struct GitHubTests {
         #expect(details.unresolvedThreadCount == 1)
         #expect(details.latestComment == "Newest synthetic comment")
         #expect(details.latestCommentAuthor == "newer")
+        #expect(details.latestCommentAt == Date(timeIntervalSince1970: 1_767_312_000))
         // Commits come with the first reviews page, newest first, and need no request of their own.
         #expect(details.commits?.map(\.headline) == ["Newest synthetic commit", "Older synthetic commit"])
         #expect(await transport.count == 6)
