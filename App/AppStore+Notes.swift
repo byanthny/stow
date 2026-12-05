@@ -1,10 +1,19 @@
-import Foundation
+import AppKit
 import StowCore
 
+/// Where the board shows the notes: under cards by card ID, in the Notes section, or hidden by an owner filter.
+struct BoardNotes {
+    var underCards: [String: [NoteModel]] = [:]
+    var listed: [NoteModel] = []
+    var hiddenCount = 0
+}
+
 extension AppStore {
-    @discardableResult func addNote(_ markdown: String = "", reference: PullRequestReference? = nil) -> UUID {
+    @discardableResult func addNote(
+        _ markdown: String = "", reference: PullRequestReference? = nil, link: NoteLink? = nil
+    ) -> UUID {
         discardEmptyDraft()
-        let note = NoteModel(Note(markdown: markdown, pullRequest: reference))
+        let note = NoteModel(Note(markdown: markdown, pullRequest: reference, link: link))
         notes.insert(note, at: 0)
         requestFocus(note.id)
         changed()
@@ -47,12 +56,11 @@ extension AppStore {
         if focusNoteID == id { focusNoteID = nil }
     }
 
+    /// Opens the note in the section that holds it.
     func requestFocus(_ id: UUID) {
         expandNote(id)
-        if base.collapsedSections.contains("notes") {
-            base.collapsedSections.removeAll { $0 == "notes" }
-            changed()
-        }
+        let section = sectionID(holding: id)
+        if sectionIsCollapsed(section) { toggleSection(section) }
         focusNoteID = id
         focusRequestID = UUID()
     }
@@ -87,6 +95,20 @@ extension AppStore {
         guard let note = note(id), note.pullRequest != nil else { return }
         note.pullRequest = nil
         changed()
+    }
+
+    /// Links the note to a page or pull request, or with nil makes it a standalone note.
+    func setLink(_ id: UUID, to link: NoteLink?) {
+        guard let note = note(id), note.link != link else { return }
+        note.link = link
+        changed()
+    }
+
+    /// Copies the note's text with its link's address after it.
+    func copyWithLink(_ id: UUID, to pasteboard: NSPasteboard = .general) {
+        guard let note = note(id) else { return }
+        pasteboard.clearContents()
+        pasteboard.setString(textWithLink(note.markdown, link: note.link), forType: .string)
     }
 
     func closeDetachedNote(_ id: UUID) {
@@ -132,6 +154,7 @@ extension AppStore {
         case .pin(let reference, let note):
             pin(reference)
             if let note, !note.isEmpty { addNote(note, reference: reference) }
+        case .linkedNote(let link, let note): addNote(note, link: .web(link))
         case .note(let markdown): addNote(markdown)
         }
     }

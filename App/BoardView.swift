@@ -18,7 +18,7 @@ struct BoardView: View {
         let header = BoardHeader(profile: profile, layout: store.base.boardLayout)
         let iconStyle = header.tint.map { AnyShapeStyle(Color(stowHex: $0)) } ?? AnyShapeStyle(.stowMuted)
         // Reads what the lists below show, never a note's text.
-        let notes = store.visibleNotes
+        let notes = store.boardNotes
         let focusRequestID = store.focusRequestID
         let _ = (store.expandedNoteIDs, store.draftNoteID, store.expandedPRs, store.loadingDetails)
         let _ = store.notes.map { ($0.isDetached, $0.link) }
@@ -164,15 +164,16 @@ struct BoardView: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("github.accountMismatch")
     }
 
-    @ViewBuilder private func boardSection(_ section: BoardLayout.Section, notes: [NoteModel]) -> some View {
+    @ViewBuilder private func boardSection(_ section: BoardLayout.Section, notes: BoardNotes) -> some View {
         switch section {
-        case .needsYou: if store.base.githubEnabled { prSection("Needs you", section: .needsYou) }
+        case .needsYou:
+            if store.base.githubEnabled { prSection("Needs you", section: .needsYou, notes: notes.underCards) }
         case .waiting:
             if store.base.githubEnabled {
-                prSection("Waiting", section: .waiting)
-                mergedSection
+                prSection("Waiting", section: .waiting, notes: notes.underCards)
+                mergedSection(notes: notes.underCards)
             }
-        case .notes: notesSection(listing: notes)
+        case .notes: notesSection(placing: notes)
         }
     }
 
@@ -194,11 +195,12 @@ struct BoardView: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("github.setup")
     }
 
-    /// The Notes section listing the notes the board shows now.
-    var notesSection: some View { notesSection(listing: store.visibleNotes) }
+    /// The Notes section listing the notes the board shows there now.
+    var notesSection: some View { notesSection(placing: store.boardNotes) }
 
-    private func notesSection(listing notes: [NoteModel]) -> some View {
-        let heading = NotesHeading(store: store)
+    private func notesSection(placing placed: BoardNotes) -> some View {
+        let heading = NotesHeading(placed)
+        let notes = placed.listed
         return pinnedSection(
             "Notes", count: heading.count, detail: heading.detail, id: BoardLayout.Section.notes.rawValue
         ) {
@@ -208,46 +210,55 @@ struct BoardView: View {
             if store.draftNoteID == nil {
                 NoteComposerRow(isEmpty: store.notes.isEmpty) { store.startNote() }
             }
-            ForEach(notes) { note in
-                Group {
-                    if note.isDetached {
-                        DetachedNoteLauncher(note: note, clock: store.clock) { store.detachNote(note.id) }
-                    } else if store.isNoteExpanded(note.id) {
-                        // Leaves room for the pinned section header and the note's own header.
-                        NoteView(store: store, note: note, editorHeightLimit: max(176, visibleHeight - 96)) {
-                            withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
-                                store.toggleNoteExpanded(note.id)
-                            }
-                        }
-                    } else {
-                        CollapsedNoteRow(store: store, note: note)
-                    }
-                }.id(note.id)
-            }
+            ForEach(notes) { note in noteRow(note) }
         }
     }
 
-    private func prSection(_ title: String, section: AttentionSection) -> some View {
+    /// A note on the board: a launcher for a detached note, the note itself while expanded, or its folded row.
+    private func noteRow(_ note: NoteModel) -> some View {
+        Group {
+            if note.isDetached {
+                DetachedNoteLauncher(note: note, clock: store.clock) { store.detachNote(note.id) }
+            } else if store.isNoteExpanded(note.id) {
+                // Leaves room for the pinned section header and the note's own header.
+                NoteView(store: store, note: note, editorHeightLimit: max(176, visibleHeight - 96)) {
+                    withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                        store.toggleNoteExpanded(note.id)
+                    }
+                }
+            } else {
+                CollapsedNoteRow(store: store, note: note)
+            }
+        }.id(note.id)
+    }
+
+    private func prSection(
+        _ title: String, section: AttentionSection, notes: [String: [NoteModel]]
+    ) -> some View {
         let cards = store.cards(in: section)
         return cardSection(
-            title, cards: cards, id: section.rawValue, needsAttention: section == .needsYou && !cards.isEmpty,
+            title, cards: cards, id: section.rawValue, notes: notes,
+            needsAttention: section == .needsYou && !cards.isEmpty,
             emptyText: section == .needsYou ? "Nothing needs you right now." : "No pull requests waiting.")
     }
 
     /// Unpinned merged and closed cards, under Waiting and collapsed at first. It hides while there are none.
-    @ViewBuilder private var mergedSection: some View {
+    @ViewBuilder private func mergedSection(notes: [String: [NoteModel]]) -> some View {
         let cards = store.mergedCards
-        if !cards.isEmpty { cardSection("Merged", cards: cards, id: AppStore.mergedGroupID) }
+        if !cards.isEmpty { cardSection("Merged", cards: cards, id: AppStore.mergedGroupID, notes: notes) }
     }
 
+    /// A section of cards, each followed by its notes. A card with notes always shows, like a pinned one.
     private func cardSection(
-        _ title: String, cards: [PullRequestSnapshot], id: String, needsAttention: Bool = false,
-        emptyText: String? = nil
+        _ title: String, cards: [PullRequestSnapshot], id: String, notes: [String: [NoteModel]],
+        needsAttention: Bool = false, emptyText: String? = nil
     ) -> some View {
         let expanded = expandedSections.contains(id)
         let pins = store.base.pins
-        let listed = SectionCards(cards, layout: store.base.boardLayout, pins: pins, expanded: expanded)
-        let limited = SectionCards(cards, layout: store.base.boardLayout, pins: pins, expanded: false).moreCount > 0
+        let keeping = Set(notes.keys)
+        let layout = store.base.boardLayout
+        let listed = SectionCards(cards, layout: layout, pins: pins, keeping: keeping, expanded: expanded)
+        let limited = SectionCards(cards, layout: layout, pins: pins, keeping: keeping, expanded: false).moreCount > 0
         return pinnedSection(title, count: cards.count, id: id, needsAttention: needsAttention) {
             SectionSummary(
                 text: cards.prefix(2).map { "\($0.reference.repository): \($0.title)" }.joined(separator: " · "))
@@ -261,8 +272,8 @@ struct BoardView: View {
                     let isExpanded = store.expandedPRs.contains(pr.id)
                     PRCard(
                         store: store, pr: pr, isPinned: pins.contains(pr.reference), isExpanded: isExpanded,
-                        isLoading: store.loadingDetails.contains(pr.id), reviewBadge: store.reviewBadge(for: pr),
-                        notes: isExpanded ? store.notes.filter { $0.pullRequest?.id == pr.id } : [])
+                        isLoading: store.loadingDetails.contains(pr.id), reviewBadge: store.reviewBadge(for: pr))
+                    ForEach(notes[pr.id] ?? []) { note in noteRow(note).padding(.leading, 12) }
                 }
             }
             if limited {
@@ -375,7 +386,8 @@ private struct NoteSummary: View {
     var body: some View { SectionSummary(text: note.boardTitle) }
 }
 
-/// What the Notes header counts: the notes the board lists, and how many linked notes an owner filter hides.
+/// What the Notes header counts: the notes it lists, not those under cards, and how many linked notes an owner
+/// filter hides.
 struct NotesHeading: Equatable {
     var count: Int
     var hiddenCount: Int
@@ -384,10 +396,8 @@ struct NotesHeading: Equatable {
 }
 
 extension NotesHeading {
-    @MainActor init(store: AppStore) {
-        let listed = store.visibleNotes.count
-        self.init(count: listed, hiddenCount: store.notes.count - listed)
-    }
+    @MainActor init(_ placed: BoardNotes) { self.init(count: placed.listed.count, hiddenCount: placed.hiddenCount) }
+    @MainActor init(store: AppStore) { self.init(store.boardNotes) }
 }
 
 /// An owner's name and card count above its cards while the board groups pull requests by owner.
