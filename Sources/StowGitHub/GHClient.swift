@@ -5,6 +5,11 @@ import StowCore
 public protocol GitHubClient: Sendable {
     func refresh(pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String?)
         async throws -> GitHubRefreshResult
+    /// `includeReviewed` adds the search for open pull requests you reviewed.
+    func refresh(
+        pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String?,
+        includeReviewed: Bool
+    ) async throws -> GitHubRefreshResult
     func details(for reference: PullRequestReference) async throws -> PullRequestDetails
 }
 
@@ -13,6 +18,14 @@ extension GitHubClient {
         -> GitHubRefreshResult
     {
         try await refresh(pins: pins, previous: previous, expectedViewerLogin: nil)
+    }
+
+    /// A client without the reviewed search refreshes as it always does.
+    public func refresh(
+        pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String?,
+        includeReviewed: Bool
+    ) async throws -> GitHubRefreshResult {
+        try await refresh(pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin)
     }
 }
 
@@ -210,6 +223,7 @@ public actor RefreshCoordinator {
         var pins: [PullRequestReference]
         var previous: [PullRequestSnapshot]
         var expectedViewerLogin: String?
+        var includeReviewed: Bool
     }
     private struct Flight {
         var id: UUID
@@ -223,9 +237,11 @@ public actor RefreshCoordinator {
         flight = nil
     }
     public func refresh(
-        pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String? = nil
+        pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String? = nil,
+        includeReviewed: Bool = false
     ) async throws -> GitHubRefreshResult {
-        let inputs = Inputs(pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin)
+        let inputs = Inputs(
+            pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin, includeReviewed: includeReviewed)
         let current: Flight
         let needsFollowup: Bool
         if let flight {
@@ -236,7 +252,9 @@ public actor RefreshCoordinator {
             current = Flight(
                 id: UUID(), inputs: inputs,
                 task: Task {
-                    try await client.refresh(pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin)
+                    try await client.refresh(
+                        pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin,
+                        includeReviewed: includeReviewed)
                 })
             needsFollowup = false
             flight = current
@@ -250,7 +268,9 @@ public actor RefreshCoordinator {
             if flight?.id == current.id { flight = nil }
             try Task.checkCancellation()
             if needsFollowup {
-                return try await refresh(pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin)
+                return try await refresh(
+                    pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin,
+                    includeReviewed: includeReviewed)
             }
             return result
         } catch {
@@ -388,9 +408,20 @@ public actor GHClient: GitHubClient {
         \(reviewThreads)
         \(latestReviews)
         """
+    /// Your latest review and the newest commit, asked only of the reviewed search.
+    private static let reviewedFields =
+        "viewerLatestReview { submittedAt } commits(last:1) { nodes { commit { committedDate } } }"
 
     public func refresh(
         pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String? = nil
+    ) async throws -> GitHubRefreshResult {
+        try await refresh(
+            pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin, includeReviewed: false)
+    }
+
+    public func refresh(
+        pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String?,
+        includeReviewed: Bool
     ) async throws -> GitHubRefreshResult {
         let now = Date.now
         let first = try await request(
@@ -415,6 +446,8 @@ public actor GHClient: GitHubClient {
             }
         }
         collect(first.data["viewer"]["pullRequests"]["nodes"].array, valid: !first.hasErrors, authored: true)
+        var reviewedNodes: [String: GraphQLValue] = [:]
+        var reviewedComplete = false
         do {
             var connection = first.data["viewer"]["pullRequests"]
             var pages = 1
@@ -436,28 +469,24 @@ public actor GHClient: GitHubClient {
                 pages += 1
             }
             complete = complete && Self.validConnection(connection)
-            var searchCursor: String?
-            var searchSeen = Set<String>()
-            var searchPages = 0
-            repeat {
-                let page = try await request(
-                    """
-                    query StowReviewRequests($cursor:String) { search(query:"is:pr is:open user-review-requested:@me", type:ISSUE, first:\(Self.listPageSize), after:$cursor) { issueCount nodes { ... on PullRequest { \(Self.fields) } } \(Self.pageInfo) } }
-                    """, ["cursor": searchCursor.map(GraphQLValue.string) ?? .null])
-                let search = page.data["search"]
-                complete = complete && !page.hasErrors && Self.validConnection(search)
-                if (search["issueCount"].int ?? 0) > Self.searchResultLimit { complete = false }
-                collect(search["nodes"].array, valid: !page.hasErrors)
-                searchPages += 1
-                if search["pageInfo"]["hasNextPage"].bool != true { break }
-                guard searchPages < maxPages, let cursor = search["pageInfo"]["endCursor"].string,
-                    searchSeen.insert(cursor).inserted
-                else {
-                    complete = false
-                    break
+            let requestsComplete = try await search(
+                "StowReviewRequests", "is:pr is:open user-review-requested:@me", selection: Self.fields
+            ) { collect($0, valid: $1) }
+            complete = complete && requestsComplete
+            if includeReviewed {
+                reviewedComplete = try await search(
+                    "StowReviewed", "is:pr is:open reviewed-by:@me -author:@me",
+                    selection: "\(Self.fields) \(Self.reviewedFields)"
+                ) { values, valid in
+                    for value in values {
+                        guard let ref = Self.reference(value) else { continue }
+                        reviewedNodes[ref.id] = value
+                        // Another list's good copy stays.
+                        if nodes[ref.id]?.1 != true { nodes[ref.id] = (value, valid) }
+                    }
                 }
-                searchCursor = cursor
-            } while true
+                complete = complete && reviewedComplete
+            }
 
             // Pins and known cards the lists returned without errors need no request of their own.
             let listed = Set(nodes.filter { $0.value.1 }.keys)
@@ -548,6 +577,15 @@ public actor GHClient: GitHubClient {
                 snapshot.terminalObservedAt = snapshot.state == "OPEN" ? nil : (old.terminalObservedAt ?? now)
                 snapshot.details = old.details
             }
+            if let reviewed = reviewedNodes[id] {
+                snapshot.isReviewedByViewer = true
+                snapshot.viewerLatestReviewAt = reviewed["viewerLatestReview"]["submittedAt"].string.flatMap(Self.date)
+                snapshot.newestCommitAt =
+                    reviewed["commits"]["nodes"].array.last?["commit"]["committedDate"].string.flatMap(Self.date)
+            } else if includeReviewed, !reviewedComplete, oldByID[id]?.isReviewedByViewer == true {
+                // A search that couldn't finish keeps the mark, without its dates.
+                snapshot.isReviewedByViewer = true
+            }
             snapshots.append(snapshot)
         }
         // On an incomplete fetch, absence conveys nothing. Retain previous data, marked stale.
@@ -569,6 +607,32 @@ public actor GHClient: GitHubClient {
                 "Some GitHub data could not be refreshed. Existing cards are retained; incomplete cards cannot be ready."
         }
         return .init(viewerLogin: login, snapshots: snapshots, isComplete: complete, warning: warning, fetchedAt: now)
+    }
+
+    /// Follows every page of a search, the same way for each list; false when it couldn't read them all.
+    private func search(
+        _ operation: String, _ query: String, selection: String, collecting: ([GraphQLValue], Bool) -> Void
+    ) async throws -> Bool {
+        var complete = true
+        var cursor: String?
+        var seen = Set<String>()
+        var pages = 0
+        repeat {
+            let page = try await request(
+                """
+                query \(operation)($cursor:String) { search(query:"\(query)", type:ISSUE, first:\(Self.listPageSize), after:$cursor) { issueCount nodes { ... on PullRequest { \(selection) } } \(Self.pageInfo) } }
+                """, ["cursor": cursor.map(GraphQLValue.string) ?? .null])
+            let search = page.data["search"]
+            complete = complete && !page.hasErrors && Self.validConnection(search)
+            if (search["issueCount"].int ?? 0) > Self.searchResultLimit { complete = false }
+            collecting(search["nodes"].array, !page.hasErrors)
+            pages += 1
+            if search["pageInfo"]["hasNextPage"].bool != true { break }
+            guard pages < maxPages, let next = search["pageInfo"]["endCursor"].string, seen.insert(next).inserted
+            else { return false }
+            cursor = next
+        } while true
+        return complete
     }
 
     private static func snapshot(

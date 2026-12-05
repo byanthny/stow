@@ -115,6 +115,13 @@ extension PullRequestSnapshot {
         }
         return states.contains("APPROVED") && !states.contains("CHANGES_REQUESTED")
     }
+
+    /// Open, fresh, and committed to after your latest review. False when either date is unknown.
+    public var isUpdatedSinceViewerReview: Bool {
+        guard state == "OPEN", !isStale, !isUnavailable, let review = viewerLatestReviewAt, let commit = newestCommitAt
+        else { return false }
+        return commit > review
+    }
 }
 
 /// What a card says about a pull request: its state on one line, and its checks, always, on the line below.
@@ -141,6 +148,7 @@ extension PullRequestSnapshot {
         }
         if review == nil, showsApprovedOutline { review = ("Approved", .success) }
         var status = CardStatus(headline: nil, tone: .neutral, notes: [], checks: checksStatus)
+        if isUpdatedSinceViewerReview { status.notes.append("Updated since your review") }
         // A status about checks, or a watched card, shows the review on the state line.
         if reason.isAboutChecks || reason == .watching {
             status.headline = review?.text
@@ -210,7 +218,8 @@ public func classify(_ snapshot: PullRequestSnapshot, isPinned: Bool = false) ->
     guard snapshot.state == "OPEN" else { return waiting(.readinessUnknown) }
     guard snapshot.isViewerAuthor == true else {
         if snapshot.hasDirectReviewRequest == true { return needs(.reviewRequested) }
-        return isPinned ? .init(section: .watching, reason: .watching) : waiting(.waitingForReview)
+        let watched = isPinned || snapshot.isReviewedByViewer == true
+        return watched ? .init(section: .watching, reason: .watching) : waiting(.waitingForReview)
     }
     if snapshot.mergeable == "CONFLICTING" || snapshot.mergeStateStatus == "DIRTY" {
         return needs(.resolveConflicts)

@@ -157,6 +157,12 @@ public struct PullRequestSnapshot: Codable, Equatable, Sendable, Identifiable {
     public var reviewActivity: ReviewActivity?
     /// States of each reviewer's latest approving or rejecting review. Nil when unknown or cut short.
     public var latestReviewStates: [String]?
+    /// True when the search for open pull requests you reviewed returned it. Nil otherwise.
+    public var isReviewedByViewer: Bool?
+    /// When you last submitted a review, from that search. Nil when unknown.
+    public var viewerLatestReviewAt: Date?
+    /// When the newest commit was committed, from that search. Nil when unknown.
+    public var newestCommitAt: Date?
     public var id: String { reference.id }
     public init(
         reference: PullRequestReference, title: String, nodeID: String? = nil,
@@ -316,6 +322,12 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedExpandedSections = newValue.isEmpty ? nil : newValue }
     }
     private var storedExpandedSections: [String]?
+    /// Each refresh also searches for open pull requests you reviewed. Older versions drop it when they save.
+    public var keepsReviewedPullRequests: Bool {
+        get { storedKeepsReviewedPullRequests ?? false }
+        set { storedKeepsReviewedPullRequests = newValue ? true : nil }
+    }
+    private var storedKeepsReviewedPullRequests: Bool?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -325,6 +337,7 @@ public struct AppState: Codable, Equatable, Sendable {
         case terminalCardKeepTime
         case storedReviewSeenAt = "reviewSeenAt"
         case storedExpandedSections = "expandedSections"
+        case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -357,6 +370,9 @@ public struct AppState: Codable, Equatable, Sendable {
         reviewSeenAt = (try? container.decodeIfPresent([String: Date].self, forKey: .storedReviewSeenAt)) ?? [:]
         // An unreadable list reads as none open.
         expandedSections = (try? container.decodeIfPresent([String].self, forKey: .storedExpandedSections)) ?? []
+        // A missing or unreadable value reads as off.
+        keepsReviewedPullRequests =
+            (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
     }
 }
 
