@@ -293,6 +293,37 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertFalse(store.sectionIsCollapsed("notes"))
     }
 
+    func testNoteMovesSkipHiddenNotesAndSurviveARestart() async throws {
+        let beta = card("beta", "lib", 2, "Synthetic beta card")
+        let first = Note(markdown: "Synthetic first note")
+        let hidden = Note(markdown: "Synthetic hidden beta note", pullRequest: beta.reference)
+        let second = Note(markdown: "Synthetic second note")
+        let third = Note(markdown: "Synthetic third note", isDetached: true)
+        let (store, _) = try await startStore(cards: [beta]) { state in
+            state.notes = [first, hidden, second, third]
+            state.pullRequests = [beta]
+            state.ownerSelection = OwnerSelection(["acme"])
+            state.boardLayout.hidesNotesForHiddenOwners = true
+        }
+        XCTAssertEqual(store.visibleNotes.map(\.id), [first.id, second.id, third.id])
+        store.moveNote(second.id, .up)
+        XCTAssertEqual(store.notes.map(\.id), [second.id, first.id, hidden.id, third.id], "The hidden note stays")
+        store.moveNote(third.id, .top)
+        XCTAssertEqual(store.visibleNotes.map(\.id), [third.id, second.id, first.id])
+        store.moveNote(third.id, .down)
+        store.moveNote(first.id, onto: third.id)
+        XCTAssertEqual(store.visibleNotes.map(\.id), [second.id, first.id, third.id])
+        XCTAssertEqual(store.notes.map(\.id), [second.id, first.id, third.id, hidden.id])
+        // New notes still start at the top.
+        let added = store.addNote("Synthetic new note")
+        XCTAssertEqual(store.visibleNotes.first?.id, added)
+
+        let saved = await store.flush()
+        XCTAssertTrue(saved)
+        let persisted = try await StateRepository(url: store.stateURL).load()
+        XCTAssertEqual(persisted.notes.map(\.id), [added, second.id, first.id, third.id, hidden.id])
+    }
+
     func testPastingAWebAddressWithTextMakesALinkedNoteAndCopyWithLinkAddsIt() async throws {
         let (store, _) = try await startStore(cards: [])
         store.pasteOutsideEditor("https://example.com/spec\nRead before standup.")

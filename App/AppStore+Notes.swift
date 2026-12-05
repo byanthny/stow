@@ -104,6 +104,24 @@ extension AppStore {
         changed()
     }
 
+    /// Moves a note past its neighbor in the Notes section, or to its top.
+    func moveNote(_ id: UUID, _ move: NoteMove) {
+        reorderNotes(noteOrder(notes.map(\.id), moving: id, move, listed: visibleNotes.map(\.id)))
+    }
+
+    /// Moves a note dropped onto another note to that note's place.
+    func moveNote(_ id: UUID, onto target: UUID) {
+        reorderNotes(noteOrder(notes.map(\.id), moving: id, onto: target))
+    }
+
+    /// The Notes section lists notes in `notes` order, which is also the order they're saved in.
+    private func reorderNotes(_ order: [UUID]) {
+        guard order != notes.map(\.id) else { return }
+        let models = Dictionary(uniqueKeysWithValues: notes.map { ($0.id, $0) })
+        notes = order.compactMap { models[$0] }
+        changed()
+    }
+
     /// Copies the note's text with its link's address after it.
     func copyWithLink(_ id: UUID, to pasteboard: NSPasteboard = .general) {
         guard let note = note(id) else { return }

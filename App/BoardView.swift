@@ -1,6 +1,7 @@
 import AppKit
 import StowCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BoardView: View {
     @Bindable var store: AppStore
@@ -13,6 +14,8 @@ struct BoardView: View {
     @State private var expandedSections: Set<String> = []
     /// The height of the board's scrolling area. The note being edited grows up to about this tall.
     @State private var visibleHeight: CGFloat = 0
+    /// The note being dragged to a new place in Notes.
+    @State private var draggedNoteID: UUID?
 
     var body: some View {
         let header = BoardHeader(profile: profile, layout: store.base.boardLayout)
@@ -210,7 +213,22 @@ struct BoardView: View {
             if store.draftNoteID == nil {
                 NoteComposerRow(isEmpty: store.notes.isEmpty) { store.startNote() }
             }
-            ForEach(notes) { note in noteRow(note) }
+            ForEach(notes) { note in
+                // Folded and detached notes drag to a new place; an open note moves from its ⋯ menu.
+                if note.isDetached || !store.isNoteExpanded(note.id) {
+                    noteRow(note)
+                        .onDrag {
+                            draggedNoteID = note.id
+                            return NSItemProvider(object: note.markdown as NSString)
+                        }
+                        .onDrop(
+                            of: [.plainText],
+                            delegate: NoteDrop(
+                                target: note.id, dragged: $draggedNoteID, store: store, reduceMotion: reduceMotion))
+                } else {
+                    noteRow(note)
+                }
+            }
         }
     }
 
@@ -365,6 +383,33 @@ private struct BoardSectionHeader: View {
             if needsAttention && isCollapsed { Circle().fill(.stowAmber).frame(width: 4, height: 4) }
             Spacer()
         }.padding(.vertical, 3).contentShape(Rectangle())
+    }
+}
+
+/// Moves the note dragged from Notes to the place of the note it's dropped on. Other text dropped there does nothing.
+private struct NoteDrop: DropDelegate {
+    let target: UUID
+    @Binding var dragged: UUID?
+    let store: AppStore
+    let reduceMotion: Bool
+
+    func validateDrop(info: DropInfo) -> Bool { dragged != nil && dragged != target }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard let id = dragged, let provider = info.itemProviders(for: [.plainText]).first else { return false }
+        dragged = nil
+        let target = target
+        let store = store
+        let animation = Motion.animation(reduceMotion: reduceMotion)
+        // A drag that ended elsewhere leaves `dragged` set, so the dropped text must be that note's.
+        _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+            let text = (object as? NSString).map(String.init)
+            Task { @MainActor in
+                guard let text, text == store.note(id)?.markdown else { return }
+                withAnimation(animation) { store.moveNote(id, onto: target) }
+            }
+        }
+        return true
     }
 }
 

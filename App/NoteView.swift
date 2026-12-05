@@ -155,7 +155,8 @@ struct NoteView: View {
     }
 }
 
-/// The ⋯ menu offers the sample accessory only once it is on in Settings, or already on for this note.
+/// The ⋯ menu, built as it opens: links, moves within Notes, and the sample accessory once it is on in Settings or
+/// already on for this note.
 private struct NoteActionsMenu: View {
     let store: AppStore
     let note: NoteModel
@@ -163,36 +164,42 @@ private struct NoteActionsMenu: View {
     @Environment(\.stowTheme) private var theme
 
     var body: some View {
-        let menu = actions
-        if !menu.isEmpty {
-            PullDownMenu(
-                symbol: "ellipsis", sections: menu, label: "Note actions",
-                identifier: "note.actions", tint: theme.color(.muted), symbolSize: detached ? 13 : 9,
-                symbolWeight: detached ? .regular : .medium
-            ).fixedSize()
-        }
+        let appearance = theme.appKitAppearance
+        PullDownMenu(
+            symbol: "ellipsis", provider: { actions(appearance: appearance) }, label: "Note actions",
+            identifier: "note.actions", tint: theme.color(.muted), symbolSize: detached ? 13 : 9,
+            symbolWeight: detached ? .regular : .medium
+        ).fixedSize()
     }
 
-    private var actions: [[PullDownMenu.Item]] {
-        var sections: [[PullDownMenu.Item]] = []
+    private func actions(appearance: NSAppearance?) -> [[PullDownMenu.Item]] {
+        let id = note.id
         var links: [PullDownMenu.Item] = []
         switch note.link {
         case nil:
             links.append(
                 .init(title: "Add link…") {
-                    if let link = AddLinkPrompt.run(appearance: theme.appKitAppearance) {
-                        store.setLink(note.id, to: link)
-                    }
+                    if let link = AddLinkPrompt.run(appearance: appearance) { store.setLink(id, to: link) }
                 })
-        case .pullRequest: links.append(.init(title: "Remove pull request link") { store.unlinkPullRequest(note.id) })
-        case .web, .moduleItem: links.append(.init(title: "Remove link") { store.setLink(note.id, to: nil) })
+        case .pullRequest: links.append(.init(title: "Remove pull request link") { store.unlinkPullRequest(id) })
+        case .web, .moduleItem: links.append(.init(title: "Remove link") { store.setLink(id, to: nil) })
         }
-        if note.link?.url != nil { links.append(.init(title: "Copy with link") { store.copyWithLink(note.id) }) }
-        sections.append(links)
-        let sampleOnHere = store.sampleEnabled(noteID: note.id)
+        if note.link?.url != nil { links.append(.init(title: "Copy with link") { store.copyWithLink(id) }) }
+        var sections = [links]
+        let listed = store.visibleNotes.map(\.id)
+        if !detached, let index = listed.firstIndex(of: id), listed.count > 1 {
+            var moves: [PullDownMenu.Item] = []
+            if index > 0 {
+                moves.append(.init(title: "Move Up") { store.moveNote(id, .up) })
+                moves.append(.init(title: "Move to Top") { store.moveNote(id, .top) })
+            }
+            if index + 1 < listed.count { moves.append(.init(title: "Move Down") { store.moveNote(id, .down) }) }
+            sections.append(moves)
+        }
+        let sampleOnHere = store.sampleEnabled(noteID: id)
         if sampleOnHere || store.sampleEnabled() {
             let title = sampleOnHere ? "Disable sample accessory" : "Enable sample accessory"
-            sections.append([.init(title: title) { store.toggleSample(noteID: note.id) }])
+            sections.append([.init(title: title) { store.toggleSample(noteID: id) }])
         }
         return sections
     }
