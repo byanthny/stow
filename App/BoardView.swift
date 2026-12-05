@@ -284,7 +284,11 @@ struct BoardView: View {
         let layout = store.base.boardLayout
         let listed = SectionCards(cards, layout: layout, pins: pins, keeping: keeping, expanded: expanded)
         let limited = SectionCards(cards, layout: layout, pins: pins, keeping: keeping, expanded: false).moreCount > 0
-        return pinnedSection(title, count: cards.count, id: id, needsAttention: needsAttention) {
+        let noteCount = cards.reduce(0) { $0 + (notes[$1.id]?.count ?? 0) }
+        let noteDetail = noteCount > 0 ? "\(noteCount) \(noteCount == 1 ? "note" : "notes")" : nil
+        return pinnedSection(
+            title, count: cards.count, detail: noteDetail, id: id, needsAttention: needsAttention
+        ) {
             SectionSummary(
                 text: cards.prefix(2).map { "\($0.reference.repository): \($0.title)" }.joined(separator: " · "))
         } content: {
