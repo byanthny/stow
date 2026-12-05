@@ -1,0 +1,122 @@
+import Foundation
+
+/// What a note is about: a pull request, a module's item, or a web page.
+public enum NoteLink: Hashable, Sendable {
+    case pullRequest(PullRequestReference)
+    case moduleItem(ModuleItemLink)
+    case web(WebLink)
+
+    public var pullRequest: PullRequestReference? {
+        if case .pullRequest(let reference) = self { reference } else { nil }
+    }
+}
+
+/// An item a module shows, by the module's ID and the item's ID within it.
+public struct ModuleItemLink: Codable, Hashable, Sendable {
+    public var moduleID: String
+    public var itemID: String
+    public var title: String?
+
+    public init(moduleID: String, itemID: String, title: String? = nil) {
+        self.moduleID = moduleID
+        self.itemID = itemID
+        self.title = title
+    }
+
+    private enum CodingKeys: String, CodingKey { case moduleID, itemID, title }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        moduleID = try container.decode(String.self, forKey: .moduleID)
+        itemID = try container.decode(String.self, forKey: .itemID)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        guard !moduleID.isEmpty, !itemID.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .itemID, in: container, debugDescription: "Empty ID")
+        }
+    }
+}
+
+/// An http or https address with a host and no user info, at most 2,048 bytes.
+public struct WebLink: Codable, Hashable, Sendable {
+    public static let maximumByteCount = 2048
+    public let url: URL
+
+    public init?(_ string: String) {
+        guard string.utf8.count <= Self.maximumByteCount, let url = URL(string: string), url.isWebLink,
+            url.user == nil, url.password == nil
+        else { return nil }
+        self.url = url
+    }
+
+    private enum CodingKeys: String, CodingKey { case url }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let string = try container.decode(String.self, forKey: .url)
+        guard let link = WebLink(string) else {
+            throw DecodingError.dataCorruptedError(forKey: .url, in: container, debugDescription: "Not a web link")
+        }
+        self = link
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(url.absoluteString, forKey: .url)
+    }
+}
+
+extension Note {
+    private enum CodingKeys: String, CodingKey {
+        case id, markdown, pullRequest, moduleItem, webLink, isDetached, isAlwaysOnTop, frame, createdAt, updatedAt
+    }
+
+    /// The linked pull request. Setting nil clears only a pull request link.
+    public var pullRequest: PullRequestReference? {
+        get { link?.pullRequest }
+        set {
+            if let newValue {
+                link = .pullRequest(newValue)
+            } else if link?.pullRequest != nil {
+                link = nil
+            }
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        markdown = try container.decode(String.self, forKey: .markdown)
+        isDetached = try container.decode(Bool.self, forKey: .isDetached)
+        isAlwaysOnTop = try container.decode(Bool.self, forKey: .isAlwaysOnTop)
+        frame = try container.decodeIfPresent(WindowFrame.self, forKey: .frame)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        // A malformed pull request rejects the note; a bad module item or web link drops only the link.
+        if let reference = try container.decodeIfPresent(PullRequestReference.self, forKey: .pullRequest) {
+            link = .pullRequest(reference)
+        } else if let item = try? container.decodeIfPresent(ModuleItemLink.self, forKey: .moduleItem) {
+            link = .moduleItem(item)
+        } else if let web = try? container.decodeIfPresent(WebLink.self, forKey: .webLink) {
+            link = .web(web)
+        } else {
+            link = nil
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(markdown, forKey: .markdown)
+        try container.encode(isDetached, forKey: .isDetached)
+        try container.encode(isAlwaysOnTop, forKey: .isAlwaysOnTop)
+        try container.encodeIfPresent(frame, forKey: .frame)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
+        switch link {
+        case .pullRequest(let reference): try container.encode(reference, forKey: .pullRequest)
+        case .moduleItem(let item): try container.encode(item, forKey: .moduleItem)
+        case .web(let web): try container.encode(web, forKey: .webLink)
+        case nil: break
+        }
+    }
+}

@@ -21,7 +21,7 @@ struct BoardView: View {
         let notes = store.visibleNotes
         let focusRequestID = store.focusRequestID
         let _ = (store.expandedNoteIDs, store.draftNoteID, store.expandedPRs, store.loadingDetails)
-        let _ = store.notes.map { ($0.isDetached, $0.pullRequest) }
+        let _ = store.notes.map { ($0.isDetached, $0.link) }
         VStack(spacing: 0) {
             HStack(spacing: 7) {
                 // The icon is decorative; the profile menu button over it carries the profile's name.

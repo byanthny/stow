@@ -109,7 +109,7 @@ extension AppStore {
                         note.updatedAt = incoming.updatedAt
                     }
                 } else if incoming.markdown != original.markdown, incoming.markdown != note.markdown {
-                    let preserved = Note(markdown: incoming.markdown, pullRequest: incoming.pullRequest)
+                    let preserved = Note(markdown: incoming.markdown, link: incoming.link)
                     notes.append(NoteModel(preserved))
                     conflictNoteIDs.insert(preserved.id)
                     changeRevision &+= 1

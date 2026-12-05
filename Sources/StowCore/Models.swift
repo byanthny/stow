@@ -43,20 +43,21 @@ public struct WindowFrame: Codable, Equatable, Sendable {
 public struct Note: Codable, Equatable, Sendable, Identifiable {
     public var id: UUID
     public var markdown: String
-    public var pullRequest: PullRequestReference?
+    public var link: NoteLink?
     public var isDetached: Bool
     public var isAlwaysOnTop: Bool
     public var frame: WindowFrame?
     public var createdAt: Date
     public var updatedAt: Date
+    /// A `pullRequest` takes the place of `link`.
     public init(
-        id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil,
+        id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil, link: NoteLink? = nil,
         isDetached: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil,
         createdAt: Date = .now, updatedAt: Date = .now
     ) {
         self.id = id
         self.markdown = markdown
-        self.pullRequest = pullRequest
+        self.link = pullRequest.map(NoteLink.pullRequest) ?? link
         self.isDetached = isDetached
         self.isAlwaysOnTop = isAlwaysOnTop
         self.frame = frame
