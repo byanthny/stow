@@ -375,6 +375,19 @@ final class PasteTests: XCTestCase {
         XCTAssertEqual(PullRequestReference.parse("https://GITHUB.com/example/sample.repo/pull/42/"), reference)
     }
 
+    func testAWebLinkWithTextMakesALinkedNote() throws {
+        let spec = try XCTUnwrap(WebLink("https://example.com/spec?v=2"))
+        XCTAssertEqual(
+            parsePaste(" https://example.com/spec?v=2\n\nRead before standup. "),
+            .linkedNote(spec, note: "Read before standup."))
+        for input in [
+            "https://example.com/spec", "https://user@example.com/spec read", "ftp://example.com/spec read",
+            "read https://example.com/spec", "https://example.com/a read https://example.com/b",
+        ] {
+            XCTAssertEqual(parsePaste(input), .note(input), input)
+        }
+    }
+
     func testUnrecognizedAndAmbiguousPasteRemainsIntact() {
         let cases = [
             "a normal note", "", "https://github.com.evil.test/o/r/pull/1",

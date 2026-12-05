@@ -9,6 +9,44 @@ public enum NoteLink: Hashable, Sendable {
     public var pullRequest: PullRequestReference? {
         if case .pullRequest(let reference) = self { reference } else { nil }
     }
+
+    /// The page the link opens; a module item has none.
+    public var url: URL? {
+        switch self {
+        case .pullRequest(let reference): reference.url
+        case .moduleItem: nil
+        case .web(let web): web.url
+        }
+    }
+
+    /// The link as a note shows it.
+    public var label: String {
+        switch self {
+        case .pullRequest(let reference): reference.displayName
+        case .moduleItem(let item): item.title ?? item.itemID
+        case .web(let web): web.displayName
+        }
+    }
+}
+
+extension NoteLink {
+    /// A pull request link for a GitHub pull request's address, a web link for any other web address.
+    public init?(address: String) {
+        if let reference = PullRequestReference.parse(address) {
+            self = .pullRequest(reference)
+        } else if let web = WebLink(address.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            self = .web(web)
+        } else {
+            return nil
+        }
+    }
+}
+
+/// What Copy with link puts on the pasteboard: the note's text, a blank line, and the link's address.
+public func textWithLink(_ markdown: String, link: NoteLink?) -> String {
+    guard let url = link?.url else { return markdown }
+    let text = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? url.absoluteString : "\(text)\n\n\(url.absoluteString)"
 }
 
 /// An item a module shows, by the module's ID and the item's ID within it.
@@ -46,6 +84,12 @@ public struct WebLink: Codable, Hashable, Sendable {
             url.user == nil, url.password == nil
         else { return nil }
         self.url = url
+    }
+
+    /// The host and path, without the scheme.
+    public var displayName: String {
+        let host = url.host ?? url.absoluteString
+        return url.path.isEmpty || url.path == "/" ? host : host + url.path
     }
 
     private enum CodingKeys: String, CodingKey { case url }
