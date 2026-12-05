@@ -155,6 +155,8 @@ public struct PullRequestSnapshot: Codable, Equatable, Sendable, Identifiable {
     public var details: PullRequestDetails?
     /// The review conversations from the last refresh that read them all. Nil when unknown.
     public var reviewActivity: ReviewActivity?
+    /// States of each reviewer's latest approving or rejecting review. Nil when unknown or cut short.
+    public var latestReviewStates: [String]?
     public var id: String { reference.id }
     public init(
         reference: PullRequestReference, title: String, nodeID: String? = nil,
