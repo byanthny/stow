@@ -376,12 +376,17 @@ public actor GHClient: GitHubClient {
     /// The last review threads, with no comment text.
     private static let reviewThreads =
         "reviewThreads(last:\(ReviewActivity.threadLimit)) { totalCount nodes { isResolved comments(last:1) { nodes { author { login } createdAt } } } }"
+    /// The latest approving or rejecting review of each reviewer, with no text.
+    private static let latestReviews =
+        "latestOpinionatedReviews(first:\(latestReviewLimit)) { totalCount nodes { state } }"
+    private static let latestReviewLimit = 10
     private static let fields = """
         id number title url state isDraft mergeable mergeStateStatus reviewDecision createdAt updatedAt
         author { login } repository { name owner { login } }
         statusCheckRollup { state }
         \(reviewRequests)
         \(reviewThreads)
+        \(latestReviews)
         """
 
     public func refresh(
@@ -611,6 +616,7 @@ public actor GHClient: GitHubClient {
             terminalObservedAt: state == "CLOSED" || state == "MERGED" ? now : nil,
             isStale: !readyComplete)
         snapshot.reviewActivity = reviewActivity(node["reviewThreads"])
+        snapshot.latestReviewStates = latestReviewStates(node["latestOpinionatedReviews"])
         return snapshot
     }
 
@@ -630,6 +636,15 @@ public actor GHClient: GitHubClient {
                     lastCommentAt: comments.last?["createdAt"].string.flatMap(date)))
         }
         return ReviewActivity(threads: threads)
+    }
+
+    /// The states of every latest review, or nil when there are more than a refresh reads or one can't be read.
+    private static func latestReviewStates(_ connection: GraphQLValue) -> [String]? {
+        guard let total = connection["totalCount"].int, total <= latestReviewLimit,
+            case .array(let nodes) = connection["nodes"], nodes.count == total
+        else { return nil }
+        let states = nodes.compactMap { $0["state"].string }
+        return states.count == total ? states : nil
     }
 
     private static func reference(_ node: GraphQLValue) -> PullRequestReference? {

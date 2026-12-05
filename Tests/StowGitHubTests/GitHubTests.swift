@@ -311,6 +311,39 @@ struct GitHubTests {
         }
     }
 
+    @Test func listsBringTheLatestReviewStatesAndReadThemWithoutChangingTheRequestCount() async throws {
+        func states(_ values: [String], total: Int? = nil) -> GraphQLValue {
+            .object([
+                "totalCount": .integer(total ?? values.count),
+                "nodes": .array(values.map { .object(["state": .string($0)]) }),
+            ])
+        }
+        let cases: [(GraphQLValue?, [String]?)] = [
+            (states(["APPROVED", "COMMENTED"]), ["APPROVED", "COMMENTED"]),
+            (states([]), []),
+            (states(["APPROVED"], total: 11), nil),
+            (.object(["totalCount": .integer(1), "nodes": .array([.object([:])])]), nil),
+            (.null, nil),
+            (nil, nil),
+        ]
+        for (reviews, expected) in cases {
+            var node: [String: GraphQLValue] = [:]
+            if let reviews { node["latestOpinionatedReviews"] = reviews }
+            let transport = ScriptedTransport([
+                .init("StowViewer", try encoded(updatingNode(try fixture(), node))),
+                .init("StowReviewRequests", emptySearch),
+            ])
+            let result = try await GHClient(transport: transport).refresh(pins: [], previous: [])
+            #expect(result.isComplete)
+            let card = try #require(result.snapshots.first)
+            #expect(card.latestReviewStates == expected)
+            #expect(card.readinessIsComplete)
+            #expect(await transport.count == 2)
+            let list = try #require(await transport.queries.first)
+            #expect(list.contains("latestOpinionatedReviews(first:10) { totalCount nodes { state } }"))
+        }
+    }
+
     @Test func reviewRequestSearchAsksForTwentyFiveAPageAndFollowsEveryPage() async throws {
         // Twelve pages of 25.
         let pages = 12

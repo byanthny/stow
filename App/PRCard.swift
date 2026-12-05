@@ -77,7 +77,7 @@ struct PRCard: View {
             }
         }.padding(12).background(.stowSurface, in: RoundedRectangle(cornerRadius: 9))
             .overlay {
-                if pr.isApproved {
+                if pr.showsApprovedOutline {
                     RoundedRectangle(cornerRadius: 9).strokeBorder(.stowGreen)
                 } else if pr.isMerged {
                     RoundedRectangle(cornerRadius: 9).strokeBorder(.stowPurple)
