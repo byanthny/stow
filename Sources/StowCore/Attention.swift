@@ -131,13 +131,14 @@ extension PullRequestSnapshot {
     /// state line shows the review instead.
     public func cardStatus(under classification: AttentionClassification) -> CardStatus {
         let reason = classification.reason
-        let review: (text: String, tone: AttentionTone)? = reviewDecision.map { decision in
+        var review: (text: String, tone: AttentionTone)? = reviewDecision.map { decision in
             switch ReviewDecision(githubValue: decision) {
             case .approved: ("Approved", .success)
             case .changesRequested: ("Changes requested", .failure)
             case .reviewRequired, nil: ("Review pending", .pending)
             }
         }
+        if review == nil, showsApprovedOutline { review = ("Approved", .success) }
         var status = CardStatus(headline: nil, tone: .neutral, notes: [], checks: checksStatus)
         if reason.isAboutChecks {
             status.headline = review?.text

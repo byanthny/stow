@@ -49,6 +49,17 @@ final class ApprovedOutlineTests: XCTestCase {
         XCTAssertFalse(card(decision: "CHANGES_REQUESTED", reviews: ["APPROVED"]).showsApprovedOutline)
     }
 
+    func testAnOutlinedCardSaysApproved() {
+        let approved = card(reviews: ["APPROVED"])
+        XCTAssertEqual(approved.cardStatus(under: classify(approved)).notes, ["Approved"])
+        var others = approved
+        others.isViewerAuthor = false
+        XCTAssertEqual(others.cardStatus(under: classify(others)).notes, ["Approved"])
+        var stale = approved
+        stale.isStale = true
+        XCTAssertEqual(stale.cardStatus(under: classify(stale)).notes, [], "Unknown approval says nothing")
+    }
+
     func testIsApprovedIsUnchangedByReviews() {
         XCTAssertFalse(card(reviews: ["APPROVED"]).isApproved)
     }
@@ -59,7 +70,9 @@ final class ApprovedOutlineTests: XCTestCase {
                 var with = card(decision: decision, reviews: reviews)
                 var without = card(decision: decision)
                 XCTAssertEqual(classify(with), classify(without))
-                XCTAssertEqual(with.cardStatus(under: classify(with)), without.cardStatus(under: classify(without)))
+                if !with.showsApprovedOutline || with.isApproved {
+                    XCTAssertEqual(with.cardStatus(under: classify(with)), without.cardStatus(under: classify(without)))
+                }
                 XCTAssertEqual(with.readinessIsComplete, without.readinessIsComplete)
                 with.markStale()
                 without.markStale()
