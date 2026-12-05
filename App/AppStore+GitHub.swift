@@ -336,16 +336,44 @@ extension AppStore {
         changed()
     }
 
-    /// The notes the board lists. With Settings → Board → Hide notes linked to hidden owners on, a note linked to
-    /// another owner's pull request hides, unless that card is pinned and so shows. Standalone notes always show,
-    /// and hiding never closes a detached note's window.
-    var visibleNotes: [NoteModel] {
+    /// The IDs of every card the board lists, in any section.
+    var boardCardIDs: Set<String> {
+        guard base.githubEnabled else { return [] }
+        return Set((cards(in: .needsYou) + cards(in: .waiting) + mergedCards).map(\.id))
+    }
+
+    /// Where the board shows each note. A note on a card the board lists sits under it. With Settings → Board → Hide
+    /// notes linked to hidden owners on, a note linked to another owner's card that isn't listed or pinned hides;
+    /// hiding never closes a detached note's window.
+    var boardNotes: BoardNotes {
+        let cardIDs = boardCardIDs
         // Without GitHub there is no owner control to show the selection, so it hides nothing.
-        guard base.githubEnabled, base.boardLayout.hidesNotesForHiddenOwners else { return notes }
-        return notes.filter { note in
-            isNoteShown(linkedTo: note.pullRequest, selection: base.ownerSelection, hidesLinkedNotes: true)
-                || note.pullRequest.map { base.pins.contains($0) } == true
+        let hides = base.githubEnabled && base.boardLayout.hidesNotesForHiddenOwners
+        var placed = BoardNotes()
+        for note in notes {
+            switch notePlace(
+                note.link, boardCardIDs: cardIDs, selection: base.ownerSelection, hidesLinkedNotes: hides,
+                pins: base.pins)
+            {
+            case .card(let id): placed.underCards[id, default: []].append(note)
+            case .notes: placed.listed.append(note)
+            case .hidden: placed.hiddenCount += 1
+            }
         }
+        return placed
+    }
+
+    /// The notes the Notes section lists.
+    var visibleNotes: [NoteModel] { boardNotes.listed }
+
+    /// The section that holds the note, by its section ID.
+    func sectionID(holding id: UUID) -> String {
+        guard let link = note(id)?.link, let reference = link.pullRequest, boardCardIDs.contains(reference.id) else {
+            return BoardLayout.Section.notes.rawValue
+        }
+        if mergedCards.contains(where: { $0.id == reference.id }) { return Self.mergedGroupID }
+        if cards(in: .needsYou).contains(where: { $0.id == reference.id }) { return AttentionSection.needsYou.rawValue }
+        return AttentionSection.waiting.rawValue
     }
 
     func pin(_ reference: PullRequestReference) {

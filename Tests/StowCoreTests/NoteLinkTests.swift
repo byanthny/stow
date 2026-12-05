@@ -134,6 +134,28 @@ final class NoteLinkTests: XCTestCase {
         XCTAssertNil(note.link)
     }
 
+    func testAnAddressBecomesAPullRequestOrWebLink() throws {
+        XCTAssertEqual(NoteLink(address: " https://github.com/Example/Desktop/pull/27 "), .pullRequest(reference))
+        XCTAssertEqual(
+            NoteLink(address: "https://example.com/spec"), .web(try XCTUnwrap(WebLink("https://example.com/spec"))))
+        XCTAssertNil(NoteLink(address: "example.com"))
+        XCTAssertNil(NoteLink(address: "https://user:secret@example.com"))
+    }
+
+    func testCopyWithLinkAddsTheAddressAfterABlankLine() throws {
+        let web = NoteLink.web(try XCTUnwrap(WebLink("https://example.com/spec")))
+        XCTAssertEqual(textWithLink("Read this.\n\n", link: web), "Read this.\n\nhttps://example.com/spec")
+        XCTAssertEqual(textWithLink("  ", link: web), "https://example.com/spec")
+        XCTAssertEqual(
+            textWithLink("Review", link: .pullRequest(reference)),
+            "Review\n\nhttps://github.com/Example/Desktop/pull/27")
+        XCTAssertEqual(textWithLink("Plain", link: nil), "Plain")
+        let item = NoteLink.moduleItem(ModuleItemLink(moduleID: "org.stow.sample", itemID: "1"))
+        XCTAssertEqual(textWithLink("Plain", link: item), "Plain")
+        XCTAssertEqual(web.label, "example.com/spec")
+        XCTAssertEqual(NoteLink.web(try XCTUnwrap(WebLink("https://example.com/"))).label, "example.com")
+    }
+
     @MainActor
     func testBackupsRoundTripWebLinks() throws {
         let web = try XCTUnwrap(WebLink("https://example.com/spec"))

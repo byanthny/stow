@@ -1,7 +1,7 @@
 import StowCore
 import SwiftUI
 
-/// One pull request. Its body reads only the values it is given and its linked notes, never the store.
+/// One pull request. Its body reads only the values it is given, never the store.
 struct PRCard: View {
     let store: AppStore
     @Environment(\.stowTheme) private var theme
@@ -11,8 +11,6 @@ struct PRCard: View {
     let isLoading: Bool
     /// Unresolved conversations and new comments, when fresh and known.
     let reviewBadge: ReviewBadge?
-    /// The notes linked to this pull request, listed while the card is expanded.
-    let notes: [NoteModel]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var classification: AttentionClassification { classify(pr, isPinned: isPinned) }
     var body: some View {
@@ -185,22 +183,6 @@ struct PRCard: View {
             if let created = pr.createdAt { Text("Opened \(created.shortAge())") }
             Text("State observed \(pr.observedStateSince.shortAge())")
         }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).frame(maxWidth: .infinity, alignment: .trailing)
-        ForEach(notes) { note in
-            Button {
-                if note.isDetached {
-                    store.detachNote(note.id)
-                } else {
-                    store.requestFocus(note.id)
-                    store.onShowBoard?()
-                }
-            } label: {
-                Label(
-                    note.title ?? "Personal note",
-                    systemImage: "doc.text"
-                )
-                .lineLimit(1).font(theme.font(size: 10))
-            }.buttonStyle(.plain).foregroundStyle(.stowMuted)
-        }
     }
 }
 
