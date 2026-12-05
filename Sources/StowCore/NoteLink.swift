@@ -81,7 +81,7 @@ public struct WebLink: Codable, Hashable, Sendable {
 
     public init?(_ string: String) {
         guard string.utf8.count <= Self.maximumByteCount, let url = URL(string: string), url.isWebLink,
-            url.user == nil, url.password == nil
+            url.user == nil, url.password == nil, url.absoluteString.utf8.count <= Self.maximumByteCount
         else { return nil }
         self.url = url
     }

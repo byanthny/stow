@@ -121,6 +121,8 @@ final class NoteLinkTests: XCTestCase {
         let prefix = "https://example.com/"
         XCTAssertNotNil(WebLink(prefix + String(repeating: "a", count: 2048 - prefix.utf8.count)))
         XCTAssertNil(WebLink(prefix + String(repeating: "a", count: 2049 - prefix.utf8.count)))
+        // The saved form is percent-encoded, so it must fit too.
+        XCTAssertNil(WebLink(prefix + String(repeating: "é", count: 900)))
     }
 
     func testSettingThePullRequestReplacesOrClearsOnlyAPullRequestLink() throws {
