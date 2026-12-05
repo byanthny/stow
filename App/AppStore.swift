@@ -118,7 +118,6 @@ final class AppStore {
     }
     var onDetach: ((UUID) -> Void)?
     var onDelete: ((UUID) -> Void)?
-    var onShowBoard: (() -> Void)?
     var onAppearanceChange: (() -> Void)?
     var onBoardLevelChange: (() -> Void)?
     var onRestoreWindows: (() -> Void)?

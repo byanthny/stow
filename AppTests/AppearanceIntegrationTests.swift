@@ -645,22 +645,36 @@ final class AppearanceIntegrationTests: XCTestCase {
         return (window, buttons(in: hosting))
     }
 
-    func testNoteMenuAppearsOnlyWithSomethingToOffer() throws {
+    func testNoteMenuOffersLinksMovesAndTheSampleOnceItIsOn() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
         let id = store.addNote("Synthetic note")
+        store.addNote("Another synthetic note")
         let model = try XCTUnwrap(store.note(id))
-        func noteMenu() -> NSPopUpButton? {
+        // The menu is built as it opens.
+        func titles() -> [String] {
             let (window, buttons) = hostPullDowns(NoteView(store: store, note: model) {}.themed(by: store.theme))
             defer { window.close() }
-            return buttons.first { $0.accessibilityLabel() == "Note actions" }
+            guard let menu = buttons.first(where: { $0.accessibilityLabel() == "Note actions" })?.menu else {
+                return []
+            }
+            menu.delegate?.menuNeedsUpdate?(menu)
+            return menu.items.map(\.title)
         }
-        XCTAssertNil(noteMenu(), "A note with no link and the sample off has no ⋯ menu")
+        let shown = titles()
+        XCTAssertTrue(shown.contains("Add link…"))
+        XCTAssertFalse(shown.contains("Copy with link"), "A note without a link has nothing to copy it with")
+        XCTAssertEqual(
+            shown.filter { $0.hasPrefix("Move") }, ["Move Up", "Move to Top"], "The last note can't go down")
+        XCTAssertFalse(shown.contains("Enable sample accessory"))
 
+        store.setLink(id, to: .web(try XCTUnwrap(WebLink("https://example.com/spec"))))
         store.toggleSample()
-        let titles = try XCTUnwrap(noteMenu()?.menu?.items.map(\.title))
-        XCTAssertTrue(titles.contains("Enable sample accessory"))
+        let linked = titles()
+        XCTAssertTrue(linked.contains("Remove link"))
+        XCTAssertTrue(linked.contains("Copy with link"))
+        XCTAssertTrue(linked.contains("Enable sample accessory"))
     }
 
     func testReduceTransparencyFollowsTheSystemBeforeThePostReturns() {
