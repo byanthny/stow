@@ -42,6 +42,14 @@ extension AppStore {
         if enabled { runOwned { await $0.refresh() } }
     }
 
+    /// Settings → GitHub → Keep pull requests you’ve reviewed. The refresh it starts adds or drops those cards.
+    func setKeepsReviewedPullRequests(_ keeps: Bool) {
+        guard keeps != base.keepsReviewedPullRequests else { return }
+        base.keepsReviewedPullRequests = keeps
+        changed()
+        runOwned { await $0.refresh() }
+    }
+
     func setExecutablePath(_ path: String?) {
         base.ghExecutablePath = path
         configureGitHub()
@@ -55,11 +63,13 @@ extension AppStore {
         let attempt = now()
         lastRefreshAttempt = attempt
         let generation = sessionGeneration
+        let keepsReviewed = base.keepsReviewedPullRequests
         isRefreshing = true
         defer { if generation == sessionGeneration { isRefreshing = false } }
         do {
             let result = try await coordinator.refresh(
-                pins: base.pins, previous: knownPullRequests, expectedViewerLogin: base.viewerLogin)
+                pins: base.pins, previous: refreshStart(keepingReviewed: keepsReviewed),
+                expectedViewerLogin: base.viewerLogin, includeReviewed: keepsReviewed)
             guard generation == sessionGeneration, base.githubEnabled else { return }
             if let expected = base.viewerLogin,
                 expected.caseInsensitiveCompare(result.viewerLogin) != .orderedSame
@@ -73,8 +83,8 @@ extension AppStore {
             base.viewerLogin = result.viewerLogin
             setPullRequests(
                 reconcileSnapshots(
-                    previous: knownPullRequests, incoming: result.snapshots, pins: base.pins, now: result.fetchedAt,
-                    keepTime: base.terminalCardKeepTime))
+                    previous: refreshStart(keepingReviewed: keepsReviewed), incoming: result.snapshots,
+                    pins: base.pins, now: result.fetchedAt, keepTime: base.terminalCardKeepTime))
             seedReviewSeen(at: result.fetchedAt)
             isRefreshing = false
             base.lastRefreshAt = result.fetchedAt
@@ -226,6 +236,11 @@ extension AppStore {
 
     /// Every card the profile knows now: the saved ones, then those kept only in memory.
     private var knownPullRequests: [PullRequestSnapshot] { base.pullRequests + memoryOnlyPullRequests }
+
+    /// The known cards a refresh starts from; without the reviewed search, none that only it kept.
+    private func refreshStart(keepingReviewed: Bool) -> [PullRequestSnapshot] {
+        keepingReviewed ? knownPullRequests : droppingReviewedOnlyCards(knownPullRequests, pins: base.pins)
+    }
 
     /// Replaces the cards. While the profile keeps only its selected owners on disk, other owners' cards go to
     /// memory instead of the saved state, unless they are pinned.

@@ -25,6 +25,13 @@ struct SettingsView: View {
                     Text("Uses your existing gh login. Notes work independently.").font(theme.font(size: 11))
                         .foregroundStyle(
                             .secondary)
+                    SettingsToggle(
+                        "Keep pull requests you’ve reviewed", identifier: "github.keepsReviewedPullRequests",
+                        isOn: Binding(
+                            get: { store.base.keepsReviewedPullRequests },
+                            set: { store.setKeepsReviewedPullRequests($0) }))
+                    Text("Adds one GitHub search to each refresh.").font(theme.font(size: 11))
+                        .foregroundStyle(.secondary)
                     HStack {
                         Text(store.base.ghExecutablePath ?? "Find gh automatically").font(theme.font(size: 11)).lineLimit(1)
                             .truncationMode(.middle)
