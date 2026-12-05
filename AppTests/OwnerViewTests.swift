@@ -320,6 +320,20 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertEqual(store.base.expandedSections, ["merged"])
     }
 
+    func testTurningOffReviewedPullRequestsDropsThemAtOnce() async throws {
+        var reviewed = card("acme", "app", 1, "Synthetic reviewed card")
+        reviewed.isReviewedByViewer = true
+        var requested = card("acme", "lib", 2, "Synthetic review request", reviewRequested: true)
+        requested.isReviewedByViewer = true
+        let (store, _) = try await startStore(cards: [reviewed, requested]) { state in
+            state.pullRequests = [reviewed, requested]
+            state.keepsReviewedPullRequests = true
+        }
+        XCTAssertEqual(store.base.pullRequests.map(\.id), [reviewed.id, requested.id])
+        store.setKeepsReviewedPullRequests(false)
+        XCTAssertEqual(store.base.pullRequests.map(\.id), [requested.id], "A card asking for your review stays")
+    }
+
     func testNoteMovesSkipHiddenNotesAndSurviveARestart() async throws {
         let beta = card("beta", "lib", 2, "Synthetic beta card")
         let first = Note(markdown: "Synthetic first note")

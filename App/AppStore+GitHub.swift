@@ -42,10 +42,12 @@ extension AppStore {
         if enabled { runOwned { await $0.refresh() } }
     }
 
-    /// Settings → GitHub → Keep pull requests you’ve reviewed. The refresh it starts adds or drops those cards.
+    /// Settings → GitHub → Keep pull requests you’ve reviewed. Turning it off drops those cards at once; the refresh
+    /// it starts adds them when turned on.
     func setKeepsReviewedPullRequests(_ keeps: Bool) {
         guard keeps != base.keepsReviewedPullRequests else { return }
         base.keepsReviewedPullRequests = keeps
+        if !keeps { setPullRequests(droppingReviewedOnlyCards(knownPullRequests, pins: base.pins)) }
         changed()
         runOwned { await $0.refresh() }
     }
@@ -81,10 +83,12 @@ extension AppStore {
             }
             accountMismatch = nil
             base.viewerLogin = result.viewerLogin
+            let reconciled = reconcileSnapshots(
+                previous: refreshStart(keepingReviewed: keepsReviewed), incoming: result.snapshots,
+                pins: base.pins, now: result.fetchedAt, keepTime: base.terminalCardKeepTime)
+            // A refresh started before the setting was turned off keeps none of the cards only it found.
             setPullRequests(
-                reconcileSnapshots(
-                    previous: refreshStart(keepingReviewed: keepsReviewed), incoming: result.snapshots,
-                    pins: base.pins, now: result.fetchedAt, keepTime: base.terminalCardKeepTime))
+                base.keepsReviewedPullRequests ? reconciled : droppingReviewedOnlyCards(reconciled, pins: base.pins))
             seedReviewSeen(at: result.fetchedAt)
             isRefreshing = false
             base.lastRefreshAt = result.fetchedAt
