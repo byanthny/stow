@@ -105,6 +105,13 @@ extension PullRequestSnapshot {
 
     /// Open and approved on fresh data. A stale or unavailable approval doesn't count.
     public var isApproved: Bool { state == "OPEN" && review == .approved && !isStale && !isUnavailable }
+
+    /// Open, fresh, and committed to after your latest review. False when either date is unknown.
+    public var isUpdatedSinceViewerReview: Bool {
+        guard state == "OPEN", !isStale, !isUnavailable, let review = viewerLatestReviewAt, let commit = newestCommitAt
+        else { return false }
+        return commit > review
+    }
 }
 
 /// What a card says about a pull request: its state on one line, and its checks, always, on the line below.
@@ -130,6 +137,7 @@ extension PullRequestSnapshot {
             }
         }
         var status = CardStatus(headline: nil, tone: .neutral, notes: [], checks: checksStatus)
+        if isUpdatedSinceViewerReview { status.notes.append("Updated since your review") }
         if reason.isAboutChecks {
             status.headline = review?.text
             status.tone = review?.tone ?? .neutral
@@ -198,7 +206,7 @@ public func classify(_ snapshot: PullRequestSnapshot, isPinned: Bool = false) ->
     guard snapshot.state == "OPEN" else { return waiting(.readinessUnknown) }
     guard snapshot.isViewerAuthor == true else {
         if snapshot.hasDirectReviewRequest == true { return needs(.reviewRequested) }
-        return waiting(isPinned ? .watching : .waitingForReview)
+        return waiting(isPinned || snapshot.isReviewedByViewer == true ? .watching : .waitingForReview)
     }
     if snapshot.mergeable == "CONFLICTING" || snapshot.mergeStateStatus == "DIRTY" {
         return needs(.resolveConflicts)

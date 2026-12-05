@@ -155,6 +155,12 @@ public struct PullRequestSnapshot: Codable, Equatable, Sendable, Identifiable {
     public var details: PullRequestDetails?
     /// The review conversations from the last refresh that read them all. Nil when unknown.
     public var reviewActivity: ReviewActivity?
+    /// True when the search for open pull requests you reviewed returned it. Nil otherwise.
+    public var isReviewedByViewer: Bool?
+    /// When you last submitted a review, from that search. Nil when unknown.
+    public var viewerLatestReviewAt: Date?
+    /// When the newest commit was committed, from that search. Nil when unknown.
+    public var newestCommitAt: Date?
     public var id: String { reference.id }
     public init(
         reference: PullRequestReference, title: String, nodeID: String? = nil,
@@ -308,6 +314,12 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedReviewSeenAt = newValue.isEmpty ? nil : newValue }
     }
     private var storedReviewSeenAt: [String: Date]?
+    /// Each refresh also searches for open pull requests you reviewed. Older versions drop it when they save.
+    public var keepsReviewedPullRequests: Bool {
+        get { storedKeepsReviewedPullRequests ?? false }
+        set { storedKeepsReviewedPullRequests = newValue ? true : nil }
+    }
+    private var storedKeepsReviewedPullRequests: Bool?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -316,6 +328,7 @@ public struct AppState: Codable, Equatable, Sendable {
         case boardLayout, ownerSelection, keepsOnlySelectedOwners, hideKeepsAlwaysOnTopNotes, hidesWhenSwitchingAway
         case terminalCardKeepTime
         case storedReviewSeenAt = "reviewSeenAt"
+        case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -346,6 +359,9 @@ public struct AppState: Codable, Equatable, Sendable {
         hidesWhenSwitchingAway = try container.decodeIfPresent(Bool.self, forKey: .hidesWhenSwitchingAway) ?? true
         // Unreadable seen dates read as none.
         reviewSeenAt = (try? container.decodeIfPresent([String: Date].self, forKey: .storedReviewSeenAt)) ?? [:]
+        // A missing or unreadable value reads as off.
+        keepsReviewedPullRequests =
+            (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
     }
 }
 
