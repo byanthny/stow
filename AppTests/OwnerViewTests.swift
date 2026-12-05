@@ -17,11 +17,13 @@ final class OwnerViewTests: XCTestCase {
         let (store, client) = try await startStore(cards: [review, waiting, pinned]) { $0.pins = [pinned.reference] }
         await store.refresh()
         XCTAssertEqual(store.cards(in: .needsYou).map(\.id), [review.id])
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [pinned.id, waiting.id], "Pinned cards come first")
+        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [waiting.id])
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id], "A pinned card from someone else is watched")
 
         store.setOwnerSelection(OwnerSelection(["acme"]))
         XCTAssertEqual(store.cards(in: .needsYou).map(\.id), [review.id], "Owners match ignoring case")
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [pinned.id], "A pinned card shows whatever the selection")
+        XCTAssertTrue(store.cards(in: .waiting).isEmpty)
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id], "A pinned card shows whatever the selection")
         XCTAssertTrue(store.showsOwnerControl)
         XCTAssertEqual(
             store.ownerSummaries,
@@ -39,7 +41,7 @@ final class OwnerViewTests: XCTestCase {
         await store.refresh()
         XCTAssertEqual(store.githubMessage, "Synthetic incomplete-data warning")
         XCTAssertEqual(Set(store.base.pullRequests.map(\.id)), [review.id, waiting.id, pinned.id])
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [pinned.id])
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id])
         // Dismissing still applies to every card, shown or not.
         store.dismiss(waiting.reference)
         XCTAssertEqual(store.ownerSummaries.map(\.cardCount), [1, 1])
@@ -83,7 +85,8 @@ final class OwnerViewTests: XCTestCase {
             $0.pullRequests = [whileOpen(cards[7])]
         }
         await store.refresh()
-        let sections: [AttentionSection] = [.needsYou, .waiting]
+        let sections: [AttentionSection] = [.needsYou, .waiting, .watching]
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id], "A pinned card from someone else is watched")
         var everything: [AttentionSection: [PullRequestSnapshot]] = [:]
         var reasons: [String: AttentionReason] = [:]
         for section in sections {
@@ -92,11 +95,13 @@ final class OwnerViewTests: XCTestCase {
                 reasons[card.id] = classify(card, isPinned: store.base.pins.contains(card.reference)).reason
             }
         }
-        // The merged card sits in the Merged group under Waiting, still classified as Merged.
+        // The merged card sits in the Merged section, still classified as Merged.
         let merged = store.mergedCards
         XCTAssertEqual(merged.map(\.reference.number), [8])
         for card in merged { reasons[card.id] = classify(card).reason }
         XCTAssertEqual(reasons.count, cards.count)
+        let listed = sections.flatMap { store.cards(in: $0) } + merged
+        XCTAssertEqual(listed.count, cards.count, "Each card is in exactly one section")
         XCTAssertEqual(
             Set(reasons.values),
             [
@@ -177,7 +182,8 @@ final class OwnerViewTests: XCTestCase {
         // Adding an owner shows its cards at once and refreshes; so does taking one out.
         refreshes = await client.refreshes
         store.setOwnerSelection(OwnerSelection(["acme", "beta"]))
-        XCTAssertEqual(Set(store.cards(in: .waiting).map(\.id)), [acme.id, beta.id, pinned.id])
+        XCTAssertEqual(Set(store.cards(in: .waiting).map(\.id)), [acme.id, beta.id])
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id])
         refreshed = await waitUntil { await client.refreshes > refreshes && !store.isRefreshing }
         XCTAssertTrue(refreshed)
         refreshes = await client.refreshes
@@ -255,7 +261,7 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertEqual(store.visibleNotes.map(\.id), notes.map(\.id))
     }
 
-    func testMergedAndClosedCardsGroupUnderWaitingUnlessPinned() async throws {
+    func testMergedAndClosedCardsGoToMergedUnlessPinned() async throws {
         func terminal(_ owner: String, _ number: Int, _ state: String) -> PullRequestSnapshot {
             var snapshot = card(owner, "app", number, "Synthetic \(state.lowercased()) card \(number)")
             snapshot.state = state
@@ -275,17 +281,19 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertEqual(store.mergedCards.map { classify($0).reason }, [.merged, .closed])
         XCTAssertTrue(store.cards(in: .needsYou).isEmpty)
 
-        // Collapsed at first, and only in memory: the saved collapsed sections never name the group.
-        XCTAssertTrue(store.sectionIsCollapsed(AppStore.mergedGroupID))
-        store.toggleSection(AppStore.mergedGroupID)
-        XCTAssertFalse(store.sectionIsCollapsed(AppStore.mergedGroupID))
+        // Collapsed at first; opening it is saved.
+        let mergedID = BoardLayout.Section.merged.rawValue
+        XCTAssertTrue(store.sectionIsCollapsed(mergedID))
+        store.toggleSection(mergedID)
+        XCTAssertFalse(store.sectionIsCollapsed(mergedID))
         XCTAssertTrue(store.base.collapsedSections.isEmpty)
         let saved = await store.flush()
         XCTAssertTrue(saved)
         let persisted = try await StateRepository(url: store.stateURL).load()
-        XCTAssertTrue(persisted.collapsedSections.isEmpty)
+        XCTAssertEqual(persisted.expandedSections, [mergedID])
+        XCTAssertFalse(persisted.sectionIsCollapsed(mergedID))
 
-        // Dismissing takes a card out at once; with none left, the group hides.
+        // Dismissing takes a card out at once; with none left, the section hides.
         store.dismiss(merged.reference)
         XCTAssertEqual(store.mergedCards.map(\.id), [closed.id])
         store.dismiss(closed.reference)
@@ -395,7 +403,11 @@ final class OwnerViewTests: XCTestCase {
     }
 
     func testPinnedCardsMoveFirst() async throws {
-        let cards = (1...5).map { card("acme", "app", $0, "Synthetic card \($0)") }
+        let cards = (1...5).map {
+            var authored = card("acme", "app", $0, "Synthetic card \($0)")
+            authored.isViewerAuthor = true
+            return authored
+        }
         let (store, _) = try await startStore(cards: cards)
         await store.refresh()
         XCTAssertEqual(store.cards(in: .waiting).map(\.reference.number), [1, 2, 3, 4, 5])

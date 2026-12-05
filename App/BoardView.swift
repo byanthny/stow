@@ -167,11 +167,9 @@ struct BoardView: View {
     @ViewBuilder private func boardSection(_ section: BoardLayout.Section, notes: [NoteModel]) -> some View {
         switch section {
         case .needsYou: if store.base.githubEnabled { prSection("Needs you", section: .needsYou) }
-        case .waiting:
-            if store.base.githubEnabled {
-                prSection("Waiting", section: .waiting)
-                mergedSection
-            }
+        case .waiting: if store.base.githubEnabled { prSection("Waiting", section: .waiting) }
+        case .watching: if store.base.githubEnabled { watchingSection }
+        case .merged: if store.base.githubEnabled { mergedSection }
         case .notes: notesSection(listing: notes)
         }
     }
@@ -234,10 +232,16 @@ struct BoardView: View {
             emptyText: section == .needsYou ? "Nothing needs you right now." : "No pull requests waiting.")
     }
 
-    /// Unpinned merged and closed cards, under Waiting and collapsed at first. It hides while there are none.
+    /// Pinned pull requests from others. It hides while there are none.
+    @ViewBuilder private var watchingSection: some View {
+        let cards = store.cards(in: .watching)
+        if !cards.isEmpty { cardSection("Watching", cards: cards, id: BoardLayout.Section.watching.rawValue) }
+    }
+
+    /// Unpinned merged and closed cards, collapsed until opened. It hides while there are none.
     @ViewBuilder private var mergedSection: some View {
         let cards = store.mergedCards
-        if !cards.isEmpty { cardSection("Merged", cards: cards, id: AppStore.mergedGroupID) }
+        if !cards.isEmpty { cardSection("Merged", cards: cards, id: BoardLayout.Section.merged.rawValue) }
     }
 
     private func cardSection(
@@ -316,6 +320,8 @@ extension BoardLayout.Section {
         case .needsYou: "Needs you"
         case .notes: "Notes"
         case .waiting: "Waiting"
+        case .watching: "Watching"
+        case .merged: "Merged"
         }
     }
 }

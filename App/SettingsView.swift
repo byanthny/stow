@@ -184,7 +184,7 @@ private struct BoardSettingsView: View {
                     get: { layout.hidesNotesForHiddenOwners }, set: { store.setHidesNotesForHiddenOwners($0) }))
             HStack {
                 Text(
-                    "Defaults: title shown; Needs you, Notes, Waiting; 3 pull requests per section; notes start collapsed; organizations A to Z and not grouped; the organization filter shows only when needed; it never hides notes."
+                    "Defaults: title shown; Needs you, Notes, Waiting, Watching, Merged; 3 pull requests per section; notes start collapsed; organizations A to Z and not grouped; the organization filter shows only when needed; it never hides notes."
                 )
                 .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()

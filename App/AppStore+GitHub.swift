@@ -212,10 +212,7 @@ extension AppStore {
         return pinnedFirst(cards, pins: base.pins)
     }
 
-    /// The section identifier of the Merged group, which sits under Waiting and isn't part of the saved order.
-    static let mergedGroupID = "merged"
-
-    /// The Merged group's cards: unpinned merged and closed ones of the selected owners, newest first.
+    /// The Merged section's cards: unpinned merged and closed ones of the selected owners, newest first.
     var mergedCards: [PullRequestSnapshot] {
         let cards = visiblePRs.filter {
             $0.isTerminal && !base.pins.contains($0.reference)

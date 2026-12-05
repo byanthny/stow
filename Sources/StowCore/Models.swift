@@ -308,6 +308,12 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedReviewSeenAt = newValue.isEmpty ? nil : newValue }
     }
     private var storedReviewSeenAt: [String: Date]?
+    /// Open sections that start collapsed, such as Merged. Older versions drop it when they save.
+    public var expandedSections: [String] {
+        get { storedExpandedSections ?? [] }
+        set { storedExpandedSections = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedExpandedSections: [String]?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -316,6 +322,7 @@ public struct AppState: Codable, Equatable, Sendable {
         case boardLayout, ownerSelection, keepsOnlySelectedOwners, hideKeepsAlwaysOnTopNotes, hidesWhenSwitchingAway
         case terminalCardKeepTime
         case storedReviewSeenAt = "reviewSeenAt"
+        case storedExpandedSections = "expandedSections"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -346,6 +353,31 @@ public struct AppState: Codable, Equatable, Sendable {
         hidesWhenSwitchingAway = try container.decodeIfPresent(Bool.self, forKey: .hidesWhenSwitchingAway) ?? true
         // Unreadable seen dates read as none.
         reviewSeenAt = (try? container.decodeIfPresent([String: Date].self, forKey: .storedReviewSeenAt)) ?? [:]
+        // An unreadable list reads as none open.
+        expandedSections = (try? container.decodeIfPresent([String].self, forKey: .storedExpandedSections)) ?? []
+    }
+}
+
+extension AppState {
+    /// Whether a board section is collapsed; Merged starts collapsed until opened.
+    public func sectionIsCollapsed(_ id: String) -> Bool {
+        if BoardLayout.Section(rawValue: id)?.startsCollapsed == true { return !expandedSections.contains(id) }
+        return collapsedSections.contains(id)
+    }
+
+    /// Collapses an open section or opens a collapsed one.
+    public mutating func toggleSection(_ id: String) {
+        if BoardLayout.Section(rawValue: id)?.startsCollapsed == true {
+            if expandedSections.contains(id) {
+                expandedSections.removeAll { $0 == id }
+            } else {
+                expandedSections.append(id)
+            }
+        } else if collapsedSections.contains(id) {
+            collapsedSections.removeAll { $0 == id }
+        } else {
+            collapsedSections.append(id)
+        }
     }
 }
 

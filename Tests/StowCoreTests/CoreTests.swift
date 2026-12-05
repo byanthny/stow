@@ -137,12 +137,29 @@ final class AttentionTests: XCTestCase {
             snapshot.checksState = "FAILURE"
             snapshot.reviewDecision = "CHANGES_REQUESTED"
             XCTAssertEqual(classify(snapshot).section, .waiting)
-            XCTAssertEqual(classify(snapshot, isPinned: true).reason, .watching)
+            XCTAssertEqual(classify(snapshot, isPinned: true), .init(section: .watching, reason: .watching))
             snapshot.hasDirectReviewRequest = nil
             XCTAssertEqual(classify(snapshot).section, .waiting)
             snapshot.hasDirectReviewRequest = true
             XCTAssertEqual(classify(snapshot), .init(section: .needsYou, reason: .reviewRequested))
+            XCTAssertEqual(classify(snapshot, isPinned: true).section, .needsYou, "A direct request beats watching")
         }
+    }
+
+    func testWatchingHoldsOnlyOpenPinnedPullRequestsFromOthers() {
+        var others = ready()
+        others.isViewerAuthor = false
+        others.hasDirectReviewRequest = false
+        XCTAssertEqual(classify(others, isPinned: true).section, .watching)
+        XCTAssertEqual(classify(ready(), isPinned: true).section, .needsYou, "Your own pinned card isn't watched")
+        for state in ["MERGED", "CLOSED"] {
+            var terminal = others
+            terminal.state = state
+            XCTAssertEqual(classify(terminal, isPinned: true).section, .waiting, state)
+        }
+        var unavailable = others
+        unavailable.isUnavailable = true
+        XCTAssertEqual(classify(unavailable, isPinned: true), .init(section: .waiting, reason: .unavailable))
     }
 
     func testBehindIsInformationalAndConflictCanUseEitherField() {
@@ -166,7 +183,8 @@ final class AttentionTests: XCTestCase {
     }
 
     func testPullRequestLinksStayOnGitHub() {
-        let tricked = PullRequestReference(host: "github.com@evil.example", owner: "byanthny", repository: "stow", number: 12)
+        let tricked = PullRequestReference(
+            host: "github.com@evil.example", owner: "byanthny", repository: "stow", number: 12)
         XCTAssertEqual(tricked.url.absoluteString, "https://github.com/byanthny/stow/pull/12")
         let odd = PullRequestReference(host: "not a host", owner: "a?b", repository: "c#d", number: 3)
         XCTAssertEqual(odd.url.host, "github.com")
@@ -294,6 +312,16 @@ final class AttentionTests: XCTestCase {
             CardStatus(headline: "Waiting for review", tone: .pending, notes: ["Approved"], checks: passed))
         others.reviewDecision = "REVIEW_REQUIRED"
         XCTAssertEqual(others.cardStatus(under: classify(others)).notes, [])
+
+        // A watched card shows its review as the headline, never "Watching".
+        others.reviewDecision = "APPROVED"
+        XCTAssertEqual(
+            others.cardStatus(under: classify(others, isPinned: true)),
+            CardStatus(headline: "Approved", tone: .success, notes: [], checks: passed))
+        others.reviewDecision = nil
+        XCTAssertEqual(
+            others.cardStatus(under: classify(others, isPinned: true)),
+            CardStatus(headline: nil, tone: .neutral, notes: [], checks: passed))
 
         var behind = ready()
         behind.mergeStateStatus = "BEHIND"

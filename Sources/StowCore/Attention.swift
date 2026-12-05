@@ -3,6 +3,7 @@ import Foundation
 public enum AttentionSection: String, Codable, Equatable, Sendable {
     case needsYou
     case waiting
+    case watching
 }
 
 /// Why a card sits where it does, in the words the card shows.
@@ -130,7 +131,8 @@ extension PullRequestSnapshot {
             }
         }
         var status = CardStatus(headline: nil, tone: .neutral, notes: [], checks: checksStatus)
-        if reason.isAboutChecks {
+        // A status about checks, or a watched card, shows the review on the state line.
+        if reason.isAboutChecks || reason == .watching {
             status.headline = review?.text
             status.tone = review?.tone ?? .neutral
         } else {
@@ -198,7 +200,7 @@ public func classify(_ snapshot: PullRequestSnapshot, isPinned: Bool = false) ->
     guard snapshot.state == "OPEN" else { return waiting(.readinessUnknown) }
     guard snapshot.isViewerAuthor == true else {
         if snapshot.hasDirectReviewRequest == true { return needs(.reviewRequested) }
-        return waiting(isPinned ? .watching : .waitingForReview)
+        return isPinned ? .init(section: .watching, reason: .watching) : waiting(.waitingForReview)
     }
     if snapshot.mergeable == "CONFLICTING" || snapshot.mergeStateStatus == "DIRTY" {
         return needs(.resolveConflicts)

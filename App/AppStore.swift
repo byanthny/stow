@@ -96,8 +96,6 @@ final class AppStore {
     var expandedNoteIDs: Set<UUID> = []
     /// A note started by clicking the Notes area, kept only once something is typed into it.
     var draftNoteID: UUID?
-    /// The Merged group starts collapsed each launch; its state is kept only in memory.
-    var mergedGroupIsExpanded = false
     var loadingDetails: Set<String> = []
     var accessoryResults: [UUID: AccessoryResult] = [:]
     var focusNoteID: UUID?
