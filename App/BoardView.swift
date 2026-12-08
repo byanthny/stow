@@ -386,6 +386,7 @@ private struct BoardSectionHeader: View {
         }.buttonStyle(.plain)
             .accessibilityLabel(label)
             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+            .accessibilityAddTraits(.isHeader)
             .help("\(isCollapsed ? "Expand" : "Collapse") \(title)")
     }
 

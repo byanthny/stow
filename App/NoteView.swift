@@ -255,7 +255,7 @@ struct DetachedNoteLauncher: View {
             .background(.stowNote, in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("Open detached note")
+        }.buttonStyle(.plain).accessibilityLabel(note.boardTitle).accessibilityHint("Shows the note's window")
     }
 }
 
