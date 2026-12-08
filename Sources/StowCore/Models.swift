@@ -331,6 +331,12 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedKeepsReviewedPullRequests = newValue ? true : nil }
     }
     private var storedKeepsReviewedPullRequests: Bool?
+    /// Task-list lines in notes show boxes to tick. Older versions drop it when they save.
+    public var showsChecklists: Bool {
+        get { storedShowsChecklists ?? false }
+        set { storedShowsChecklists = newValue ? true : nil }
+    }
+    private var storedShowsChecklists: Bool?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -341,6 +347,7 @@ public struct AppState: Codable, Equatable, Sendable {
         case storedReviewSeenAt = "reviewSeenAt"
         case storedExpandedSections = "expandedSections"
         case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
+        case storedShowsChecklists = "showsChecklists"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -376,6 +383,7 @@ public struct AppState: Codable, Equatable, Sendable {
         // A missing or unreadable value reads as off.
         keepsReviewedPullRequests =
             (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
+        showsChecklists = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsChecklists)) == true
     }
 }
 

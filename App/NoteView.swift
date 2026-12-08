@@ -109,6 +109,7 @@ struct NoteView: View {
                     get: { note.markdown },
                     set: { store.edit(note, markdown: $0) }), shouldFocus: store.focusNoteID == note.id,
                 focusRequestID: store.focusRequestID, appearance: theme.settings,
+                showsChecklists: store.showsChecklists,
                 fitsText: detached ? nil : 104...(isEditing ? max(176, editorHeightLimit) : 176),
                 onEditingChange: { editing in
                     isEditing = editing
@@ -301,6 +302,8 @@ struct CollapsedNoteRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // Ticked and total task-list items, while checklists are on.
+        let progress = store.showsChecklists ? Checklist.progress(in: note.markdown) : nil
         HStack(spacing: 8) {
             Button {
                 withAnimation(Motion.animation(reduceMotion: reduceMotion)) { store.toggleNoteExpanded(note.id) }
@@ -311,6 +314,7 @@ struct CollapsedNoteRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
                         HStack(spacing: 6) {
+                            if let progress { Text("\(progress.done) of \(progress.total)") }
                             if let link = note.link { Text(verbatim: link.label) }
                             MinuteAge(clock: store.clock) { now in
                                 Text("Edited \(note.updatedAt.shortAge(relativeTo: now))")

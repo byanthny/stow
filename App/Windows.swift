@@ -97,6 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var profilesMenuItem: NSMenuItem?
     /// Menu items whose titles name the active profile once several exist: base title, then the item.
     private var profileTitled: [(base: String, join: String, item: NSMenuItem)] = []
+    /// Edit → Checklist and Mark as checked, with the divider before them.
+    private var checklistItems: [NSMenuItem] = []
 
     /// The active profile's store and windows.
     var store: AppStore! { manager?.activeSession?.store }
@@ -252,6 +254,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshTitles()
+        let showsChecklists = store?.showsChecklists == true
+        for item in checklistItems { item.isHidden = !showsChecklists }
         if menu === profilesMenu { rebuildProfilesMenu() }
     }
 
@@ -429,6 +433,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ] {
             edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
         }
+        // Shown while the active profile has checklists on.
+        checklistItems = [.separator()]
+        for (title, selector, key) in [
+            ("Checklist", #selector(NoteTextView.toggleChecklist(_:)), "L"),
+            ("Mark as checked", #selector(NoteTextView.toggleChecked(_:)), "U"),
+        ] {
+            checklistItems.append(NSMenuItem(title: title, action: selector, keyEquivalent: key))
+        }
+        for item in checklistItems { edit.addItem(item) }
         main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         let windows = NSMenu(title: "Window")
         item("Show board", #selector(showBoard), "0", in: windows, names: "in")
@@ -440,7 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: "Profiles", action: nil, keyEquivalent: "", at: main.items.count - 1)
         profilesItem.submenu = profilesMenu
         profilesMenuItem = profilesItem
-        for menu in [app, file, profilesMenu, windows] { menu.delegate = self }
+        for menu in [app, file, edit, profilesMenu, windows] { menu.delegate = self }
         rebuildProfilesMenu()
         NSApp.mainMenu = main
         NSApp.windowsMenu = windows

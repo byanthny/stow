@@ -1,10 +1,15 @@
 import AppKit
 import StowCore
 import SwiftUI
+import os
 
 extension NSAttributedString.Key {
     /// A web link in a note's text, opened with ⌘-click or the context menu.
     static let noteLink = NSAttributedString.Key("StowNoteLink")
+    /// A task-list item's box, as an `NSNumber` that is true when ticked.
+    static let checklistBox = NSAttributedString.Key("StowChecklistBox")
+    /// The color a box draws in.
+    static let checklistTint = NSAttributedString.Key("StowChecklistTint")
 }
 
 struct NativeEditor: NSViewRepresentable {
@@ -14,6 +19,8 @@ struct NativeEditor: NSViewRepresentable {
     var focusRequestID: UUID
     var accessibilityID = "note.source"
     var appearance: AppearanceSettings
+    /// Task-list lines show boxes to tick.
+    var showsChecklists = false
     /// When set, the editor fits its text within this range and scrolls past it; otherwise it fills its space.
     var fitsText: ClosedRange<CGFloat>?
     /// Told when the text gains or loses focus.
@@ -42,6 +49,8 @@ struct NativeEditor: NSViewRepresentable {
         editor.minSize = .zero
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.delegate = context.coordinator
+        editor.textLayoutManager?.delegate = editor.fragments
+        editor.showsChecklists = showsChecklists
         editor.onFocusChange = { [weak coordinator = context.coordinator, weak editor] focused in
             guard let coordinator, let editor else { return }
             coordinator.editingChanged(focused, in: editor)
@@ -51,6 +60,7 @@ struct NativeEditor: NSViewRepresentable {
         editor.string = text
         Self.applyAppearance(appearance, to: editor)
         context.coordinator.appliedAppearance = appearance
+        context.coordinator.appliedChecklists = showsChecklists
         context.coordinator.watchEdits(of: editor)
         context.coordinator.restyle(editor, everything: true)
         scroll.documentView = editor
@@ -58,8 +68,9 @@ struct NativeEditor: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let editor = scroll.documentView as? NSTextView else { return }
+        guard let editor = scroll.documentView as? NoteTextView else { return }
         editor.isEditable = isEnabled
+        editor.showsChecklists = showsChecklists
         context.coordinator.parent = self
         let sourceChanged = editor.string != text
         if sourceChanged {
@@ -67,10 +78,15 @@ struct NativeEditor: NSViewRepresentable {
             editor.string = text
             editor.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
         }
-        if sourceChanged || context.coordinator.appliedAppearance != appearance {
+        let coordinator = context.coordinator
+        if sourceChanged || coordinator.appliedAppearance != appearance
+            || coordinator.appliedChecklists != showsChecklists
+        {
             Self.applyAppearance(appearance, to: editor)
-            context.coordinator.appliedAppearance = appearance
-            context.coordinator.restyle(editor, everything: true)
+            coordinator.appliedAppearance = appearance
+            coordinator.appliedChecklists = showsChecklists
+            coordinator.restyle(editor, everything: true)
+            coordinator.markHandled()
         }
         if shouldFocus && context.coordinator.focusedRequestID != focusRequestID {
             let request = focusRequestID
@@ -160,7 +176,7 @@ struct NativeEditor: NSViewRepresentable {
                 let heading = headingScales[min(level, headingScales.count) - 1]
                 let scale = max(heading, span.range == title ? titleScale : 1)
                 storage.addAttribute(.font, value: scaled(base, by: scale, weight: .bold), range: span.range)
-            case .bold, .italic, .strikethrough, .code, .link, .quote, .marker: break
+            case .bold, .italic, .strikethrough, .code, .link, .quote, .marker, .checkbox, .checked: break
             }
         }
         for span in spans {
@@ -176,6 +192,17 @@ struct NativeEditor: NSViewRepresentable {
                         .underlineStyle: NSUnderlineStyle.single.rawValue, .noteLink: url,
                         .toolTip: "⌘-click to open \(url.absoluteString)",
                     ], range: span.range)
+            case .checkbox(let checked):
+                // The brackets keep their width under the box the layout fragment draws.
+                storage.addAttributes(
+                    [
+                        .foregroundColor: NSColor.clear, .checklistBox: NSNumber(value: checked),
+                        .checklistTint: checked ? muted : text,
+                    ], range: span.range)
+            case .checked:
+                storage.addAttributes(
+                    [.foregroundColor: muted, .strikethroughStyle: NSUnderlineStyle.single.rawValue],
+                    range: span.range)
             case .title, .heading, .code: break
             }
         }
@@ -194,6 +221,7 @@ struct NativeEditor: NSViewRepresentable {
     /// Attributes the styling pass sets on parts of the text, cleared before each pass.
     private static let styleKeys: [NSAttributedString.Key] = [
         .backgroundColor, .strikethroughStyle, .underlineStyle, .obliqueness, .strokeWidth, .noteLink, .toolTip,
+        .checklistBox, .checklistTint,
     ]
     private static let titleScale: CGFloat = 1.3
     private static let headingScales: [CGFloat] = [1.3, 1.18, 1.08, 1, 1, 1]
@@ -239,6 +267,7 @@ struct NativeEditor: NSViewRepresentable {
         var parent: NativeEditor
         var focusedRequestID: UUID?
         var appliedAppearance: AppearanceSettings?
+        var appliedChecklists = false
         private var clickMonitor: Any?
         /// The board note being edited, while its window is watched.
         private weak var watchedEditor: NSTextView?
@@ -252,6 +281,9 @@ struct NativeEditor: NSViewRepresentable {
         private var edits: [(range: NSRange, delta: Int)] = []
         /// Counts changes to the text and its attributes.
         private var textVersion = 0
+        /// `textVersion` when the last text change was handled.
+        private var reportedVersion = 0
+        private weak var watchedText: NSTextView?
         /// Heights measured for `measuredLayout`, by width and limit.
         private var heights: [HeightKey: CGFloat] = [:]
         private var measuredLayout: MeasuredLayout?
@@ -286,6 +318,19 @@ struct NativeEditor: NSViewRepresentable {
             return height
         }
 
+        /// Return on a task-list item starts the next one; Return on an empty one ends the list.
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard selector == #selector(NSResponder.insertNewline(_:)), parent.showsChecklists,
+                textView.selectedRange().length == 0, !textView.hasMarkedText(),
+                let action = Checklist.returnAction(in: textView.string, at: textView.selectedRange().location)
+            else { return false }
+            switch action {
+            case .insert(let text): textView.insertText(text, replacementRange: textView.selectedRange())
+            case .end(let range): textView.insertText("", replacementRange: range)
+            }
+            return true
+        }
+
         /// Any link the text view finds itself opens only if it's a web link.
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             if let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)) { AppStore.openLink(url) }
@@ -293,6 +338,7 @@ struct NativeEditor: NSViewRepresentable {
         }
 
         func watchEdits(of editor: NSTextView) {
+            watchedText = editor
             NotificationCenter.default.addObserver(
                 self, selector: #selector(textStorageEdited(_:)), name: NSTextStorage.didProcessEditingNotification,
                 object: editor.textStorage)
@@ -303,12 +349,24 @@ struct NativeEditor: NSViewRepresentable {
             guard let storage = notification.object as? NSTextStorage, storage.editedMask.contains(.editedCharacters)
             else { return }
             edits.append((storage.editedRange, storage.changeInLength))
+            // Undo and redo edit the text without telling the delegate, so they catch up once the edit is done.
+            let version = textVersion
+            DispatchQueue.main.async { [weak self] in self?.catchUp(after: version) }
+        }
+
+        /// The text as it is now needs no catching up.
+        func markHandled() { reportedVersion = textVersion }
+
+        /// Handles an edit `textDidChange` never reported.
+        private func catchUp(after version: Int) {
+            guard reportedVersion < version, let editor = watchedText, !editor.hasMarkedText() else { return }
+            changed(editor)
         }
 
         /// Restyles the lines a single edit changed, or the whole text.
         func restyle(_ editor: NSTextView, everything: Bool) {
             guard let storage = editor.textStorage, !editor.hasMarkedText() else { return }
-            let spans = MarkdownStyle.spans(in: storage.string)
+            let spans = MarkdownStyle.spans(in: storage.string, checklists: parent.showsChecklists)
             var range: NSRange?
             if !everything, edits.count == 1, let edit = edits.first, styledLength == storage.length - edit.delta {
                 range = MarkdownStyle.changedRange(
@@ -322,6 +380,11 @@ struct NativeEditor: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? NSTextView else { return }
+            changed(editor)
+        }
+
+        private func changed(_ editor: NSTextView) {
+            reportedVersion = textVersion
             restyle(editor, everything: false)
             // A note that fits its text measures itself again.
             if parent.fitsText != nil { editor.enclosingScrollView?.invalidateIntrinsicContentSize() }
@@ -395,6 +458,12 @@ struct NativeEditor: NSViewRepresentable {
 final class NoteTextView: NSTextView {
     /// Told when the text gains or loses focus.
     var onFocusChange: ((Bool) -> Void)?
+    /// A click on a task-list box ticks it, and the Checklist commands work.
+    var showsChecklists = false {
+        didSet { fragments.drawsBoxes = showsChecklists }
+    }
+    /// Gives paragraphs that draw boxes while checklists are on.
+    let fragments = ChecklistFragments()
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
@@ -413,7 +482,67 @@ final class NoteTextView: NSTextView {
             AppStore.openLink(url)
             return
         }
+        if showsChecklists, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+            let box = checklistBox(at: convert(event.locationInWindow, from: nil))
+        {
+            toggleBox(box)
+            return
+        }
         super.mouseDown(with: event)
+    }
+
+    /// The task-list box whose brackets lie under `point`, in this view's coordinates.
+    func checklistBox(at point: NSPoint) -> NSRange? {
+        guard let storage = textStorage else { return nil }
+        let index = characterIndexForInsertion(at: point)
+        let whole = NSRange(location: 0, length: storage.length)
+        for candidate in [index, index - 1] where candidate >= 0 && candidate < storage.length {
+            var range = NSRange()
+            if storage.attribute(.checklistBox, at: candidate, longestEffectiveRange: &range, in: whole) != nil,
+                text(in: range, contains: point)
+            {
+                return range
+            }
+        }
+        return nil
+    }
+
+    /// Ticks or clears the box at `range` as an edit, so undo and saving treat it like typing.
+    func toggleBox(_ range: NSRange) {
+        let source = string as NSString
+        guard NSMaxRange(range) <= source.length, range.length == 3 else { return }
+        replace(range, with: source.character(at: range.location + 1) == 0x20 ? "[x]" : "[ ]")
+    }
+
+    /// Edit → Checklist: turns the selected lines into task-list items or back.
+    @objc func toggleChecklist(_ sender: Any?) {
+        perform(Checklist.toggledLines(in: string, selection: selectedRange()))
+    }
+
+    /// Edit → Mark as Checked: ticks the selected items, or clears them when all are ticked.
+    @objc func toggleChecked(_ sender: Any?) {
+        perform(Checklist.toggledChecks(in: string, selection: selectedRange()))
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(toggleChecklist(_:)) || item.action == #selector(toggleChecked(_:)) {
+            return showsChecklists && isEditable
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
+    private func perform(_ edit: Checklist.Edit?) {
+        guard let edit else { return NSSound.beep() }
+        replace(edit.range, with: edit.replacement, selection: edit.selection)
+    }
+
+    private func replace(_ range: NSRange, with replacement: String, selection: NSRange? = nil) {
+        guard isEditable, !hasMarkedText(), shouldChangeText(in: range, replacementString: replacement) else { return }
+        breakUndoCoalescing()
+        textStorage?.replaceCharacters(in: range, with: replacement)
+        didChangeText()
+        breakUndoCoalescing()
+        if let selection { setSelectedRange(selection) }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -506,5 +635,76 @@ final class NoteScrollView: NSScrollView {
         }
         let origin = editor.textContainerOrigin
         return frame.map { $0.offsetBy(dx: origin.x, dy: origin.y) }
+    }
+}
+
+/// The text layout's delegate, which TextKit may call off the main thread.
+final class ChecklistFragments: NSObject, NSTextLayoutManagerDelegate, Sendable {
+    private let isOn = OSAllocatedUnfairLock(initialState: false)
+    var drawsBoxes: Bool {
+        get { isOn.withLock { $0 } }
+        set { isOn.withLock { $0 = newValue } }
+    }
+
+    func textLayoutManager(
+        _ textLayoutManager: NSTextLayoutManager, textLayoutFragmentFor location: any NSTextLocation,
+        in textElement: NSTextElement
+    ) -> NSTextLayoutFragment {
+        drawsBoxes
+            ? ChecklistLayoutFragment(textElement: textElement, range: textElement.elementRange)
+            : NSTextLayoutFragment(textElement: textElement, range: textElement.elementRange)
+    }
+}
+
+/// A paragraph that draws a box over each task-list item's brackets.
+final class ChecklistLayoutFragment: NSTextLayoutFragment {
+    override func draw(at point: CGPoint, in context: CGContext) {
+        super.draw(at: point, in: context)
+        guard let paragraph = textElement as? NSTextParagraph else { return }
+        let string = paragraph.attributedString
+        string.enumerateAttribute(.checklistBox, in: NSRange(location: 0, length: string.length)) { value, range, _ in
+            guard let checked = (value as? NSNumber)?.boolValue,
+                let line = textLineFragments.first(where: { NSLocationInRange(range.location, $0.characterRange) })
+            else { return }
+            let font =
+                string.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont ?? .systemFont(ofSize: 13)
+            let tint =
+                string.attribute(.checklistTint, at: range.location, effectiveRange: nil) as? NSColor ?? .labelColor
+            let start = line.locationForCharacter(at: range.location).x
+            let end = line.locationForCharacter(at: NSMaxRange(range)).x
+            let side = min(max(end - start, 6), font.capHeight * 1.3)
+            let bounds = line.typographicBounds
+            let baseline = point.y + bounds.minY + line.glyphOrigin.y
+            let box = CGRect(
+                x: point.x + bounds.minX + (start + end - side) / 2, y: baseline - (font.capHeight + side) / 2,
+                width: side, height: side)
+            Self.drawBox(in: box, checked: checked, tint: tint, context: context)
+        }
+    }
+
+    /// An outlined box, or a filled one with its check cut out so the note shows through.
+    static func drawBox(in rect: CGRect, checked: Bool, tint: NSColor, context: CGContext) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        let outline = CGPath(
+            roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerWidth: rect.width * 0.22,
+            cornerHeight: rect.height * 0.22, transform: nil)
+        context.addPath(outline)
+        guard checked else {
+            context.setStrokeColor(tint.cgColor)
+            context.setLineWidth(1.1)
+            context.strokePath()
+            return
+        }
+        context.setFillColor(tint.cgColor)
+        context.fillPath()
+        context.setBlendMode(.clear)
+        context.setLineWidth(max(1.2, rect.width * 0.14))
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.move(to: CGPoint(x: rect.minX + rect.width * 0.26, y: rect.minY + rect.height * 0.53))
+        context.addLine(to: CGPoint(x: rect.minX + rect.width * 0.43, y: rect.minY + rect.height * 0.70))
+        context.addLine(to: CGPoint(x: rect.minX + rect.width * 0.75, y: rect.minY + rect.height * 0.32))
+        context.strokePath()
     }
 }

@@ -31,6 +31,7 @@
 		5B81B5EF686EE5C467896E7C /* StowExtensions in Frameworks */ = {isa = PBXBuildFile; productRef = A9615F1E5AF51033548B75D8 /* StowExtensions */; };
 		5E22835F7B2EA59C48AECA95 /* AppStore+Accessories.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56A683A02D2A219A9A2A94CC /* AppStore+Accessories.swift */; };
 		63111EFC6882BA292539D6D6 /* AppIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F40371A05002BD9C2656E9 /* AppIntegrationTests.swift */; };
+		6389A835792B4C3623D73F2B /* ChecklistIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B067F0551664ABAF192713AE /* ChecklistIntegrationTests.swift */; };
 		6616988118AC8B33E13E502F /* StowApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE09CDF2EC58B328525A4B53 /* StowApp.swift */; };
 		671E7E7853F19B99BEB9DBFF /* OwnerControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56FC667B30A54762087BF23A /* OwnerControl.swift */; };
 		672FD01238B147FAE3D08C77 /* OwnerViewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A46EDD7D27ADE7A28DF88B0 /* OwnerViewTests.swift */; };
@@ -111,6 +112,7 @@
 		A6940A51DC1C594B393E6028 /* Stow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Stow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AECB74C1C9BC1BF25BA11AB3 /* StowAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StowAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AF5ED088B70B60243755E42B /* NoteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteView.swift; sourceTree = "<group>"; };
+		B067F0551664ABAF192713AE /* ChecklistIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChecklistIntegrationTests.swift; sourceTree = "<group>"; };
 		B0F40371A05002BD9C2656E9 /* AppIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntegrationTests.swift; sourceTree = "<group>"; };
 		B6A958FF8EF352111DCD69A2 /* NoteScript.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = NoteScript.json; sourceTree = "<group>"; };
 		B7483C4EC90997FBA51745AD /* AppStore+Notes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+Notes.swift"; sourceTree = "<group>"; };
@@ -168,6 +170,7 @@
 				B0F40371A05002BD9C2656E9 /* AppIntegrationTests.swift */,
 				F08AE2886F6946894A224AA8 /* AppStoreCancellationTests.swift */,
 				C77BAF160150D32A58024D83 /* BoardWindowLevelTests.swift */,
+				B067F0551664ABAF192713AE /* ChecklistIntegrationTests.swift */,
 				B81E0113F9DC9DAA89FFFBD3 /* DataTransferTests.swift */,
 				CEA0615677A6BACFDC2010C4 /* LiveMarkdownIntegrationTests.swift */,
 				CC0C039A0AF72A7E830EC99C /* NoteModelTests.swift */,
@@ -403,6 +406,7 @@
 				69D5ABCA4F5CB4908E399E55 /* AppStoreCancellationTests.swift in Sources */,
 				6EDEAAB26AA350808FA1FA61 /* AppearanceIntegrationTests.swift in Sources */,
 				EFBABA910E1A5CFE63E7DB87 /* BoardWindowLevelTests.swift in Sources */,
+				6389A835792B4C3623D73F2B /* ChecklistIntegrationTests.swift in Sources */,
 				8716FF98EFD918D92EA6872C /* DataTransferTests.swift in Sources */,
 				E2639633E61BC409B0873B48 /* LiveMarkdownIntegrationTests.swift in Sources */,
 				524A1707F5035BCB458F7392 /* NoteModelTests.swift in Sources */,
