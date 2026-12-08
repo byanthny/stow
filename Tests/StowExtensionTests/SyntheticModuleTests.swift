@@ -24,6 +24,8 @@ private final class NetworkRecorder: URLProtocol, @unchecked Sendable {
         #expect(try await module.render(request(.object(["itemCount": .number(5)]))).cards.map(\.id).last == "sample-5")
         #expect(try await module.render(request(.object(["itemCount": .number(500)]))).cards.count == 20)
         #expect(try await module.render(request(.object(["itemCount": .number(-1)]))).cards.isEmpty)
+        #expect(try await module.render(request(.object(["itemCount": .number(1e300)]))).cards.count == 20)
+        #expect(try await module.render(request(.object(["itemCount": .number(-1e300)]))).cards.isEmpty)
         #expect(try await module.render(request(.object(["itemCount": .string("many")]))).cards.count == 3)
     }
 

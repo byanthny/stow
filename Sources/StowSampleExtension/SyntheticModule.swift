@@ -45,6 +45,6 @@ public struct SyntheticModule: StowModule {
         guard case .object(let object) = configuration, case .number(let count)? = object["itemCount"],
             count.isFinite
         else { return defaultItemCount }
-        return min(itemCounts.upperBound, max(itemCounts.lowerBound, Int(count)))
+        return Int(min(Double(itemCounts.upperBound), max(Double(itemCounts.lowerBound), count)))
     }
 }
