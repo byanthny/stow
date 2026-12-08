@@ -226,6 +226,15 @@ public actor ProfileCatalog {
         try writeIndex(index, after: snapshot)
     }
 
+    /// Saves the desktop settings; writes nothing when they're unchanged.
+    public func setDesktopSettings(_ settings: DesktopSettings) throws {
+        let snapshot = try writableSnapshot()
+        guard snapshot.index.desktop != settings else { return }
+        var index = snapshot.index
+        index.desktop = settings
+        try writeIndex(index, after: snapshot)
+    }
+
     /// Moves the unusable index aside, byte for byte, and starts a new one. The seen list starts empty, so every
     /// profile outside the data folder is an arrival again and opens once with GitHub and accessories off.
     public func resetIndex() throws -> URL {

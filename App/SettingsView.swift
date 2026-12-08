@@ -81,6 +81,10 @@ struct SettingsView: View {
                 Divider()
                 UpdateSettingsView(profile: profile)
                 Divider()
+                if let manager = profile.manager {
+                    DesktopSettingsView(desktop: manager.desktop, showsEveryProfile: manager.profiles.count > 1)
+                    Divider()
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Local data").font(theme.font(size: 14, weight: .semibold))
                     Text("Notes, cached pull requests, and settings are stored on this Mac. No analytics or sync.")

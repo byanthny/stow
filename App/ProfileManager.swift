@@ -30,6 +30,8 @@ final class ProfileManager {
     var newProfileRequest: UUID?
     /// Settings → Updates and the board's update notice, shared by every profile.
     let updates: UpdateMonitor
+    /// Settings → Desktop, shared by every profile.
+    let desktop: DesktopController
     /// Set once `start()` has shown a profile. From then on a quit records which profiles are open, even none.
     @ObservationIgnored private(set) var hasStarted = false
     /// Set when `start()` opened nothing and reported a failed lock with no profile open elsewhere; Stow then quits.
@@ -57,14 +59,15 @@ final class ProfileManager {
         let task: Task<Void, Never>
     }
 
-    /// Tests replace `updateFetch` and `runningVersion`.
+    /// Tests replace `updateFetch`, `runningVersion`, and `desktopMaker`.
     init(
         dataFolder: URL, isDemo: Bool, catalog: ProfileCatalog? = nil,
         githubOverride: @escaping @MainActor (ProfileEntry) -> (any GitHubClient)? = { _ in nil },
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()],
         githubClientMaker: (@MainActor (URL) -> any GitHubClient)? = nil,
         updateFetch: @escaping UpdateMonitor.Fetch = UpdateMonitor.github,
-        runningVersion: ReleaseVersion? = .running
+        runningVersion: ReleaseVersion? = .running,
+        desktopMaker: @MainActor (ProfileCatalog) -> DesktopController = { DesktopController(catalog: $0) }
     ) {
         let catalog = catalog ?? ProfileCatalog(dataFolder: dataFolder)
         self.githubClientMaker = githubClientMaker ?? { GHClient(executableURL: $0, excluding: dataFolder) }
@@ -74,6 +77,8 @@ final class ProfileManager {
         self.githubOverride = githubOverride
         self.accessoryProviders = accessoryProviders
         updates = UpdateMonitor(catalog: catalog, running: runningVersion, fetch: updateFetch)
+        desktop = desktopMaker(catalog)
+        desktop.manager = self
     }
 
     /// The client every profile using this `gh` location shares. Its backoff is the location's, not a profile's.
@@ -171,6 +176,8 @@ final class ProfileManager {
         hasStarted = true
         // An index that can't be read, or none, leaves update checks off.
         updates.start(with: snapshot?.index.updates ?? UpdateSettings())
+        // Demo and testing runs leave this Mac's menu bar and keyboard alone.
+        if !isDemo { desktop.start(with: snapshot?.index.desktop ?? DesktopSettings()) }
         // The most recently active profile on screen comes forward, as it was at quit.
         if shown.count > 1 { front.show() }
         for entry in openElsewhere { _ = alert(.openElsewhere(entry)) }
