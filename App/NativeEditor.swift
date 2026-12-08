@@ -72,7 +72,8 @@ struct NativeEditor: NSViewRepresentable {
         editor.isEditable = isEnabled
         editor.showsChecklists = showsChecklists
         context.coordinator.parent = self
-        let sourceChanged = editor.string != text
+        // An undo the store hasn't heard about yet keeps the editor's text until it catches up.
+        let sourceChanged = !context.coordinator.hasUnreportedEdit && editor.string != text
         if sourceChanged {
             let selection = editor.selectedRange()
             editor.string = text
@@ -283,6 +284,8 @@ struct NativeEditor: NSViewRepresentable {
         private var textVersion = 0
         /// `textVersion` when the last text change was handled.
         private var reportedVersion = 0
+        /// `textVersion` at the last edit to the characters.
+        private var editedVersion = 0
         private weak var watchedText: NSTextView?
         /// Heights measured for `measuredLayout`, by width and limit.
         private var heights: [HeightKey: CGFloat] = [:]
@@ -349,6 +352,7 @@ struct NativeEditor: NSViewRepresentable {
             guard let storage = notification.object as? NSTextStorage, storage.editedMask.contains(.editedCharacters)
             else { return }
             edits.append((storage.editedRange, storage.changeInLength))
+            editedVersion = textVersion
             // Undo and redo edit the text without telling the delegate, so they catch up once the edit is done.
             let version = textVersion
             DispatchQueue.main.async { [weak self] in self?.catchUp(after: version) }
@@ -356,6 +360,9 @@ struct NativeEditor: NSViewRepresentable {
 
         /// The text as it is now needs no catching up.
         func markHandled() { reportedVersion = textVersion }
+
+        /// The text changed after the last change the note was told about.
+        var hasUnreportedEdit: Bool { reportedVersion < editedVersion }
 
         /// Handles an edit `textDidChange` never reported.
         private func catchUp(after version: Int) {
