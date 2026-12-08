@@ -50,6 +50,11 @@ private actor ScriptedModule: StowModule {
     func render(_ request: ModuleRequest) async throws -> ModuleBoard { .init() }
 }
 
+/// Waits up to five seconds for the module to have been called `count` times.
+private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
+    for _ in 0..<500 where await module.calls.count < count { try await Task.sleep(for: .milliseconds(10)) }
+}
+
 @Suite struct ModuleHostTests {
     private let instance = UUID()
     private func request(_ revision: UInt64, pins: [String] = [], expected: String? = nil) -> ModuleRequest {
@@ -88,10 +93,10 @@ private actor ScriptedModule: StowModule {
         let host = ModuleHost(modules: [module])
         let id = module.descriptor.id
         async let first = host.refresh(request(1), moduleID: id, enabled: true)
+        try await waitForCalls(module, 1)
         async let joined = host.refresh(request(2), moduleID: id, enabled: true)
-        try await Task.sleep(for: .milliseconds(50))
         async let followed = host.refresh(request(3, pins: ["a"]), moduleID: id, enabled: true)
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(200))
         #expect(await module.calls.count == 1, "Requests with the same inputs share one refresh")
         await module.release()
         let results = await [first, joined, followed]
@@ -103,7 +108,7 @@ private actor ScriptedModule: StowModule {
         let module = ScriptedModule(answer: .hang)
         let host = ModuleHost(modules: [module])
         let task = Task { await host.refresh(request(1), moduleID: module.descriptor.id, enabled: true) }
-        try await Task.sleep(for: .milliseconds(50))
+        try await waitForCalls(module, 1)
         task.cancel()
         #expect(await task.value == .failure(.cancelled))
     }
@@ -113,7 +118,7 @@ private actor ScriptedModule: StowModule {
         let host = ModuleHost(modules: [module])
         let id = module.descriptor.id
         let running = Task { await host.refresh(request(1), moduleID: id, enabled: true) }
-        try await Task.sleep(for: .milliseconds(50))
+        try await waitForCalls(module, 1)
         #expect(await host.refresh(request(2), moduleID: id, enabled: false) == .failure(.disabled))
         #expect(await running.value == .failure(.cancelled))
     }
