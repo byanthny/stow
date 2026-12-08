@@ -312,23 +312,40 @@ struct GitHubTests {
     }
 
     @Test func listsBringTheLatestReviewStatesAndReadThemWithoutChangingTheRequestCount() async throws {
-        func states(_ values: [String], total: Int? = nil) -> GraphQLValue {
+        func states(_ values: [String], total: Int? = nil, commit: String = "head-sha") -> GraphQLValue {
             .object([
                 "totalCount": .integer(total ?? values.count),
-                "nodes": .array(values.map { .object(["state": .string($0)]) }),
+                "nodes": .array(
+                    values.map { .object(["state": .string($0), "commit": .object(["oid": .string(commit)])]) }),
             ])
         }
-        let cases: [(GraphQLValue?, [String]?)] = [
-            (states(["APPROVED", "COMMENTED"]), ["APPROVED", "COMMENTED"]),
-            (states([]), []),
-            (states(["APPROVED"], total: 11), nil),
-            (.object(["totalCount": .integer(1), "nodes": .array([.object([:])])]), nil),
-            (.null, nil),
-            (nil, nil),
+        let earlier = GraphQLValue.object([
+            "totalCount": .integer(2),
+            "nodes": .array([
+                .object(["state": .string("APPROVED"), "commit": .object(["oid": .string("earlier-sha")])]),
+                .object(["state": .string("CHANGES_REQUESTED"), "commit": .object(["oid": .string("earlier-sha")])]),
+            ]),
+        ])
+        let cases: [(GraphQLValue?, String?, [String]?)] = [
+            (states(["APPROVED", "COMMENTED"]), "head-sha", ["APPROVED", "COMMENTED"]),
+            (states([]), "head-sha", []),
+            (states(["APPROVED"], total: 11), "head-sha", nil),
+            (.object(["totalCount": .integer(1), "nodes": .array([.object([:])])]), "head-sha", nil),
+            (.null, "head-sha", nil),
+            (nil, "head-sha", nil),
+            // An approval of an earlier commit doesn't count; a request for changes still does.
+            (earlier, "head-sha", ["CHANGES_REQUESTED"]),
+            (states(["APPROVED"], commit: "earlier-sha"), "head-sha", []),
+            (
+                .object(["totalCount": .integer(1), "nodes": .array([.object(["state": .string("APPROVED")])])]),
+                "head-sha", nil
+            ),
+            (states(["APPROVED"]), nil, nil),
         ]
-        for (reviews, expected) in cases {
+        for (reviews, head, expected) in cases {
             var node: [String: GraphQLValue] = [:]
             if let reviews { node["latestOpinionatedReviews"] = reviews }
+            if let head { node["headRefOid"] = .string(head) }
             let transport = ScriptedTransport([
                 .init("StowViewer", try encoded(updatingNode(try fixture(), node))),
                 .init("StowReviewRequests", emptySearch),
@@ -340,7 +357,8 @@ struct GitHubTests {
             #expect(card.readinessIsComplete)
             #expect(await transport.count == 2)
             let list = try #require(await transport.queries.first)
-            #expect(list.contains("latestOpinionatedReviews(first:10) { totalCount nodes { state } }"))
+            #expect(list.contains("latestOpinionatedReviews(first:10) { totalCount nodes { state commit { oid } } }"))
+            #expect(list.contains("headRefOid"))
         }
     }
 
