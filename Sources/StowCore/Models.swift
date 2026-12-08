@@ -224,6 +224,21 @@ public struct ExtensionInstanceState: Codable, Equatable, Sendable, Identifiable
     }
 }
 
+/// A module turned on in a profile, with its settings. Off unless the person turns it on on this Mac.
+public struct ModuleInstanceState: Codable, Equatable, Sendable, Identifiable {
+    public var id: UUID
+    public var moduleID: String
+    public var isEnabled: Bool
+    public var configuration: JSONValue
+
+    public init(id: UUID = UUID(), moduleID: String, isEnabled: Bool = false, configuration: JSONValue = .object([:])) {
+        self.id = id
+        self.moduleID = moduleID
+        self.isEnabled = isEnabled
+        self.configuration = configuration
+    }
+}
+
 /// The owners whose pull requests a profile shows. Empty means every owner.
 public struct OwnerSelection: Codable, Equatable, Sendable {
     /// Unique ignoring case, sorted ignoring case, keeping the first spelling given.
@@ -328,6 +343,12 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedKeepsReviewedPullRequests = newValue ? true : nil }
     }
     private var storedKeepsReviewedPullRequests: Bool?
+    /// Modules other than GitHub, such as the sample cards. Older versions drop it when they save.
+    public var moduleInstances: [ModuleInstanceState] {
+        get { storedModuleInstances ?? [] }
+        set { storedModuleInstances = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedModuleInstances: [ModuleInstanceState]?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -338,6 +359,13 @@ public struct AppState: Codable, Equatable, Sendable {
         case storedReviewSeenAt = "reviewSeenAt"
         case storedExpandedSections = "expandedSections"
         case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
+        case storedModuleInstances = "moduleInstances"
+    }
+
+    /// One saved module instance; an unreadable one reads as nil and is dropped.
+    private struct SavedModuleInstance: Decodable {
+        let instance: ModuleInstanceState?
+        init(from decoder: any Decoder) throws { instance = try? ModuleInstanceState(from: decoder) }
     }
 
     public init(from decoder: any Decoder) throws {
@@ -373,6 +401,10 @@ public struct AppState: Codable, Equatable, Sendable {
         // A missing or unreadable value reads as off.
         keepsReviewedPullRequests =
             (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
+        // An unreadable list reads as none; an unreadable entry is dropped.
+        moduleInstances =
+            ((try? container.decodeIfPresent([SavedModuleInstance].self, forKey: .storedModuleInstances)) ?? [])
+            .compactMap(\.instance)
     }
 }
 

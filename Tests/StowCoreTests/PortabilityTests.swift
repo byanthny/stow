@@ -263,3 +263,37 @@ final class PortabilityTests: XCTestCase {
         }
     }
 }
+
+final class ModuleInstanceSafetyTests: XCTestCase {
+    private func stateWithSampleCards() -> AppState {
+        var state = AppState()
+        state.moduleInstances = [
+            ModuleInstanceState(moduleID: "org.stow.sample-cards", isEnabled: true, configuration: .object(["itemCount": .number(4)]))
+        ]
+        return state
+    }
+
+    func testABackupOrANewProfileNeverTurnsAModuleOn() {
+        let restored = stateWithSampleCards().keepingMachineLocalSettings(from: AppState())
+        XCTAssertEqual(restored.moduleInstances.map(\.isEnabled), [false])
+        XCTAssertEqual(restored.moduleInstances.first?.configuration, .object(["itemCount": .number(4)]))
+        XCTAssertEqual(stateWithSampleCards().preparedForArrival().moduleInstances.map(\.isEnabled), [false])
+    }
+
+    func testModuleInstancesDecodeLenientlyAndOlderStatesHaveNone() throws {
+        let state = stateWithSampleCards()
+        let encoded = try JSONEncoder().encode(state)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        var instances = try XCTUnwrap(object["moduleInstances"] as? [Any])
+        instances.append(["moduleID": 7])
+        object["moduleInstances"] = instances
+        let decoded = try JSONDecoder().decode(AppState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(decoded.moduleInstances, state.moduleInstances, "The unreadable entry is dropped")
+        object["moduleInstances"] = "not a list"
+        XCTAssertEqual(try JSONDecoder().decode(AppState.self, from: JSONSerialization.data(withJSONObject: object)).moduleInstances, [])
+        object["moduleInstances"] = nil
+        let older = try JSONDecoder().decode(AppState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(older.moduleInstances, [])
+        XCTAssertNil(try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(older)) as? [String: Any])["moduleInstances"], "No key is written while there are none")
+    }
+}
