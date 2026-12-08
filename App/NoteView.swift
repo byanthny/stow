@@ -18,6 +18,7 @@ struct NoteView: View {
     var onCollapse: (() -> Void)?
     /// A board note shows a few lines, and its whole text only while it is being edited.
     @State private var isEditing = false
+    @StowMotion private var motion
     /// Only a detached note's header shares its window's title bar row.
     private var headerChrome: WindowChrome { detached ? chrome : WindowChrome() }
 
@@ -111,7 +112,8 @@ struct NoteView: View {
                 focusRequestID: store.focusRequestID, appearance: theme.settings,
                 fitsText: detached ? nil : 104...(isEditing ? max(176, editorHeightLimit) : 176),
                 onEditingChange: { editing in
-                    isEditing = editing
+                    // Growing to the whole text and folding back animate; growth while typing doesn't.
+                    withAnimation(motion) { isEditing = editing }
                     if editing { store.focusTaken(by: note.id) }
                 }
             )
