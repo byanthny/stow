@@ -49,8 +49,11 @@ struct PRCard: View {
                 Button(action: toggleDetails) {
                     Image(systemName: "chevron.down").font(theme.font(size: 9, weight: .medium))
                         .rotationEffect(.degrees(isExpanded ? 180 : 0)).frame(width: 18, height: 22)
-                }.buttonStyle(.plain).foregroundStyle(.stowMuted).accessibilityLabel(
-                    isExpanded ? "Collapse pull request" : "Expand pull request")
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(.stowMuted)
+                    .accessibilityLabel(isExpanded ? "Collapse pull request" : "Expand pull request")
+                    .help(isExpanded ? "Collapse pull request" : "Expand pull request")
+                    .accessibilityIdentifier("card.details")
             }
             // The state on one line and the checks, always, on the next.
             let status = pr.cardStatus(under: classification)
