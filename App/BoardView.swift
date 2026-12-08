@@ -9,7 +9,7 @@ struct BoardView: View {
     var showSettings: () -> Void
     @Environment(\.stowTheme) private var theme
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StowMotion private var motion
     /// Sections showing every card this session; the configured count applies again after relaunch.
     @State private var expandedSections: Set<String> = []
     /// The height of the board's scrolling area. The note being edited grows up to about this tall.
@@ -89,7 +89,7 @@ struct BoardView: View {
                     guard let id = store.focusNoteID else { return }
                     Task { @MainActor in
                         await Task.yield()
-                        withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                        withAnimation(motion) {
                             proxy.scrollTo(id, anchor: .center)
                         }
                     }
@@ -223,7 +223,7 @@ struct BoardView: View {
                         .onDrop(
                             of: [.plainText],
                             delegate: NoteDrop(
-                                target: note.id, dragged: $draggedNoteID, store: store, reduceMotion: reduceMotion))
+                                target: note.id, dragged: $draggedNoteID, store: store, animation: motion))
                 } else {
                     noteRow(note)
                 }
@@ -239,7 +239,7 @@ struct BoardView: View {
             } else if store.isNoteExpanded(note.id) {
                 // Leaves room for the pinned section header and the note's own header.
                 NoteView(store: store, note: note, editorHeightLimit: max(176, visibleHeight - 96)) {
-                    withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                    withAnimation(motion) {
                         store.toggleNoteExpanded(note.id)
                     }
                 }
@@ -307,7 +307,7 @@ struct BoardView: View {
             }
             if limited {
                 Button(expanded ? "Show fewer" : "Show \(listed.moreCount) more") {
-                    withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                    withAnimation(motion) {
                         if expanded { expandedSections.remove(id) } else { expandedSections.insert(id) }
                     }
                 }
@@ -371,11 +371,11 @@ private struct BoardSectionHeader: View {
     @Environment(\.stowTheme) private var theme
     var needsAttention = false
     var toggle: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StowMotion private var motion
 
     var body: some View {
         Button {
-            withAnimation(Motion.animation(reduceMotion: reduceMotion)) { toggle() }
+            withAnimation(motion) { toggle() }
         } label: {
             row
         }.buttonStyle(.plain)
@@ -404,7 +404,7 @@ private struct NoteDrop: DropDelegate {
     let target: UUID
     @Binding var dragged: UUID?
     let store: AppStore
-    let reduceMotion: Bool
+    let animation: Animation?
 
     func validateDrop(info: DropInfo) -> Bool { dragged != nil && dragged != target }
 
@@ -413,7 +413,7 @@ private struct NoteDrop: DropDelegate {
         dragged = nil
         let target = target
         let store = store
-        let animation = Motion.animation(reduceMotion: reduceMotion)
+        let animation = animation
         // A drag that ended elsewhere leaves `dragged` set, so the dropped text must be that note's.
         _ = provider.loadObject(ofClass: NSString.self) { object, _ in
             let text = (object as? NSString).map(String.init)

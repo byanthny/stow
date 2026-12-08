@@ -11,7 +11,7 @@ struct PRCard: View {
     let isLoading: Bool
     /// Unresolved conversations and new comments, when fresh and known.
     let reviewBadge: ReviewBadge?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StowMotion private var motion
     private var classification: AttentionClassification { classify(pr, isPinned: isPinned) }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -91,7 +91,7 @@ struct PRCard: View {
     }
 
     private func toggleDetails() {
-        withAnimation(Motion.animation(reduceMotion: reduceMotion)) { store.toggleDetails(pr.reference) }
+        withAnimation(motion) { store.toggleDetails(pr.reference) }
     }
 
     /// When the pull request last changed, kept current each minute, and a clock when Stow couldn't refresh it.
