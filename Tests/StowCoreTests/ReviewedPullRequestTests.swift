@@ -150,6 +150,7 @@ final class ReviewedPullRequestTests: XCTestCase {
     func testOlderCardsDecodeWithNothingFromTheReviewedSearch() throws {
         var state = AppState()
         state.pullRequests = [reviewed()]
+        state.schemaVersion = 1
         var saved = try object(state)
         var cards = try XCTUnwrap(saved["pullRequests"] as? [[String: Any]])
         XCTAssertEqual(cards[0]["isReviewedByViewer"] as? Bool, true)

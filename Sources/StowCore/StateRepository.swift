@@ -56,6 +56,9 @@ public actor StateRepository {
     private var migrationSource: Data?
     private var migrationIDs = Set<UUID>()
     private var migrationBackup: URL?
+    /// A schema 1 index, kept until its first save as schema 2 has copied it beside the index.
+    private var schema1Source: Data?
+    private var schema1Backup: URL?
     private var lastState: AppState?
 
     public init(url: URL) {
@@ -87,6 +90,11 @@ public actor StateRepository {
                     migrationSource = data
                     migrationIDs = Set(state.notes.map(\.id))
                 case 2:
+                    struct Inner: Decodable {
+                        struct Metadata: Decodable { var schemaVersion: Int }
+                        var metadata: Metadata
+                    }
+                    if try decoder.decode(Inner.self, from: data).metadata.schemaVersion == 1 { schema1Source = data }
                     let diskState = try decoder.decode(DiskState.self, from: data)
                     let directoryName = diskState.notesDirectoryName ?? "notes"
                     guard Self.validDirectoryName(directoryName) else { throw StateError.corrupt }
@@ -338,6 +346,11 @@ public actor StateRepository {
                 try LiveNoteIO.write(migrationSource, to: backup, replace: false)
                 migrationBackup = backup
             }
+            if let schema1Source, schema1Backup == nil {
+                let backup = url.appendingPathExtension("schema1-\(UUID().uuidString).backup")
+                try LiveNoteIO.write(schema1Source, to: backup, replace: false)
+                schema1Backup = backup
+            }
             for note in merged {
                 let data = Data(note.markdown.utf8)
                 // Skip unchanged files, preserving external editor replacement/mtime information.
@@ -368,6 +381,7 @@ public actor StateRepository {
         deletionBaselines = pendingDeletions
         migrationSource = nil
         migrationIDs = []
+        schema1Source = nil
         lastState = result
         expectsNotesDirectory = true
         return LiveSaveResult(state: result, conflictNoteIDs: conflictIDs, externallyDeletedIDs: externallyDeletedIDs)
@@ -441,6 +455,8 @@ public actor StateRepository {
         migrationSource = nil
         migrationIDs = []
         migrationBackup = nil
+        schema1Source = nil
+        schema1Backup = nil
         requiresRecovery = false
         hasLoaded = true
         isClosed = false
@@ -479,6 +495,8 @@ public actor StateRepository {
         migrationSource = nil
         migrationIDs = []
         migrationBackup = nil
+        schema1Source = nil
+        schema1Backup = nil
         lastState = AppState()
         expectsNotesDirectory = false
         return backup

@@ -152,49 +152,107 @@ final class StateCompatibilityTests: XCTestCase {
         }
         """#
 
-    func testA030StateFileRoundTripsAndNewFilesKeepEveryRequiredKeyInItsShape() async throws {
+    func testA030StateFileLoadsAndItsFirstSaveWritesSchemaTwoAfterABackup() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("StowCompatibilityTests-\(UUID().uuidString)", isDirectory: true)
         let notes = directory.appendingPathComponent("notes", isDirectory: true)
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("state.json")
-        try Data(Self.version030Index.utf8).write(to: url)
+        let original = Data(Self.version030Index.utf8)
+        try original.write(to: url)
         try Data("Keep this synthetic note.".utf8).write(
             to: notes.appendingPathComponent("00000000-0000-0000-0000-000000000027.md"))
-        let older = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.version030Index.utf8)) as? [String: Any])
+        func backups() throws -> [URL] {
+            try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil).filter {
+                $0.lastPathComponent.hasPrefix("state.json.schema1-") && $0.lastPathComponent.hasSuffix(".backup")
+            }
+        }
 
         let repository = StateRepository(url: url)
-        var state = try await repository.load()
+        let state = try await repository.load()
+        XCTAssertEqual(state.schemaVersion, 2)
         XCTAssertEqual(state.terminalCardKeepTime, .day)
         XCTAssertEqual(state.notes.map(\.markdown), ["Keep this synthetic note."])
         XCTAssertEqual(state.pullRequests.map(\.state), ["MERGED"])
-        XCTAssertEqual(state.collapsedSections, ["waiting"])
+        XCTAssertEqual(state.viewerLogin, "synthetic-viewer")
+        XCTAssertEqual(try Data(contentsOf: url), original, "Loading changes nothing")
         try await repository.save(state)
-        var written = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        var metadata = try XCTUnwrap(written["metadata"] as? [String: Any])
-        XCTAssertEqual(metadata.removeValue(forKey: "terminalCardKeepTime") as? String, "day")
-        // Older versions skip section names they don't know.
-        var layout = try XCTUnwrap(metadata["boardLayout"] as? [String: Any])
-        XCTAssertEqual(layout["order"] as? [String], ["needsYou", "notes", "waiting", "watching", "merged"])
-        layout["order"] = ["needsYou", "notes", "waiting"]
-        metadata["boardLayout"] = layout
-        written["metadata"] = metadata
-        XCTAssertEqual(written as NSDictionary, older as NSDictionary, "Only the keep time and new sections are added")
 
-        // A file with the new key keeps every key 0.3.0 requires, in its shape.
-        state.terminalCardKeepTime = .week
-        try await repository.save(state)
-        let rewritten = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let saved = try XCTUnwrap(rewritten["metadata"] as? [String: Any])
-        XCTAssertEqual(saved["schemaVersion"] as? Int, AppState.currentVersion)
-        XCTAssertEqual(AppState.currentVersion, 1)
-        for key in ["notes", "pins", "dismissedIDs", "pullRequests", "extensionInstances"] {
-            XCTAssertNotNil(saved[key] as? [Any], key)
+        // The schema 1 file is kept beside the index, byte for byte.
+        XCTAssertEqual(try backups().count, 1)
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(try backups().first)), original)
+        let written = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let metadata = try XCTUnwrap(written["metadata"] as? [String: Any])
+        XCTAssertEqual(metadata["schemaVersion"] as? Int, 2)
+        for key in ["pins", "dismissedIDs", "pullRequests", "viewerLogin", "lastRefreshAt"] {
+            XCTAssertNil(metadata[key], "\(key) moves to the module keys")
         }
-        XCTAssertEqual((saved["githubEnabled"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() }, true)
-        XCTAssertEqual(saved["terminalCardKeepTime"] as? String, "week")
-        XCTAssertEqual(Set(saved.keys).subtracting(metadata.keys), ["terminalCardKeepTime"])
+        let modules = try XCTUnwrap(metadata["modules"] as? [String: Any])
+        let github = try XCTUnwrap(modules["org.stow.github"] as? [String: Any])
+        XCTAssertEqual((github["identity"] as? [String: Any])?["account"] as? String, "synthetic-viewer")
+        XCTAssertNotNil(github["state"] as? [String: Any])
+        XCTAssertNotNil(metadata["itemPins"] as? [Any])
+        XCTAssertNotNil(metadata["itemDismissals"] as? [Any])
+
+        // The new file reads back the same state, and later saves make no further backup.
+        let reloaded = try await StateRepository(url: url).load()
+        XCTAssertEqual(reloaded, state)
+        try await repository.save(state)
+        XCTAssertEqual(try backups().count, 1)
+
+        // Putting the backup back restores the schema 1 file older versions read.
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.copyItem(at: try XCTUnwrap(try backups().first), to: url)
+        let restored = try await StateRepository(url: url).load()
+        XCTAssertEqual(restored, state)
+    }
+
+    func testANewerStateIsPreservedInsteadOfOverwritten() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StowCompatibilityTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: directory.appendingPathComponent("notes", isDirectory: true), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("state.json")
+        var index = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.version030Index.utf8)) as? [String: Any])
+        var metadata = try XCTUnwrap(index["metadata"] as? [String: Any])
+        metadata["schemaVersion"] = AppState.currentVersion + 1
+        metadata["notes"] = []
+        index["metadata"] = metadata
+        let newer = try JSONSerialization.data(withJSONObject: index)
+        try newer.write(to: url)
+        let repository = StateRepository(url: url)
+        do {
+            _ = try await repository.load()
+            XCTFail("A newer state isn't read")
+        } catch { XCTAssertEqual(error as? StateError, .unsupportedVersion(AppState.currentVersion + 1)) }
+        do {
+            try await repository.save(AppState())
+            XCTFail("A newer state isn't overwritten")
+        } catch { XCTAssertEqual(error as? StateError, .recoveryRequired) }
+        XCTAssertEqual(try Data(contentsOf: url), newer)
+    }
+
+    func testOtherModulesDataRoundTripsAndADamagedGitHubPinRejectsTheState() throws {
+        var saved = try object(fixture())
+        saved["modules"] = [
+            "org.stow.github": ["state": ["version": 1, "data": ["pullRequests": []]]],
+            "org.example.future": ["state": ["version": 3, "data": ["kept": true]]],
+        ]
+        saved["itemPins"] = [["moduleID": "org.example.future", "itemID": "item-1"]]
+        saved["itemDismissals"] = [["moduleID": "org.example.future", "itemID": "item-2"]]
+        let decoded = try decode(JSONSerialization.data(withJSONObject: saved))
+        let again = try XCTUnwrap(JSONSerialization.jsonObject(with: encode(decoded)) as? [String: Any])
+        let modules = try XCTUnwrap(again["modules"] as? [String: Any])
+        XCTAssertEqual(
+            ((modules["org.example.future"] as? [String: Any])?["state"] as? [String: Any])?["version"] as? Int, 3)
+        XCTAssertEqual((again["itemPins"] as? [[String: Any]])?.first?["itemID"] as? String, "item-1")
+        XCTAssertEqual((again["itemDismissals"] as? [[String: Any]])?.first?["itemID"] as? String, "item-2")
+
+        saved["itemPins"] = [["moduleID": "org.stow.github", "itemID": "github.com/acme/app/1"]]
+        XCTAssertThrowsError(
+            try decode(JSONSerialization.data(withJSONObject: saved)), "A GitHub pin without its pull request")
     }
 
     func testOwnerSelectionNormalizesAndIgnoresCase() throws {
@@ -304,8 +362,17 @@ final class StateCompatibilityTests: XCTestCase {
 
     func testTruncatedLegacyStateCannotSilentlyDecodeToEmptyNotes() throws {
         XCTAssertThrowsError(try decode(Data(#"{"schemaVersion":1}"#.utf8)))
-        for requiredKey in ["notes", "pins", "dismissedIDs", "pullRequests", "githubEnabled", "extensionInstances"] {
+        XCTAssertThrowsError(try decode(Data(#"{"schemaVersion":2}"#.utf8)))
+        var legacy = fixture()
+        legacy.schemaVersion = 1
+        for requiredKey in ["notes", "githubEnabled", "extensionInstances"] {
             var damaged = try object(fixture())
+            damaged.removeValue(forKey: requiredKey)
+            XCTAssertThrowsError(
+                try decode(JSONSerialization.data(withJSONObject: damaged)), "Schema 2 still requires \(requiredKey)")
+        }
+        for requiredKey in ["notes", "pins", "dismissedIDs", "pullRequests", "githubEnabled", "extensionInstances"] {
+            var damaged = try object(legacy)
             damaged.removeValue(forKey: requiredKey)
             XCTAssertThrowsError(
                 try decode(JSONSerialization.data(withJSONObject: damaged)),

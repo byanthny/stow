@@ -9,6 +9,7 @@
   "snapshot" : {
     "appearance" : {
       "backgroundOpacity" : 1,
+      "colorScheme" : "dark",
       "colors" : {
         "amber" : "#D9A659",
         "background" : "#0E0F11",
@@ -19,7 +20,6 @@
         "surface" : "#1B1C1F",
         "text" : "#E8E8E6"
       },
-      "colorScheme" : "dark",
       "editorFontSize" : 13,
       "editorLineHeight" : 1.3,
       "interfaceFontSize" : 13,
@@ -49,17 +49,10 @@
       "showsTitle" : true,
       "visiblePullRequests" : 3
     },
-    "collapsedSections" : [
-
-    ],
-    "dismissedIDs" : [
-
-    ],
+    "collapsedSections" : [],
     "extensionInstances" : [
       {
-        "configuration" : {
-
-        },
+        "configuration" : {},
         "configurationVersion" : 1,
         "id" : "id 1",
         "isEnabled" : true,
@@ -71,7 +64,47 @@
     "githubEnabled" : false,
     "hideKeepsAlwaysOnTopNotes" : false,
     "hidesWhenSwitchingAway" : true,
+    "itemDismissals" : [],
+    "itemPins" : [
+      {
+        "data" : {
+          "host" : "github.com",
+          "number" : 7,
+          "owner" : "example",
+          "repository" : "synthetic"
+        },
+        "itemID" : "github.com/example/synthetic/7",
+        "moduleID" : "org.stow.github"
+      }
+    ],
     "keepsOnlySelectedOwners" : false,
+    "modules" : {
+      "org.stow.github" : {
+        "state" : {
+          "data" : {
+            "pullRequests" : [
+              {
+                "checksKnown" : false,
+                "fetchedAt" : "step 3",
+                "isStale" : true,
+                "isUnavailable" : false,
+                "observedStateSince" : "step 3",
+                "readinessIsComplete" : false,
+                "reference" : {
+                  "host" : "github.com",
+                  "number" : 7,
+                  "owner" : "example",
+                  "repository" : "synthetic"
+                },
+                "state" : "OPEN",
+                "title" : "example/synthetic #7"
+              }
+            ]
+          },
+          "version" : 1
+        }
+      }
+    },
     "notes" : [
       {
         "createdAt" : "step 3",
@@ -127,43 +160,16 @@
       }
     ],
     "ownerSelection" : {
-      "owners" : [
-
-      ]
+      "owners" : []
     },
-    "pins" : [
-      {
-        "host" : "github.com",
-        "number" : 7,
-        "owner" : "example",
-        "repository" : "synthetic"
-      }
-    ],
-    "pullRequests" : [
-      {
-        "checksKnown" : false,
-        "fetchedAt" : "step 3",
-        "isStale" : true,
-        "isUnavailable" : false,
-        "observedStateSince" : "step 3",
-        "readinessIsComplete" : false,
-        "reference" : {
-          "host" : "github.com",
-          "number" : 7,
-          "owner" : "example",
-          "repository" : "synthetic"
-        },
-        "state" : "OPEN",
-        "title" : "example/synthetic #7"
-      }
-    ],
-    "schemaVersion" : 1,
+    "schemaVersion" : 2,
     "terminalCardKeepTime" : "day"
   },
   "state.json" : {
     "metadata" : {
       "appearance" : {
         "backgroundOpacity" : 1,
+        "colorScheme" : "dark",
         "colors" : {
           "amber" : "#D9A659",
           "background" : "#0E0F11",
@@ -174,7 +180,6 @@
           "surface" : "#1B1C1F",
           "text" : "#E8E8E6"
         },
-        "colorScheme" : "dark",
         "editorFontSize" : 13,
         "editorLineHeight" : 1.3,
         "interfaceFontSize" : 13,
@@ -204,17 +209,10 @@
         "showsTitle" : true,
         "visiblePullRequests" : 3
       },
-      "collapsedSections" : [
-
-      ],
-      "dismissedIDs" : [
-
-      ],
+      "collapsedSections" : [],
       "extensionInstances" : [
         {
-          "configuration" : {
-
-          },
+          "configuration" : {},
           "configurationVersion" : 1,
           "id" : "id 1",
           "isEnabled" : true,
@@ -226,7 +224,47 @@
       "githubEnabled" : false,
       "hideKeepsAlwaysOnTopNotes" : false,
       "hidesWhenSwitchingAway" : true,
+      "itemDismissals" : [],
+      "itemPins" : [
+        {
+          "data" : {
+            "host" : "github.com",
+            "number" : 7,
+            "owner" : "example",
+            "repository" : "synthetic"
+          },
+          "itemID" : "github.com/example/synthetic/7",
+          "moduleID" : "org.stow.github"
+        }
+      ],
       "keepsOnlySelectedOwners" : false,
+      "modules" : {
+        "org.stow.github" : {
+          "state" : {
+            "data" : {
+              "pullRequests" : [
+                {
+                  "checksKnown" : false,
+                  "fetchedAt" : "date",
+                  "isStale" : true,
+                  "isUnavailable" : false,
+                  "observedStateSince" : "date",
+                  "readinessIsComplete" : false,
+                  "reference" : {
+                    "host" : "github.com",
+                    "number" : 7,
+                    "owner" : "example",
+                    "repository" : "synthetic"
+                  },
+                  "state" : "OPEN",
+                  "title" : "example/synthetic #7"
+                }
+              ]
+            },
+            "version" : 1
+          }
+        }
+      },
       "notes" : [
         {
           "createdAt" : "date",
@@ -282,37 +320,9 @@
         }
       ],
       "ownerSelection" : {
-        "owners" : [
-
-        ]
+        "owners" : []
       },
-      "pins" : [
-        {
-          "host" : "github.com",
-          "number" : 7,
-          "owner" : "example",
-          "repository" : "synthetic"
-        }
-      ],
-      "pullRequests" : [
-        {
-          "checksKnown" : false,
-          "fetchedAt" : "date",
-          "isStale" : true,
-          "isUnavailable" : false,
-          "observedStateSince" : "date",
-          "readinessIsComplete" : false,
-          "reference" : {
-            "host" : "github.com",
-            "number" : 7,
-            "owner" : "example",
-            "repository" : "synthetic"
-          },
-          "state" : "OPEN",
-          "title" : "example/synthetic #7"
-        }
-      ],
-      "schemaVersion" : 1,
+      "schemaVersion" : 2,
       "terminalCardKeepTime" : "day"
     },
     "notesDirectoryName" : "notes",

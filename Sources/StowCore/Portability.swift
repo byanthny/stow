@@ -119,7 +119,7 @@ public enum StowBackup {
             let format = try decoder.decode(FormatHeader.self, from: data).formatVersion
             guard format == formatVersion else { throw PortabilityError.unsupportedBackupVersion(format) }
             let schema = try decoder.decode(StateHeader.self, from: data).state.schemaVersion
-            guard schema == AppState.currentVersion else { throw PortabilityError.unsupportedStateVersion(schema) }
+            guard (1...AppState.currentVersion).contains(schema) else { throw PortabilityError.unsupportedStateVersion(schema) }
             let state = try decoder.decode(Envelope.self, from: data).state
             try validateNotes(state)
             return state

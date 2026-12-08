@@ -27,7 +27,9 @@ final class LiveNotesTests: XCTestCase {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(state)
+        var legacy = state
+        legacy.schemaVersion = 1
+        return try encoder.encode(legacy)
     }
 
     func testV1MigrationBacksUpExactOriginalBeforePublishingMetadataOnlyIndex() async throws {

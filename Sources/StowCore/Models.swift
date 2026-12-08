@@ -302,7 +302,8 @@ public struct OwnerSelection: Codable, Equatable, Sendable {
 }
 
 public struct AppState: Codable, Equatable, Sendable {
-    public static let currentVersion = 1
+    /// Schema 2 keeps module data under `modules`, `itemPins` and `itemDismissals`. Schema 1 files still load.
+    public static let currentVersion = 2
     public var schemaVersion: Int = currentVersion
     public var notes: [Note] = []
     public var pins: [PullRequestReference] = []
@@ -349,7 +350,27 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedModuleInstances = newValue.isEmpty ? nil : newValue }
     }
     private var storedModuleInstances: [ModuleInstanceState]?
+    /// Other modules' saved data, pins and dismissals, kept as found.
+    private var otherModules: [String: SavedModule] = [:]
+    private var otherItemPins: [ItemPin] = []
+    private var otherItemDismissals: [ItemDismissal] = []
     public init() {}
+
+    /// A module's saved data in a schema 2 file.
+    private struct SavedModule: Codable, Equatable, Sendable {
+        var state: ModuleState
+        var identity: ModuleIdentity?
+        var lastRefreshAt: Date?
+    }
+    private struct ItemPin: Codable, Equatable, Sendable {
+        var moduleID: String
+        var itemID: String
+        var data: JSONValue?
+    }
+    private struct ItemDismissal: Codable, Equatable, Sendable {
+        var moduleID: String
+        var itemID: String
+    }
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, notes, pins, dismissedIDs, pullRequests, boardFrame, boardAlwaysOnTop, githubEnabled
@@ -360,6 +381,7 @@ public struct AppState: Codable, Equatable, Sendable {
         case storedExpandedSections = "expandedSections"
         case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
         case storedModuleInstances = "moduleInstances"
+        case modules, itemPins, itemDismissals
     }
 
     /// One saved module instance; an unreadable one reads as nil and is dropped.
@@ -373,15 +395,21 @@ public struct AppState: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         notes = try container.decode([Note].self, forKey: .notes)
-        pins = try container.decode([PullRequestReference].self, forKey: .pins)
-        dismissedIDs = try container.decode([String].self, forKey: .dismissedIDs)
-        pullRequests = try container.decode([PullRequestSnapshot].self, forKey: .pullRequests)
+        if schemaVersion == 1 {
+            pins = try container.decode([PullRequestReference].self, forKey: .pins)
+            dismissedIDs = try container.decode([String].self, forKey: .dismissedIDs)
+            pullRequests = try container.decode([PullRequestSnapshot].self, forKey: .pullRequests)
+            viewerLogin = try container.decodeIfPresent(String.self, forKey: .viewerLogin)
+            lastRefreshAt = try container.decodeIfPresent(Date.self, forKey: .lastRefreshAt)
+            // Read as schema 2; the next save writes schema 2.
+            schemaVersion = Self.currentVersion
+        } else {
+            try decodeModules(from: container)
+        }
         boardFrame = try container.decodeIfPresent(WindowFrame.self, forKey: .boardFrame)
         boardAlwaysOnTop = try container.decodeIfPresent(Bool.self, forKey: .boardAlwaysOnTop) ?? true
         githubEnabled = try container.decode(Bool.self, forKey: .githubEnabled)
         ghExecutablePath = try container.decodeIfPresent(String.self, forKey: .ghExecutablePath)
-        viewerLogin = try container.decodeIfPresent(String.self, forKey: .viewerLogin)
-        lastRefreshAt = try container.decodeIfPresent(Date.self, forKey: .lastRefreshAt)
         extensionInstances = try container.decode([ExtensionInstanceState].self, forKey: .extensionInstances)
         appearance = try container.decodeIfPresent(AppearanceSettings.self, forKey: .appearance) ?? .default
         collapsedSections = try container.decodeIfPresent([String].self, forKey: .collapsedSections) ?? []
@@ -405,6 +433,105 @@ public struct AppState: Codable, Equatable, Sendable {
         moduleInstances =
             ((try? container.decodeIfPresent([SavedModuleInstance].self, forKey: .storedModuleInstances)) ?? [])
             .compactMap(\.instance)
+    }
+
+    /// GitHub's data from the module keys. Other modules' data is kept as found. A damaged entry rejects the state,
+    /// so the repository preserves the file instead of dropping cards.
+    private mutating func decodeModules(from container: KeyedDecodingContainer<CodingKeys>) throws {
+        let github = GitHubModuleID.module
+        if container.contains(.modules) {
+            let modules = try container.nestedContainer(keyedBy: ModuleKey.self, forKey: .modules)
+            for key in modules.allKeys {
+                if key.stringValue == github {
+                    let saved = try modules.decode(GitHubSavedModule.self, forKey: key)
+                    pullRequests = saved.state.data.pullRequests
+                    viewerLogin = saved.identity?.account
+                    lastRefreshAt = saved.lastRefreshAt
+                } else {
+                    otherModules[key.stringValue] = try modules.decode(SavedModule.self, forKey: key)
+                }
+            }
+        }
+        var itemPins = try container.decodeIfPresent([ItemPin].self, forKey: .itemPins) ?? []
+        var dismissals = try container.decodeIfPresent([ItemDismissal].self, forKey: .itemDismissals) ?? []
+        for pin in itemPins where pin.moduleID == github {
+            guard let reference = PullRequestReference(pin: ModulePin(itemID: pin.itemID, data: pin.data)) else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .itemPins, in: container, debugDescription: "A GitHub pin has no pull request")
+            }
+            pins.append(reference)
+        }
+        dismissedIDs = dismissals.filter { $0.moduleID == github }.map(\.itemID)
+        itemPins.removeAll { $0.moduleID == github }
+        dismissals.removeAll { $0.moduleID == github }
+        otherItemPins = itemPins
+        otherItemDismissals = dismissals
+    }
+
+    /// GitHub's entry under `modules`, typed so its dates are written as the rest of the file's are.
+    private struct GitHubSavedModule: Codable {
+        struct State: Codable {
+            var version: Int
+            var data: GitHubModuleState
+        }
+        var state: State
+        var identity: ModuleIdentity?
+        var lastRefreshAt: Date?
+    }
+
+    private struct ModuleKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    private func encodeModules(to container: inout KeyedEncodingContainer<CodingKeys>) throws {
+        let github = GitHubModuleID.module
+        var modules = container.nestedContainer(keyedBy: ModuleKey.self, forKey: .modules)
+        try modules.encode(
+            GitHubSavedModule(
+                state: .init(version: GitHubModuleState.version, data: GitHubModuleState(pullRequests: pullRequests)),
+                identity: viewerLogin.map(ModuleIdentity.init), lastRefreshAt: lastRefreshAt),
+            forKey: ModuleKey(stringValue: github))
+        for (id, saved) in otherModules { try modules.encode(saved, forKey: ModuleKey(stringValue: id)) }
+        let githubPins = try pins.map { try $0.modulePin }.map { ItemPin(moduleID: github, itemID: $0.itemID, data: $0.data) }
+        try container.encode(otherItemPins + githubPins, forKey: .itemPins)
+        try container.encode(
+            otherItemDismissals + dismissedIDs.map { ItemDismissal(moduleID: github, itemID: $0) }, forKey: .itemDismissals)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(notes, forKey: .notes)
+        if schemaVersion == 1 {
+            // Older versions' keys, for tests that write their files.
+            try container.encode(pins, forKey: .pins)
+            try container.encode(dismissedIDs, forKey: .dismissedIDs)
+            try container.encode(pullRequests, forKey: .pullRequests)
+            try container.encodeIfPresent(viewerLogin, forKey: .viewerLogin)
+            try container.encodeIfPresent(lastRefreshAt, forKey: .lastRefreshAt)
+        } else {
+            try encodeModules(to: &container)
+        }
+        try container.encodeIfPresent(boardFrame, forKey: .boardFrame)
+        try container.encode(boardAlwaysOnTop, forKey: .boardAlwaysOnTop)
+        try container.encode(githubEnabled, forKey: .githubEnabled)
+        try container.encodeIfPresent(ghExecutablePath, forKey: .ghExecutablePath)
+        try container.encode(extensionInstances, forKey: .extensionInstances)
+        try container.encode(appearance, forKey: .appearance)
+        try container.encode(collapsedSections, forKey: .collapsedSections)
+        try container.encode(boardLayout, forKey: .boardLayout)
+        try container.encode(ownerSelection, forKey: .ownerSelection)
+        try container.encode(keepsOnlySelectedOwners, forKey: .keepsOnlySelectedOwners)
+        try container.encode(terminalCardKeepTime, forKey: .terminalCardKeepTime)
+        try container.encode(hideKeepsAlwaysOnTopNotes, forKey: .hideKeepsAlwaysOnTopNotes)
+        try container.encode(hidesWhenSwitchingAway, forKey: .hidesWhenSwitchingAway)
+        try container.encodeIfPresent(storedReviewSeenAt, forKey: .storedReviewSeenAt)
+        try container.encodeIfPresent(storedExpandedSections, forKey: .storedExpandedSections)
+        try container.encodeIfPresent(storedKeepsReviewedPullRequests, forKey: .storedKeepsReviewedPullRequests)
+        try container.encodeIfPresent(storedModuleInstances, forKey: .storedModuleInstances)
     }
 }
 

@@ -75,7 +75,9 @@ final class ReviewActivityTests: XCTestCase {
         decoder.dateDecodingStrategy = .iso8601
         var state = AppState()
         state.pullRequests = [card(nil)]
-        let older = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(state)) as? [String: Any])
+        var written = state
+        written.schemaVersion = 1
+        let older = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(written)) as? [String: Any])
         XCTAssertNil(older["reviewSeenAt"], "Nothing is written until a card is seen")
         let card = try XCTUnwrap((older["pullRequests"] as? [[String: Any]])?.first)
         XCTAssertNil(card["reviewActivity"])
