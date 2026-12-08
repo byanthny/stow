@@ -33,7 +33,8 @@ final class ChecklistTests: XCTestCase {
         XCTAssertEqual(items.map(\.isChecked), [false, true, true, false, false, false])
         XCTAssertEqual(items.map(\.isEmpty), [false, false, false, false, false, true])
         XCTAssertEqual(items.map { text.substring(with: $0.box) }, ["[ ]", "[x]", "[X]", "[ ]", "[ ]", "[ ]"])
-        XCTAssertEqual(text.substring(from: items[0].textStart), "Milk" + text.substring(from: NSMaxRange(items[0].line)))
+        XCTAssertEqual(
+            text.substring(from: items[0].textStart), "Milk" + text.substring(from: NSMaxRange(items[0].line)))
     }
 
     func testProgressCountsTickedItems() {
@@ -80,6 +81,9 @@ final class ChecklistTests: XCTestCase {
         let caret = try XCTUnwrap(Checklist.toggledLines(in: "Milk", selection: NSRange(location: 2, length: 0)))
         XCTAssertEqual(caret.selection, NSRange(location: 8, length: 0), "The caret stays in the same word")
         XCTAssertNil(Checklist.toggledLines(in: "```\ncode\n```", selection: NSRange(location: 5, length: 0)))
+        XCTAssertNil(
+            Checklist.toggledLines(in: "```\ncode\n\nmore\n```", selection: NSRange(location: 9, length: 0)),
+            "An empty line inside a fence stays code")
     }
 
     func testMarkAsCheckedTicksTouchedItemsThenClearsThem() throws {

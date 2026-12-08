@@ -16,6 +16,8 @@ struct BoardView: View {
     @State private var visibleHeight: CGFloat = 0
     /// The note being dragged to a new place in Notes.
     @State private var draggedNoteID: UUID?
+    /// Tells one drag from the next, so an earlier drag ending clears nothing.
+    @State private var dragToken: UUID?
 
     var body: some View {
         let header = BoardHeader(profile: profile, layout: store.base.boardLayout)
@@ -217,12 +219,13 @@ struct BoardView: View {
                 if note.isDetached || !store.isNoteExpanded(note.id) {
                     noteRow(note)
                         .onDrag {
-                            let id = note.id
-                            let dragged = $draggedNoteID
-                            dragged.wrappedValue = id
+                            let token = UUID()
+                            let (dragged, current) = ($draggedNoteID, $dragToken)
+                            dragged.wrappedValue = note.id
+                            current.wrappedValue = token
                             // A drag dropped elsewhere or cancelled ends with nothing left dragged.
                             return NoteDrop.provider(for: note.markdown) {
-                                if dragged.wrappedValue == id { dragged.wrappedValue = nil }
+                                if current.wrappedValue == token { dragged.wrappedValue = nil }
                             }
                         }
                         .onDrop(

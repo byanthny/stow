@@ -38,8 +38,7 @@ public enum Checklist {
         text.enumerateSubstrings(
             in: NSRange(location: 0, length: text.length), options: [.byLines, .substringNotRequired]
         ) { _, line, _, _ in
-            guard !blocks.contains(where: { NSIntersectionRange($0, line).length > 0 }),
-                let item = item(in: text, line: line)
+            guard !isInside(line, blocks), let item = item(in: text, line: line)
             else { return }
             items.append(item)
         }
@@ -76,7 +75,7 @@ public enum Checklist {
         line.length = end - line.location
         guard let item = item(in: text, line: line) else { return nil }
         let blocks = MarkdownCode.spans(in: source).filter { $0.kind == .block }.map(\.range)
-        return blocks.contains { NSIntersectionRange($0, line).length > 0 } ? nil : item
+        return isInside(line, blocks) ? nil : item
     }
 
     /// Turns the lines `selection` touches into items, or back into list lines when all of them are items.
@@ -84,7 +83,7 @@ public enum Checklist {
         let text = source as NSString
         let lines = lineRanges(in: text, touching: selection)
         let blocks = MarkdownCode.spans(in: source).filter { $0.kind == .block }.map(\.range)
-        let editable = lines.filter { line in !blocks.contains { NSIntersectionRange($0, line).length > 0 } }
+        let editable = lines.filter { !isInside($0, blocks) }
         guard !editable.isEmpty else { return nil }
         let written = editable.filter { !text.substring(with: $0).allSatisfy(\.isWhitespace) }
         let targets = written.isEmpty ? [editable[0]] : written
@@ -128,6 +127,11 @@ public enum Checklist {
             line: line, lead: NSRange(location: line.location, length: box.location - line.location),
             marker: match.range(at: 2), box: box, isChecked: text.character(at: box.location + 1) != 0x20,
             textStart: textStart, isEmpty: text.substring(with: rest).allSatisfy(\.isWhitespace))
+    }
+
+    /// Whether `line` lies in a fenced block, an empty line included.
+    private static func isInside(_ line: NSRange, _ blocks: [NSRange]) -> Bool {
+        blocks.contains { NSIntersectionRange($0, line).length > 0 || NSLocationInRange(line.location, $0) }
     }
 
     /// `-` stays `-`; `3.` becomes `4.`.

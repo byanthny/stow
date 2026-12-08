@@ -81,7 +81,7 @@ struct SettingsView: View {
                 Divider()
                 UpdateSettingsView(profile: profile)
                 Divider()
-                if let manager = profile.manager {
+                if let manager = profile.manager, !manager.isDemo {
                     DesktopSettingsView(desktop: manager.desktop, showsEveryProfile: manager.profiles.count > 1)
                     Divider()
                 }

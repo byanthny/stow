@@ -53,6 +53,7 @@ struct DesktopSettingsView: View {
                 }
             }
         }
+        .onAppear { desktop.refreshLoginItem() }
     }
 }
 

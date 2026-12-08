@@ -81,6 +81,9 @@ final class DesktopController {
 
     func openLoginItemsSettings() { loginItem.openSettings() }
 
+    /// Reads Login Items again, after the person may have changed them in System Settings.
+    func refreshLoginItem() { readLoginItem() }
+
     /// The menu bar item's menu, built as it opens.
     private func menuItems() -> [MenuBarEntry] {
         let session = manager?.activeSession

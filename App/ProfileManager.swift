@@ -41,7 +41,8 @@ final class ProfileManager {
     private let catalog: ProfileCatalog
     /// The folder holding every profile. A `gh` inside it is never launched.
     private let dataFolder: URL
-    private let isDemo: Bool
+    /// Demo and testing runs, which leave this Mac's menu bar, keyboard, and Login Items alone.
+    let isDemo: Bool
     /// A GitHub client for a profile's store in place of the one it finds itself. Tests use it.
     private let githubOverride: @MainActor (ProfileEntry) -> (any GitHubClient)?
     /// The accessory providers every profile's store runs. Tests replace them.

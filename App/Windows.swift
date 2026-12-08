@@ -224,6 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        manager?.desktop.refreshLoginItem()
         // A profile put back from the Trash, or moved in Finder, appears or goes from the menus. A list that
         // cannot be read now stays as it was.
         if let manager { Task { try? await manager.reloadProfiles() } }

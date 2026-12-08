@@ -162,6 +162,8 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     /// A new note in its own window, ready for typing.
     func newQuickNote() {
         guard !isStopped, board != nil else { return }
+        // A profile still loading or needing recovery shows its board, which says why, instead of a note it can't save.
+        guard store.isLoaded, !store.storageNeedsRecovery else { return showBoard() }
         reveal()
         store.detachNote(store.addNote())
     }
