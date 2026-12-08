@@ -217,8 +217,13 @@ struct BoardView: View {
                 if note.isDetached || !store.isNoteExpanded(note.id) {
                     noteRow(note)
                         .onDrag {
-                            draggedNoteID = note.id
-                            return NSItemProvider(object: note.markdown as NSString)
+                            let id = note.id
+                            let dragged = $draggedNoteID
+                            dragged.wrappedValue = id
+                            // A drag dropped elsewhere or cancelled ends with nothing left dragged.
+                            return NoteDrop.provider(for: note.markdown) {
+                                if dragged.wrappedValue == id { dragged.wrappedValue = nil }
+                            }
                         }
                         .onDrop(
                             of: [.plainText],
@@ -407,6 +412,25 @@ private struct NoteDrop: DropDelegate {
     let reduceMotion: Bool
 
     func validateDrop(info: DropInfo) -> Bool { dragged != nil && dragged != target }
+
+    /// The note's text to drag, calling `ended` once the drag is over and the provider is released.
+    static func provider(for text: String, ended: @escaping @MainActor () -> Void) -> NSItemProvider {
+        let provider = NSItemProvider(object: text as NSString)
+        objc_setAssociatedObject(provider, &endKey, DragEnd(ended), .OBJC_ASSOCIATION_RETAIN)
+        return provider
+    }
+
+    nonisolated(unsafe) private static var endKey: UInt8 = 0
+
+    /// Calls its action on the main thread when released.
+    private final class DragEnd: NSObject, @unchecked Sendable {
+        private let action: @MainActor () -> Void
+        init(_ action: @escaping @MainActor () -> Void) { self.action = action }
+        deinit {
+            let action = action
+            DispatchQueue.main.async { MainActor.assumeIsolated { action() } }
+        }
+    }
 
     func performDrop(info: DropInfo) -> Bool {
         guard let id = dragged, let provider = info.itemProviders(for: [.plainText]).first else { return false }
