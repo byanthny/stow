@@ -9,6 +9,21 @@ public enum ModuleFailure: Error, Equatable, Sendable {
     /// The module read as another account; nothing from it was used.
     case identityMismatch(ModuleIdentity)
     case failed(String)
+
+    /// What the board says after a failed refresh.
+    public var message: String {
+        switch self {
+        case .disabled: "This module is off."
+        case .unavailable: "This module isn't available."
+        case .unsupportedVersion, .invalidManifest: "This module can't run in this version of Stow."
+        case .timedOut: "The refresh took too long. Cached cards are retained."
+        case .cancelled: "The refresh was cancelled. Cached cards are retained."
+        case .staleRevision: "A newer refresh replaced this one."
+        case .invalidResult: "The refresh returned data Stow can't show. Cached cards are retained."
+        case .identityMismatch(let identity): "This module is signed in as \(identity.account)."
+        case .failed(let message): message
+        }
+    }
 }
 
 /// Compiled-in modules, checked once. Statically linked modules are trusted code; this is not a sandbox.

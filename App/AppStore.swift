@@ -134,7 +134,12 @@ final class AppStore {
     @ObservationIgnored let accessoryHost: AccessoryHost
     @ObservationIgnored let githubOverride: (any GitHubClient)?
     @ObservationIgnored let githubClientFactory: (@MainActor (URL) -> any GitHubClient)?
-    @ObservationIgnored var coordinator: RefreshCoordinator?
+    /// Runs the GitHub module's refreshes.
+    @ObservationIgnored var moduleHost: ModuleHost?
+    /// The GitHub module's instance in this store; a new store is a new instance.
+    @ObservationIgnored let githubInstanceID = UUID()
+    /// The newest module refresh asked for.
+    @ObservationIgnored var moduleRevision: UInt64 = 0
     @ObservationIgnored var githubClient: (any GitHubClient)?
     @ObservationIgnored var detailTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var detailTokens: [String: UUID] = [:]
@@ -297,7 +302,7 @@ final class AppStore {
         saveTask?.cancel()
         for task in ownedTasks.values { task.cancel() }
         ownedTasks.removeAll()
-        if let coordinator { Task { await coordinator.cancel() } }
+        cancelModuleRefresh()
     }
 
     static func openLink(_ url: URL) {

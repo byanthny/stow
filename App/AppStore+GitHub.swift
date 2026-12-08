@@ -1,5 +1,7 @@
 import Foundation
 import StowCore
+import StowExtensionSDK
+import StowExtensions
 import StowGitHub
 
 extension AppStore {
@@ -7,14 +9,14 @@ extension AppStore {
         sessionGeneration += 1
         cancelDetails()
         accountMismatch = nil
-        if let previous = coordinator { Task { await previous.cancel() } }
-        coordinator = nil
+        cancelModuleRefresh()
+        moduleHost = nil
         githubClient = nil
         isRefreshing = false
         guard base.githubEnabled, !isDemo, !isStopped else { return }
         if let githubOverride {
             githubClient = githubOverride
-            coordinator = RefreshCoordinator(client: githubOverride)
+            moduleHost = ModuleHost(modules: [GitHubModule(client: githubOverride)])
             return
         }
         guard
@@ -25,7 +27,14 @@ extension AppStore {
         }
         let client = githubClientFactory?(executable) ?? GHClient(executableURL: executable, excluding: dataFolder)
         githubClient = client
-        coordinator = RefreshCoordinator(client: client)
+        moduleHost = ModuleHost(modules: [GitHubModule(client: client)])
+    }
+
+    /// Cancels the GitHub module's refresh in flight, if any.
+    func cancelModuleRefresh() {
+        guard let moduleHost else { return }
+        let instance = githubInstanceID
+        Task { await moduleHost.cancel(moduleID: GitHubModuleID.module, instanceID: instance) }
     }
 
     func answerGitHubSetup(useGitHub: Bool) {
@@ -60,53 +69,63 @@ extension AppStore {
     }
 
     func refresh() async {
-        guard isLoaded, !isRestoringBackup, !isPaused, !isStopped, base.githubEnabled, !isDemo, let coordinator
+        guard isLoaded, !isRestoringBackup, !isPaused, !isStopped, base.githubEnabled, !isDemo, let moduleHost
         else { return }
         let attempt = now()
         lastRefreshAttempt = attempt
         let generation = sessionGeneration
-        let keepsReviewed = base.keepsReviewedPullRequests
         isRefreshing = true
         defer { if generation == sessionGeneration { isRefreshing = false } }
+        let outcome: Result<ModuleRefreshResult, ModuleFailure>
         do {
-            let result = try await coordinator.refresh(
-                pins: base.pins, previous: refreshStart(keepingReviewed: keepsReviewed),
-                expectedViewerLogin: base.viewerLogin, includeReviewed: keepsReviewed)
-            guard generation == sessionGeneration, base.githubEnabled else { return }
-            if let expected = base.viewerLogin,
-                expected.caseInsensitiveCompare(result.viewerLogin) != .orderedSame
-            {
-                // Defense for injected clients: another account's result is never applied.
-                forgetFailedAttempt(attempt)
-                markAccountMismatch(actual: result.viewerLogin)
-                return
-            }
+            moduleRevision += 1
+            let request = ModuleRequest(
+                instanceID: githubInstanceID, revision: moduleRevision,
+                configuration: GitHubModuleConfiguration(
+                    keepsReviewed: base.keepsReviewedPullRequests, keepTime: base.terminalCardKeepTime
+                ).json, state: try GitHubModuleState(pullRequests: knownPullRequests).moduleState,
+                pins: try base.pins.map { try $0.modulePin }, expectedIdentity: base.viewerLogin.map(ModuleIdentity.init))
+            outcome = await moduleHost.refresh(request, moduleID: GitHubModuleID.module, enabled: base.githubEnabled)
+        } catch {
+            outcome = .failure(.failed(error.localizedDescription))
+        }
+        switch outcome {
+        case .success(let result):
+            guard generation == sessionGeneration, base.githubEnabled,
+                let refreshed = try? GitHubModuleState(result.state).pullRequests
+            else { return }
             accountMismatch = nil
-            base.viewerLogin = result.viewerLogin
-            let reconciled = reconcileSnapshots(
-                previous: refreshStart(keepingReviewed: keepsReviewed), incoming: result.snapshots,
-                pins: base.pins, now: result.fetchedAt, keepTime: base.terminalCardKeepTime)
+            if let identity = result.identity { base.viewerLogin = identity.account }
+            // Details fetched while the refresh ran stay, as a list never erases them.
+            let current = Dictionary(knownPullRequests.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let cards = refreshed.map { card in
+                var card = card
+                if card.details == nil { card.details = current[card.id]?.details }
+                return card
+            }
             // A refresh started before the setting was turned off keeps none of the cards only it found.
-            setPullRequests(
-                base.keepsReviewedPullRequests ? reconciled : droppingReviewedOnlyCards(reconciled, pins: base.pins))
-            seedReviewSeen(at: result.fetchedAt)
+            setPullRequests(base.keepsReviewedPullRequests ? cards : droppingReviewedOnlyCards(cards, pins: base.pins))
+            seedReviewSeen(at: result.refreshedAt)
             isRefreshing = false
-            base.lastRefreshAt = result.fetchedAt
+            base.lastRefreshAt = result.refreshedAt
             githubMessage =
                 result.warning
                 ?? (result.isComplete ? nil : "Some GitHub data is incomplete. Cached cards are retained.")
             changed()
-        } catch GitHubError.accountMismatch(let actual) {
+        case .failure(.identityMismatch(let identity)):
             forgetFailedAttempt(attempt)
             guard generation == sessionGeneration else { return }
             // A refresh that asked for an older login can name the one this profile now uses; that is no mismatch.
-            if base.viewerLogin?.caseInsensitiveCompare(actual) == .orderedSame { return }
-            markAccountMismatch(actual: actual)
-        } catch {
+            if base.viewerLogin?.caseInsensitiveCompare(identity.account) == .orderedSame { return }
+            markAccountMismatch(actual: identity.account)
+        case .failure(.staleRevision):
+            // A newer refresh applies its own result.
+            return
+        case .failure(let failure):
             forgetFailedAttempt(attempt)
             guard generation == sessionGeneration else { return }
             markCardsStale()
-            githubMessage = error.localizedDescription
+            githubMessage = failure.message
         }
     }
 
@@ -159,12 +178,12 @@ extension AppStore {
         await refresh()
     }
 
-    /// Cancels the refresh in flight and starts a new coordinator, so the next refresh never joins one that asked
+    /// Cancels the refresh in flight and starts a new module host, so the next refresh never joins one that asked
     /// for the old login, whose mismatch would otherwise come back under the new one.
     private func restartRefreshes() {
-        guard let previous = coordinator, let githubClient else { return }
-        Task { await previous.cancel() }
-        coordinator = RefreshCoordinator(client: githubClient)
+        guard moduleHost != nil, let githubClient else { return }
+        cancelModuleRefresh()
+        moduleHost = ModuleHost(modules: [GitHubModule(client: githubClient)])
     }
 
     func toggleDetails(_ reference: PullRequestReference) {
@@ -237,11 +256,6 @@ extension AppStore {
 
     /// Every card the profile knows now: the saved ones, then those kept only in memory.
     private var knownPullRequests: [PullRequestSnapshot] { base.pullRequests + memoryOnlyPullRequests }
-
-    /// The known cards a refresh starts from; without the reviewed search, none that only it kept.
-    private func refreshStart(keepingReviewed: Bool) -> [PullRequestSnapshot] {
-        keepingReviewed ? knownPullRequests : droppingReviewedOnlyCards(knownPullRequests, pins: base.pins)
-    }
 
     /// Replaces the cards. While the profile keeps only its selected owners on disk, other owners' cards go to
     /// memory instead of the saved state, unless they are pinned.

@@ -1,5 +1,6 @@
 import AppKit
 import StowCore
+import StowExtensions
 
 extension AppStore {
     func watchNotesFolder() async {
@@ -227,8 +228,8 @@ extension AppStore {
         isRestoringBackup = true
         sessionGeneration += 1
         cancelDetails()
-        if let previous = coordinator { await previous.cancel() }
-        coordinator = nil
+        if let moduleHost { await moduleHost.cancel(moduleID: GitHubModuleID.module, instanceID: githubInstanceID) }
+        moduleHost = nil
         githubClient = nil
         isRefreshing = false
         for task in accessoryRuns.values { task.cancel() }
