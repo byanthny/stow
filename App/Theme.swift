@@ -42,6 +42,14 @@ struct StowTheme: Equatable, Sendable {
         }
     }
 
+    /// A board note's background, or a detached note's, with the note's own color mixed in.
+    func noteBackground(_ color: NoteColor?, detached: Bool = false) -> Color {
+        let colors = settings.colors
+        let base = detached ? colors.background : colors.note
+        let mixed = color?.mixed(into: base, text: colors.text, muted: colors.muted, isDark: isDark) ?? base
+        return Color(stowHex: mixed).opacity(effectiveBackgroundOpacity)
+    }
+
     var textNSColor: NSColor { NSColor(Color(stowHex: settings.colors.text)) }
     var appKitAppearance: NSAppearance? { NSAppearance(named: isDark ? .darkAqua : .aqua) }
 }

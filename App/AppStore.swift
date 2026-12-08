@@ -23,6 +23,7 @@ final class NoteModel: Identifiable {
     var link: NoteLink?
     var isDetached: Bool
     var isAlwaysOnTop: Bool
+    var color: NoteColor?
     var updatedAt: Date
     /// Nothing observes the frame, so moving the note's window redraws nothing.
     @ObservationIgnored var frame: WindowFrame?
@@ -36,6 +37,7 @@ final class NoteModel: Identifiable {
         link = note.link
         isDetached = note.isDetached
         isAlwaysOnTop = note.isAlwaysOnTop
+        color = note.color
         updatedAt = note.updatedAt
         frame = note.frame
     }
@@ -44,7 +46,7 @@ final class NoteModel: Identifiable {
     var value: Note {
         Note(
             id: id, markdown: markdown, link: link, isDetached: isDetached, isAlwaysOnTop: isAlwaysOnTop,
-            frame: frame, createdAt: createdAt, updatedAt: updatedAt)
+            frame: frame, color: color, createdAt: createdAt, updatedAt: updatedAt)
     }
 
     /// The linked pull request. Setting nil clears only a pull request link.

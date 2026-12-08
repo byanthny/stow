@@ -121,7 +121,7 @@ struct NoteView: View {
         }
         // Detached notes take the board's background.
         .background(
-            detached ? StowColor.stowBackground : .stowNote, in: RoundedRectangle(cornerRadius: detached ? 0 : 9)
+            theme.noteBackground(note.color, detached: detached), in: RoundedRectangle(cornerRadius: detached ? 0 : 9)
         )
         .overlay { if !detached { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) } }
         .preferredColorScheme(theme.colorScheme)
@@ -185,7 +185,15 @@ private struct NoteActionsMenu: View {
         case .web, .moduleItem: links.append(.init(title: "Remove link") { store.setLink(id, to: nil) })
         }
         if note.link?.url != nil { links.append(.init(title: "Copy with link") { store.copyWithLink(id) }) }
-        var sections = [links]
+        let current = note.color
+        let colors: [PullDownMenu.Item] =
+            [.init(title: "None", state: current == nil ? .on : .off) { store.setColor(id, to: nil) }]
+            + NoteColor.allCases.map { color in
+                PullDownMenu.Item(title: color.title, state: current == color ? .on : .off, swatch: color.swatch) {
+                    store.setColor(id, to: color)
+                }
+            }
+        var sections = [links, [.init(title: "Color", submenu: colors)]]
         let listed = store.visibleNotes.map(\.id)
         if !detached, let index = listed.firstIndex(of: id), listed.count > 1 {
             var moves: [PullDownMenu.Item] = []
@@ -250,7 +258,7 @@ struct DetachedNoteLauncher: View {
                 Text("Open").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(.stowNote, in: RoundedRectangle(cornerRadius: 9))
+            .background(theme.noteBackground(note.color), in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
             .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Open detached note")
@@ -319,7 +327,7 @@ struct CollapsedNoteRow: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(.stowNote, in: RoundedRectangle(cornerRadius: 9))
+        .background(theme.noteBackground(note.color), in: RoundedRectangle(cornerRadius: 9))
         .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
     }
 }

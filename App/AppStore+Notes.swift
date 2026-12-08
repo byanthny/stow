@@ -158,6 +158,13 @@ extension AppStore {
         onDetach?(id)
     }
 
+    /// Nil goes back to the theme's note color.
+    func setColor(_ id: UUID, to color: NoteColor?) {
+        guard let note = note(id), note.color != color else { return }
+        note.color = color
+        changed()
+    }
+
     func saveFrame(_ frame: WindowFrame, noteID: UUID? = nil) {
         if let noteID, let note = note(noteID) {
             note.frame = frame

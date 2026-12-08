@@ -47,12 +47,14 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
     public var isDetached: Bool
     public var isAlwaysOnTop: Bool
     public var frame: WindowFrame?
+    /// Nil uses the theme's note color.
+    public var color: NoteColor?
     public var createdAt: Date
     public var updatedAt: Date
     /// A `pullRequest` takes the place of `link`.
     public init(
         id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil, link: NoteLink? = nil,
-        isDetached: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil,
+        isDetached: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil, color: NoteColor? = nil,
         createdAt: Date = .now, updatedAt: Date = .now
     ) {
         self.id = id
@@ -61,6 +63,7 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
         self.isDetached = isDetached
         self.isAlwaysOnTop = isAlwaysOnTop
         self.frame = frame
+        self.color = color
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }

@@ -1,0 +1,47 @@
+import Foundation
+
+/// A note's own color, mixed into the theme's colors. A note without one uses the theme's.
+public enum NoteColor: String, Codable, CaseIterable, Sendable {
+    case yellow, orange, pink, purple, blue, green
+
+    public var title: String { rawValue.capitalized }
+
+    /// The color mixed into the theme.
+    var tint: RGBColor {
+        switch self {
+        case .yellow: RGBColor(red: 0.949, green: 0.788, blue: 0.298)
+        case .orange: RGBColor(red: 0.949, green: 0.600, blue: 0.290)
+        case .pink: RGBColor(red: 0.922, green: 0.478, blue: 0.694)
+        case .purple: RGBColor(red: 0.655, green: 0.545, blue: 0.980)
+        case .blue: RGBColor(red: 0.353, green: 0.663, blue: 0.902)
+        case .green: RGBColor(red: 0.435, green: 0.812, blue: 0.592)
+        }
+    }
+
+    /// The color as a swatch, for menus.
+    public var swatch: String { tint.hex }
+
+    /// `background` with this color mixed in as far as text keeps 4.5:1 and muted text 3:1, or what it had.
+    public func mixed(into background: String, text: String, muted: String, isDark: Bool) -> String {
+        guard let base = RGBColor(hex: background), let text = RGBColor(hex: text), let muted = RGBColor(hex: muted)
+        else { return background }
+        let textFloor = min(4.5, base.contrast(with: text))
+        let mutedFloor = min(3, base.contrast(with: muted))
+        for step in stride(from: isDark ? 30 : 45, to: 0, by: -1) {
+            let candidate = base.mixed(with: tint, amount: Double(step) / 100).rounded
+            if candidate.contrast(with: text) >= textFloor, candidate.contrast(with: muted) >= mutedFloor {
+                return candidate.hex
+            }
+        }
+        return base.hex
+    }
+}
+
+extension RGBColor {
+    /// This color moved `amount` of the way, from 0 to 1, toward `other`.
+    func mixed(with other: RGBColor, amount: Double) -> RGBColor {
+        RGBColor(
+            red: red + (other.red - red) * amount, green: green + (other.green - green) * amount,
+            blue: blue + (other.blue - blue) * amount)
+    }
+}
