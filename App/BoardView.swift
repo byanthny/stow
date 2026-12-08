@@ -47,6 +47,7 @@ struct BoardView: View {
                 if store.showsOwnerControl { OwnerControl(store: store) }
                 if store.isRefreshing {
                     ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 20)
+                        .accessibilityLabel("Refreshing GitHub")
                 } else {
                     QuietIconButton(symbol: "arrow.clockwise", label: "Refresh GitHub") {
                         Task { await store.refresh() }

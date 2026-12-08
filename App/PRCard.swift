@@ -128,11 +128,13 @@ struct PRCard: View {
 
     @ViewBuilder private var details: some View {
         Divider().overlay(.white.opacity(0.03)).padding(.vertical, 2)
-        if isLoading { ProgressView().controlSize(.small) }
+        if isLoading { ProgressView().controlSize(.small).accessibilityLabel("Loading details") }
         if let details = pr.details {
             ForEach(Array(details.checks.enumerated()), id: \.offset) { _, check in
                 HStack(spacing: 6) {
+                    // The state is read from the text beside it.
                     Image(systemName: check.outcome.symbol).foregroundStyle(toneColor(check.outcome.tone))
+                        .accessibilityHidden(true)
                     if let url = check.url {
                         Button(check.name) { AppStore.openLink(url) }.buttonStyle(.plain).underline()
                     } else {
