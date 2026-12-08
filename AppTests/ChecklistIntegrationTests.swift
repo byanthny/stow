@@ -90,7 +90,7 @@ final class ChecklistIntegrationTests: XCTestCase {
         XCTAssertEqual(model.markdown, "- [ ] Milk\n- [ ] Eggs")
         XCTAssertEqual(editor.selectedRange(), NSRange(location: 21, length: 0), "The caret stays at the end")
         // Each key press ends its undo group as its event ends; a test ends this one itself.
-        let undo = try XCTUnwrap(editor.undoManager)
+        guard let undo = editor.undoManager else { return XCTFail("The editor has no undo manager") }
         if undo.groupingLevel > 0 { undo.endUndoGrouping() }
         editor.setSelectedRange(NSRange(location: 0, length: 21))
         editor.toggleChecked(nil)
