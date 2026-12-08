@@ -15,7 +15,7 @@ let package = Package(
     targets: [
         .target(name: "StowExtensionSDK"),
         .target(name: "StowCore", dependencies: ["StowExtensionSDK"]),
-        .target(name: "StowGitHub", dependencies: ["StowCore"]),
+        .target(name: "StowGitHub", dependencies: ["StowCore", "StowExtensionSDK"]),
         .target(name: "StowUpdates", dependencies: ["StowCore"]),
         .target(name: "StowExtensions", dependencies: ["StowExtensionSDK"]),
         .target(name: "StowSampleExtension", dependencies: ["StowExtensionSDK"]),
