@@ -19,6 +19,12 @@ public enum RepositoryColor {
         return chosen.value(for: key) { hex(forRepository: key.repository, onSurface: surface) }
     }
 
+    /// A `#RRGGBB` color for a module card's accent key, chosen as for a repository of that name.
+    public static func hex(forKey key: String, onSurface surface: String) -> String {
+        let key = Key(repository: key.lowercased(), surface: surface)
+        return chosen.value(for: key) { hex(forRepository: key.repository, onSurface: surface) }
+    }
+
     private static func hex(forRepository name: String, onSurface surface: String) -> String {
         let hue = hues[Int(name.stableHash % UInt64(hues.count))]
         let background = RGBColor(hex: surface) ?? RGBColor(hue: 0, saturation: 0, lightness: 0.1)

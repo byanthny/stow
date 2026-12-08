@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import StowCore
+import StowExtensionSDK
 import SwiftUI
 import XCTest
 
@@ -10,6 +11,26 @@ import XCTest
 /// These do not drive the user's desktop, general clipboard, or real GitHub account.
 @MainActor
 final class AppIntegrationTests: XCTestCase {
+    func testSampleCardsShowOnlyWhileTheyAreOn() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
+        await store.refreshModules()
+        XCTAssertTrue(store.moduleSections.isEmpty, "Sample cards are off by default")
+        store.setSampleCards(enabled: true)
+        await store.refreshModules()
+        XCTAssertEqual(store.moduleSections.map(\.spec.title), ["Sample cards"])
+        XCTAssertEqual(store.moduleSections.first?.cards.count, 3)
+        store.setSampleCardCount(5)
+        await store.refreshModules()
+        XCTAssertEqual(store.moduleSections.first?.cards.count, 5)
+        XCTAssertEqual(store.snapshot().moduleInstances.first?.configuration, .object(["itemCount": .number(5)]))
+        store.setSampleCards(enabled: false)
+        XCTAssertTrue(store.moduleSections.isEmpty)
+        await store.refreshModules()
+        XCTAssertTrue(store.moduleCards.isEmpty, "A module that's off shows no cards")
+    }
+
     func testDetachedCloseHideReopenAndExplicitDelete() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

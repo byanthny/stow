@@ -1,5 +1,6 @@
 import AppKit
 import StowCore
+import StowExtensionSDK
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -71,6 +72,7 @@ struct BoardView: View {
                         ForEach(store.base.boardLayout.order, id: \.self) { section in
                             boardSection(section, notes: notes)
                         }
+                        ForEach(store.moduleSections) { moduleSection($0) }
                         if store.base.githubEnabled, let message = store.githubMessage {
                             Label(message, systemImage: "wifi.exclamationmark")
                                 .font(theme.font(size: 10)).foregroundStyle(.stowMuted)
@@ -317,6 +319,18 @@ struct BoardView: View {
         }
     }
 
+    /// A module's section of plain cards, after the board's own sections.
+    private func moduleSection(_ section: ModuleSectionCards) -> some View {
+        pinnedSection(section.spec.title, count: section.cards.count, id: section.id) {
+            SectionSummary(text: section.cards.prefix(2).compactMap(\.summary).joined(separator: " · "))
+        } content: {
+            if section.cards.isEmpty, let emptyText = section.spec.emptyText {
+                Text(emptyText).font(theme.font(size: 11)).foregroundStyle(.stowMuted).padding(.vertical, 3)
+            }
+            ForEach(section.cards) { ModuleCardView(card: $0) }
+        }
+    }
+
     private func pinnedSection<Summary: View, Content: View>(
         _ title: String, count: Int, detail: String? = nil, id: String, needsAttention: Bool = false,
         @ViewBuilder summary: () -> Summary, @ViewBuilder content: () -> Content
@@ -423,6 +437,65 @@ private struct NoteDrop: DropDelegate {
             }
         }
         return true
+    }
+}
+
+/// A card from a module other than GitHub, drawn from its plain values.
+struct ModuleCardView: View {
+    let card: ModuleCard
+    @Environment(\.stowTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !card.eyebrow.isEmpty { eyebrow.font(theme.font(size: 11, weight: .medium)).lineLimit(1) }
+            Text(verbatim: card.title).font(theme.font(size: 12, weight: .medium)).lineLimit(2)
+            if let status = card.status {
+                HStack(spacing: 8) {
+                    if let headline = status.headline {
+                        Text(verbatim: headline).font(theme.font(size: 11)).foregroundStyle(color(status.tone))
+                    }
+                    ForEach(status.notes, id: \.self) { note in
+                        Text(verbatim: note).font(theme.font(size: 10)).foregroundStyle(.stowMuted)
+                    }
+                }.lineLimit(1)
+            }
+            if let indicator = card.indicator {
+                Text(verbatim: indicator.label).font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(.stowSurface, in: RoundedRectangle(cornerRadius: 9))
+        .overlay {
+            switch card.outline {
+            case .success: RoundedRectangle(cornerRadius: 9).strokeBorder(.stowGreen)
+            case .done: RoundedRectangle(cornerRadius: 9).strokeBorder(.stowPurple)
+            case nil: RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035))
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("module.card")
+    }
+
+    private var eyebrow: Text {
+        let accent = card.accentKey.map {
+            Color(stowHex: RepositoryColor.hex(forKey: $0, onSurface: theme.settings.colors.surface))
+        }
+        return card.eyebrow.reduce(Text(verbatim: "")) { line, run in
+            switch run.style {
+            case .plain: line + Text(verbatim: run.text).foregroundStyle(.stowText)
+            case .accent: line + Text(verbatim: run.text).foregroundStyle(accent ?? theme.color(.text))
+            case .muted: line + Text(verbatim: run.text).font(theme.font(size: 10)).foregroundStyle(.stowMuted)
+            }
+        }
+    }
+
+    private func color(_ tone: ModuleTone) -> StowColor {
+        switch tone {
+        case .success: .stowGreen
+        case .failure: .stowRed
+        case .pending: .stowAmber
+        case .neutral: .stowMuted
+        }
     }
 }
 

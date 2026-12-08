@@ -132,6 +132,10 @@ final class AppStore {
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
+    /// Runs modules other than GitHub, such as the sample cards.
+    @ObservationIgnored let modules = ModuleHost(modules: [SyntheticModule()])
+    /// The cards each enabled module last showed, by module ID.
+    var moduleCards: [String: [ModuleCard]] = [:]
     @ObservationIgnored let githubOverride: (any GitHubClient)?
     @ObservationIgnored let githubClientFactory: (@MainActor (URL) -> any GitHubClient)?
     /// Runs the GitHub module's refreshes.
@@ -229,7 +233,10 @@ final class AppStore {
         // A store stopped while it loaded starts no timers.
         guard !isStopped else { return }
         refreshTimer = repeating(every: backgroundInterval, immediately: false) { await $0.refresh() }
-        accessoryTask = repeating(every: backgroundInterval, immediately: true) { await $0.refreshAccessories() }
+        accessoryTask = repeating(every: backgroundInterval, immediately: true) {
+            await $0.refreshAccessories()
+            await $0.refreshModules()
+        }
     }
 
     /// The one value for saves, transfers, and backups. Views never read it.

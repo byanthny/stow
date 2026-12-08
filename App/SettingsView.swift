@@ -1,6 +1,7 @@
 import AppKit
 import StowCore
 import StowGitHub
+import StowSampleExtension
 import SwiftUI
 
 struct SettingsView: View {
@@ -50,6 +51,18 @@ struct SettingsView: View {
                         "Sample board accessory",
                         isOn: Binding(get: { store.sampleEnabled() }, set: { _ in store.toggleSample() }))
                     Text("A small bundled example. Once it’s on, each note’s ⋯ menu can add it to that note.")
+                        .font(theme.font(size: 11)).foregroundStyle(.secondary)
+                    SettingsToggle(
+                        "Sample cards",
+                        isOn: Binding(get: { store.sampleCardsEnabled }, set: { store.setSampleCards(enabled: $0) }))
+                    if store.sampleCardsEnabled {
+                        Stepper(
+                            "\(store.sampleCardCount) cards",
+                            value: Binding(get: { store.sampleCardCount }, set: { store.setSampleCardCount($0) }),
+                            in: SyntheticModule.itemCounts
+                        ).font(theme.font(size: 12)).accessibilityIdentifier("settings.sampleCardCount")
+                    }
+                    Text("A bundled example module: synthetic cards in their own section, made on this Mac without the network.")
                         .font(theme.font(size: 11)).foregroundStyle(.secondary)
                     ForEach(store.base.extensionInstances.filter { $0.moduleID != store.sampleID }) { instance in
                         HStack {
