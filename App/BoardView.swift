@@ -135,6 +135,7 @@ struct BoardView: View {
             }
             if let release = profile.manager?.updates.notice { updateNotice(release) }
         }
+        .animation(motion, value: profile.manager?.updates.notice)
     }
 
     /// A quiet line offering a newer release, until it is dismissed or this Mac runs that release.
@@ -204,7 +205,8 @@ struct BoardView: View {
         let heading = NotesHeading(placed)
         let notes = placed.listed
         return pinnedSection(
-            "Notes", count: heading.count, detail: heading.detail, id: BoardLayout.Section.notes.rawValue
+            "Notes", count: heading.count, detail: heading.detail, id: BoardLayout.Section.notes.rawValue,
+            animatesOn: NoteRowsKey(ids: notes.map(\.id), draftID: store.draftNoteID)
         ) {
             if let first = notes.first { NoteSummary(note: first) }
         } content: {
@@ -317,9 +319,10 @@ struct BoardView: View {
         }
     }
 
+    /// A section with a pinned header. Changes to `animatesOn` animate its rows coming, going and moving.
     private func pinnedSection<Summary: View, Content: View>(
         _ title: String, count: Int, detail: String? = nil, id: String, needsAttention: Bool = false,
-        @ViewBuilder summary: () -> Summary, @ViewBuilder content: () -> Content
+        animatesOn: AnyHashable? = nil, @ViewBuilder summary: () -> Summary, @ViewBuilder content: () -> Content
     ) -> some View {
         let isCollapsed = store.sectionIsCollapsed(id)
         return Section {
@@ -331,6 +334,7 @@ struct BoardView: View {
                 }
             }
             .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 18)
+            .animation(motion, value: animatesOn)
         } header: {
             BoardSectionHeader(
                 title: title, count: count, detail: detail, isCollapsed: isCollapsed, needsAttention: needsAttention
@@ -424,6 +428,12 @@ private struct NoteDrop: DropDelegate {
         }
         return true
     }
+}
+
+/// What the Notes rows animate on: notes coming, going and moving, and the composer giving way to a new note.
+private struct NoteRowsKey: Hashable {
+    var ids: [UUID]
+    var draftID: UUID?
 }
 
 /// A collapsed section's one-line summary.
