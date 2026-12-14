@@ -4,6 +4,9 @@ Work through this queue in order. These are future tasks, not authorization to p
 
 ## Next
 
+- [x] Give a note one of six colors from its ⋯ menu. The color mixes into the theme only as far as the text stays readable, on the board and in the note's own window (0.7.0, 2026-12-14).
+- [x] Checklists in notes, off by default: task-list lines show as boxes to click, Return continues the list, **Edit → Checklist** and **Mark as checked** work from the keyboard, and a folded note shows how many items are done (0.7.0, 2026-12-14).
+- [x] Settings → Desktop, each off by default: open at login, a menu bar item with New note, Show board, and recent notes, and a quick-note shortcut that opens a note in its own window from any app (0.7.0, 2026-12-14).
 - [x] Notes about a pull request sit under its card, move to Notes when the card leaves, and are counted in the section header (0.6.0, 2026-12-14).
 - [x] Notes link to any web page through Add link… or a pasted address followed by text, and Copy with link copies the text with the address (0.6.0, 2026-12-14).
 - [x] Notes keep the order you put them in: drag a folded note, or use Move Up, Move Down, and Move to Top (0.6.0, 2026-12-14).
@@ -78,7 +81,7 @@ Work through this queue in order. These are future tasks, not authorization to p
 Ideas taken from Zed, Ghostty, and Zen, queued until profiles land because they touch the theme, menus, and board code that profiles restructure. Each is opt-in or a setting with a default.
 
 - [ ] Light and dark themes that follow macOS, with a live theme preview. For example, `preset = dark:graphite,light:paper` in the config, as Ghostty does. Arrowing through themes previews them, and Escape restores the previous one, as in Zed.
-- [ ] A quick-note shortcut that works from any app, like Ghostty's quick terminal. Off by default. Use the standard global hot-key API, which needs no Accessibility permission, never a monitor of every key press.
+- [x] A quick-note shortcut that works from any app, like Ghostty's quick terminal. Off by default. Use the standard global hot-key API, which needs no Accessibility permission, never a monitor of every key press (0.7.0, 2026-12-14).
 - [ ] Compact mode that hides the board header until the pointer reaches it, as in Zen.
 - [ ] A command palette listing every action, as in Zed.
 - [ ] One text config for all settings with the defaults shown, as in Ghostty and Zed. It never contains notes, pull requests, account data, or machine paths, so it stays safe to share.
