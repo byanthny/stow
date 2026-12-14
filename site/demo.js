@@ -140,8 +140,8 @@
     }
   });
 
-  // Typing keeps the note's one-line title and the Notes summary current.
-  notesList.addEventListener('input', (event) => {
+  // Typing keeps the note's one-line title and the Notes summary current, for notes under cards too.
+  board.addEventListener('input', (event) => {
     if (event.target.matches('.note-input')) {
       event.target.closest('.note').querySelector('.note-title').textContent = titleOf(event.target.value);
       updateNotesSummary();
@@ -149,7 +149,7 @@
   });
 
   // Escape closes the open note and returns focus to its row.
-  notesList.addEventListener('keydown', (event) => {
+  board.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.isComposing || !event.target.matches('.note-input')) {
       return;
     }

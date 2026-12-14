@@ -720,7 +720,8 @@ p kbd {
   transform: rotate(90deg);
 }
 
-.count {
+.count,
+.section-detail {
   color: var(--muted);
   font-weight: 400;
 }
@@ -881,6 +882,11 @@ p kbd {
 
 .notes-wrap {
   padding: 2px 0 12px;
+}
+
+/* A note about a pull request sits right under its card, set in a little. */
+.card-note {
+  margin-left: 12px;
 }
 
 .note {
