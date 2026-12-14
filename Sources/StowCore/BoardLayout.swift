@@ -3,14 +3,17 @@ import Foundation
 /// How the board arranges its sections. Every value is a preference with a default, not a rule.
 public struct BoardLayout: Codable, Equatable, Sendable {
     public enum Section: String, Codable, CaseIterable, Sendable {
-        case needsYou, notes, waiting
+        case needsYou, notes, waiting, watching, merged
+
+        /// Merged starts collapsed; every other section starts open.
+        public var startsCollapsed: Bool { self == .merged }
     }
 
     public enum OwnerOrder: String, Codable, Sendable {
         case alphabetical, mostCards
     }
 
-    public static let defaultOrder: [Section] = [.needsYou, .notes, .waiting]
+    public static let defaultOrder: [Section] = [.needsYou, .notes, .waiting, .watching, .merged]
     public static let defaultVisiblePullRequests = 3
     /// Accepted card counts before "Show more"; 0 means every card.
     public static let visiblePullRequestRange = 0...100
@@ -79,10 +82,15 @@ public struct BoardLayout: Codable, Equatable, Sendable {
         return min(total, visiblePullRequests)
     }
 
-    /// Each section exactly once: saved order first, then any missing sections in default order.
+    /// Each section exactly once in saved order; a missing one goes right after its default predecessor, or last.
     static func normalized(_ order: [Section]) -> [Section] {
         var seen = Set<Section>()
-        let kept = order.filter { seen.insert($0).inserted }
-        return kept + defaultOrder.filter { !seen.contains($0) }
+        var result = order.filter { seen.insert($0).inserted }
+        for (index, section) in defaultOrder.enumerated() where !seen.contains(section) {
+            let after = defaultOrder[..<index].last.flatMap { result.firstIndex(of: $0) }
+            result.insert(section, at: after.map { $0 + 1 } ?? result.endIndex)
+            seen.insert(section)
+        }
+        return result
     }
 }

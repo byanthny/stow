@@ -18,21 +18,11 @@ extension AppStore {
     }
 
     func toggleSection(_ section: String) {
-        if section == Self.mergedGroupID {
-            mergedGroupIsExpanded.toggle()
-            return
-        }
-        if base.collapsedSections.contains(section) {
-            base.collapsedSections.removeAll { $0 == section }
-        } else {
-            base.collapsedSections.append(section)
-        }
+        base.toggleSection(section)
         changed()
     }
 
-    func sectionIsCollapsed(_ section: String) -> Bool {
-        section == Self.mergedGroupID ? !mergedGroupIsExpanded : base.collapsedSections.contains(section)
-    }
+    func sectionIsCollapsed(_ section: String) -> Bool { base.sectionIsCollapsed(section) }
 
     func moveBoardSection(_ section: BoardLayout.Section, by offset: Int) {
         base.boardLayout.move(section, by: offset)

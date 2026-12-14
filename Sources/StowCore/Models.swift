@@ -43,20 +43,21 @@ public struct WindowFrame: Codable, Equatable, Sendable {
 public struct Note: Codable, Equatable, Sendable, Identifiable {
     public var id: UUID
     public var markdown: String
-    public var pullRequest: PullRequestReference?
+    public var link: NoteLink?
     public var isDetached: Bool
     public var isAlwaysOnTop: Bool
     public var frame: WindowFrame?
     public var createdAt: Date
     public var updatedAt: Date
+    /// A `pullRequest` takes the place of `link`.
     public init(
-        id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil,
+        id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil, link: NoteLink? = nil,
         isDetached: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil,
         createdAt: Date = .now, updatedAt: Date = .now
     ) {
         self.id = id
         self.markdown = markdown
-        self.pullRequest = pullRequest
+        self.link = pullRequest.map(NoteLink.pullRequest) ?? link
         self.isDetached = isDetached
         self.isAlwaysOnTop = isAlwaysOnTop
         self.frame = frame
@@ -154,6 +155,14 @@ public struct PullRequestSnapshot: Codable, Equatable, Sendable, Identifiable {
     public var details: PullRequestDetails?
     /// The review conversations from the last refresh that read them all. Nil when unknown.
     public var reviewActivity: ReviewActivity?
+    /// States of each reviewer's latest approving or rejecting review. Nil when unknown or cut short.
+    public var latestReviewStates: [String]?
+    /// True when the search for open pull requests you reviewed returned it. Nil otherwise.
+    public var isReviewedByViewer: Bool?
+    /// When you last submitted a review, from that search. Nil when unknown.
+    public var viewerLatestReviewAt: Date?
+    /// When the newest commit was committed, from that search. Nil when unknown.
+    public var newestCommitAt: Date?
     public var id: String { reference.id }
     public init(
         reference: PullRequestReference, title: String, nodeID: String? = nil,
@@ -307,6 +316,18 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedReviewSeenAt = newValue.isEmpty ? nil : newValue }
     }
     private var storedReviewSeenAt: [String: Date]?
+    /// Open sections that start collapsed, such as Merged. Older versions drop it when they save.
+    public var expandedSections: [String] {
+        get { storedExpandedSections ?? [] }
+        set { storedExpandedSections = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedExpandedSections: [String]?
+    /// Each refresh also searches for open pull requests you reviewed. Older versions drop it when they save.
+    public var keepsReviewedPullRequests: Bool {
+        get { storedKeepsReviewedPullRequests ?? false }
+        set { storedKeepsReviewedPullRequests = newValue ? true : nil }
+    }
+    private var storedKeepsReviewedPullRequests: Bool?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -315,6 +336,8 @@ public struct AppState: Codable, Equatable, Sendable {
         case boardLayout, ownerSelection, keepsOnlySelectedOwners, hideKeepsAlwaysOnTopNotes, hidesWhenSwitchingAway
         case terminalCardKeepTime
         case storedReviewSeenAt = "reviewSeenAt"
+        case storedExpandedSections = "expandedSections"
+        case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -345,6 +368,34 @@ public struct AppState: Codable, Equatable, Sendable {
         hidesWhenSwitchingAway = try container.decodeIfPresent(Bool.self, forKey: .hidesWhenSwitchingAway) ?? true
         // Unreadable seen dates read as none.
         reviewSeenAt = (try? container.decodeIfPresent([String: Date].self, forKey: .storedReviewSeenAt)) ?? [:]
+        // An unreadable list reads as none open.
+        expandedSections = (try? container.decodeIfPresent([String].self, forKey: .storedExpandedSections)) ?? []
+        // A missing or unreadable value reads as off.
+        keepsReviewedPullRequests =
+            (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
+    }
+}
+
+extension AppState {
+    /// Whether a board section is collapsed; Merged starts collapsed until opened.
+    public func sectionIsCollapsed(_ id: String) -> Bool {
+        if BoardLayout.Section(rawValue: id)?.startsCollapsed == true { return !expandedSections.contains(id) }
+        return collapsedSections.contains(id)
+    }
+
+    /// Collapses an open section or opens a collapsed one.
+    public mutating func toggleSection(_ id: String) {
+        if BoardLayout.Section(rawValue: id)?.startsCollapsed == true {
+            if expandedSections.contains(id) {
+                expandedSections.removeAll { $0 == id }
+            } else {
+                expandedSections.append(id)
+            }
+        } else if collapsedSections.contains(id) {
+            collapsedSections.removeAll { $0 == id }
+        } else {
+            collapsedSections.append(id)
+        }
     }
 }
 

@@ -174,8 +174,13 @@ final class StateCompatibilityTests: XCTestCase {
         var written = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         var metadata = try XCTUnwrap(written["metadata"] as? [String: Any])
         XCTAssertEqual(metadata.removeValue(forKey: "terminalCardKeepTime") as? String, "day")
+        // Older versions skip section names they don't know.
+        var layout = try XCTUnwrap(metadata["boardLayout"] as? [String: Any])
+        XCTAssertEqual(layout["order"] as? [String], ["needsYou", "notes", "waiting", "watching", "merged"])
+        layout["order"] = ["needsYou", "notes", "waiting"]
+        metadata["boardLayout"] = layout
         written["metadata"] = metadata
-        XCTAssertEqual(written as NSDictionary, older as NSDictionary, "Only the keep time is added")
+        XCTAssertEqual(written as NSDictionary, older as NSDictionary, "Only the keep time and new sections are added")
 
         // A file with the new key keeps every key 0.3.0 requires, in its shape.
         state.terminalCardKeepTime = .week

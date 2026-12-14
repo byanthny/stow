@@ -128,6 +128,24 @@ final class LiveMarkdownIntegrationTests: XCTestCase {
         await shutdown(restarted)
     }
 
+    func testAConflictCopyKeepsTheNotesWebLink() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try await prepare(directory)
+        defer { dispose(app) }
+        let id = try XCTUnwrap(app.store.snapshot().notes.first?.id)
+        let link = NoteLink.web(try XCTUnwrap(WebLink("https://example.com/spec")))
+        app.store.note(id)?.link = link
+        let linked = await app.store.flush()
+        XCTAssertTrue(linked)
+        app.store.editNote(id, markdown: "# Unsaved app variant")
+        try Data("# External variant\n".utf8).write(to: noteFile(id, store: app.store), options: .atomic)
+        let saved = await app.store.flush()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(app.store.snapshot().notes.map(\.link), [link, link])
+        await shutdown(app)
+    }
+
     func testRestorePreservesPreviousBackupAndFolderAndRebuildsRestoredWindows() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

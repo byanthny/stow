@@ -4,6 +4,12 @@ Work through this queue in order. These are future tasks, not authorization to p
 
 ## Next
 
+- [x] Notes about a pull request sit under its card, move to Notes when the card leaves, and are counted in the section header (0.6.0, 2026-12-14).
+- [x] Notes link to any web page through Add link… or a pasted address followed by text, and Copy with link copies the text with the address (0.6.0, 2026-12-14).
+- [x] Notes keep the order you put them in: drag a folded note, or use Move Up, Move Down, and Move to Top (0.6.0, 2026-12-14).
+- [x] A Watching section for pinned pull requests from others, and Merged becomes a saved section you can move (0.6.0, 2026-12-14).
+- [x] Keep pull requests you've reviewed, off by default, with "Updated since your review" on cards with newer commits (0.6.0, 2026-12-14).
+- [x] A green Approved outline in repositories without required reviews, counting only approvals of the head commit (0.6.0, 2026-12-14).
 - [x] Show review comments on cards: unresolved conversations and new comments, from the data the refresh already fetches (0.5.0, 2026-12-03).
 - [x] Smooth expanding and collapsing that respects Reduce Motion (0.5.0, 2026-12-03).
 - [x] Offer to move Stow to Applications, then eject the DMG and move the downloaded DMG to the Trash when asked (0.5.0, 2026-12-03).

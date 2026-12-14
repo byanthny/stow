@@ -21,7 +21,7 @@ Use Stow's import action for arbitrary external Markdown files instead of droppi
 - Exports are independent copies. Stow does not watch the export folder or update those copies.
 - Import creates new notes with new IDs and leaves source files unchanged. Every selected file must be valid UTF-8 and no larger than 8 MiB; all are validated before any notes are added.
 
-Before exporting notes or saving a full backup, Stow synchronizes live edits. If synchronization fails, the transfer is refused. Markdown copies do not preserve window placement, linked pull-request metadata, or accessory settings. Keep them private when their contents are private.
+Before exporting notes or saving a full backup, Stow synchronizes live edits. If synchronization fails, the transfer is refused. Markdown copies do not preserve window placement, a note's link, or accessory settings. Keep them private when their contents are private.
 
 ## Profiles
 

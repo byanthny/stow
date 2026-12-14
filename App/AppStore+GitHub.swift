@@ -42,6 +42,16 @@ extension AppStore {
         if enabled { runOwned { await $0.refresh() } }
     }
 
+    /// Settings → GitHub → Keep pull requests you’ve reviewed. Turning it off drops those cards at once; the refresh
+    /// it starts adds them when turned on.
+    func setKeepsReviewedPullRequests(_ keeps: Bool) {
+        guard keeps != base.keepsReviewedPullRequests else { return }
+        base.keepsReviewedPullRequests = keeps
+        if !keeps { setPullRequests(droppingReviewedOnlyCards(knownPullRequests, pins: base.pins)) }
+        changed()
+        runOwned { await $0.refresh() }
+    }
+
     func setExecutablePath(_ path: String?) {
         base.ghExecutablePath = path
         configureGitHub()
@@ -55,11 +65,13 @@ extension AppStore {
         let attempt = now()
         lastRefreshAttempt = attempt
         let generation = sessionGeneration
+        let keepsReviewed = base.keepsReviewedPullRequests
         isRefreshing = true
         defer { if generation == sessionGeneration { isRefreshing = false } }
         do {
             let result = try await coordinator.refresh(
-                pins: base.pins, previous: knownPullRequests, expectedViewerLogin: base.viewerLogin)
+                pins: base.pins, previous: refreshStart(keepingReviewed: keepsReviewed),
+                expectedViewerLogin: base.viewerLogin, includeReviewed: keepsReviewed)
             guard generation == sessionGeneration, base.githubEnabled else { return }
             if let expected = base.viewerLogin,
                 expected.caseInsensitiveCompare(result.viewerLogin) != .orderedSame
@@ -71,10 +83,12 @@ extension AppStore {
             }
             accountMismatch = nil
             base.viewerLogin = result.viewerLogin
+            let reconciled = reconcileSnapshots(
+                previous: refreshStart(keepingReviewed: keepsReviewed), incoming: result.snapshots,
+                pins: base.pins, now: result.fetchedAt, keepTime: base.terminalCardKeepTime)
+            // A refresh started before the setting was turned off keeps none of the cards only it found.
             setPullRequests(
-                reconcileSnapshots(
-                    previous: knownPullRequests, incoming: result.snapshots, pins: base.pins, now: result.fetchedAt,
-                    keepTime: base.terminalCardKeepTime))
+                base.keepsReviewedPullRequests ? reconciled : droppingReviewedOnlyCards(reconciled, pins: base.pins))
             seedReviewSeen(at: result.fetchedAt)
             isRefreshing = false
             base.lastRefreshAt = result.fetchedAt
@@ -212,10 +226,7 @@ extension AppStore {
         return pinnedFirst(cards, pins: base.pins)
     }
 
-    /// The section identifier of the Merged group, which sits under Waiting and isn't part of the saved order.
-    static let mergedGroupID = "merged"
-
-    /// The Merged group's cards: unpinned merged and closed ones of the selected owners, newest first.
+    /// The Merged section's cards: unpinned merged and closed ones of the selected owners, newest first.
     var mergedCards: [PullRequestSnapshot] {
         let cards = visiblePRs.filter {
             $0.isTerminal && !base.pins.contains($0.reference)
@@ -226,6 +237,11 @@ extension AppStore {
 
     /// Every card the profile knows now: the saved ones, then those kept only in memory.
     private var knownPullRequests: [PullRequestSnapshot] { base.pullRequests + memoryOnlyPullRequests }
+
+    /// The known cards a refresh starts from; without the reviewed search, none that only it kept.
+    private func refreshStart(keepingReviewed: Bool) -> [PullRequestSnapshot] {
+        keepingReviewed ? knownPullRequests : droppingReviewedOnlyCards(knownPullRequests, pins: base.pins)
+    }
 
     /// Replaces the cards. While the profile keeps only its selected owners on disk, other owners' cards go to
     /// memory instead of the saved state, unless they are pinned.
@@ -321,16 +337,45 @@ extension AppStore {
         changed()
     }
 
-    /// The notes the board lists. With Settings → Board → Hide notes linked to hidden owners on, a note linked to
-    /// another owner's pull request hides, unless that card is pinned and so shows. Standalone notes always show,
-    /// and hiding never closes a detached note's window.
-    var visibleNotes: [NoteModel] {
+    /// The IDs of every card the board lists, in any section.
+    var boardCardIDs: Set<String> {
+        guard base.githubEnabled else { return [] }
+        return Set((cards(in: .needsYou) + cards(in: .waiting) + cards(in: .watching) + mergedCards).map(\.id))
+    }
+
+    /// Where the board shows each note. A note on a card the board lists sits under it. With Settings → Board → Hide
+    /// notes linked to hidden owners on, a note linked to another owner's card that isn't listed or pinned hides;
+    /// hiding never closes a detached note's window.
+    var boardNotes: BoardNotes {
+        let cardIDs = boardCardIDs
         // Without GitHub there is no owner control to show the selection, so it hides nothing.
-        guard base.githubEnabled, base.boardLayout.hidesNotesForHiddenOwners else { return notes }
-        return notes.filter { note in
-            isNoteShown(linkedTo: note.pullRequest, selection: base.ownerSelection, hidesLinkedNotes: true)
-                || note.pullRequest.map { base.pins.contains($0) } == true
+        let hides = base.githubEnabled && base.boardLayout.hidesNotesForHiddenOwners
+        var placed = BoardNotes()
+        for note in notes {
+            switch notePlace(
+                note.link, boardCardIDs: cardIDs, selection: base.ownerSelection, hidesLinkedNotes: hides,
+                pins: base.pins)
+            {
+            case .card(let id): placed.underCards[id, default: []].append(note)
+            case .notes: placed.listed.append(note)
+            case .hidden: placed.hiddenCount += 1
+            }
         }
+        return placed
+    }
+
+    /// The notes the Notes section lists.
+    var visibleNotes: [NoteModel] { boardNotes.listed }
+
+    /// The section that holds the note, by its section ID.
+    func sectionID(holding id: UUID) -> String {
+        guard let link = note(id)?.link, let reference = link.pullRequest, boardCardIDs.contains(reference.id) else {
+            return BoardLayout.Section.notes.rawValue
+        }
+        if mergedCards.contains(where: { $0.id == reference.id }) { return BoardLayout.Section.merged.rawValue }
+        let sections: [AttentionSection] = [.needsYou, .watching]
+        let section = sections.first { cards(in: $0).contains { $0.id == reference.id } }
+        return (section ?? .waiting).rawValue
     }
 
     func pin(_ reference: PullRequestReference) {

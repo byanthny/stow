@@ -9,12 +9,12 @@ public func pinnedFirst(_ cards: [PullRequestSnapshot], pins: [PullRequestRefere
 }
 
 extension BoardLayout {
-    /// The cards that show before Show more, in the order given. Pinned cards count toward the section's limit but
-    /// always show, and unpinned cards fill the room left. `hidden` counts the cards after Show more.
+    /// The cards that show before Show more, in the order given. Pinned cards and the cards in `keeping` count toward
+    /// the section's limit but always show, and the rest fill the room left. `hidden` counts the cards after Show more.
     public func visibleCards(
-        _ cards: [PullRequestSnapshot], pins: [PullRequestReference], expanded: Bool
+        _ cards: [PullRequestSnapshot], pins: [PullRequestReference], keeping: Set<String> = [], expanded: Bool
     ) -> (shown: [PullRequestSnapshot], hidden: Int) {
-        let pinned = Set(pins.map(\.id))
+        let pinned = Set(pins.map(\.id)).union(keeping)
         let pinnedCount = cards.filter { pinned.contains($0.reference.id) }.count
         var room = max(0, shownPullRequests(of: cards.count, expanded: expanded) - pinnedCount)
         let shown = cards.filter { card in
@@ -45,12 +45,15 @@ public struct SectionCards: Sendable {
     /// The cards after Show more.
     public let moreCount: Int
 
-    /// Pinned cards always show and count toward the section's limit.
-    public init(_ cards: [PullRequestSnapshot], layout: BoardLayout, pins: [PullRequestReference], expanded: Bool) {
+    /// Pinned cards and the cards in `keeping` always show and count toward the section's limit.
+    public init(
+        _ cards: [PullRequestSnapshot], layout: BoardLayout, pins: [PullRequestReference], keeping: Set<String> = [],
+        expanded: Bool
+    ) {
         let owners: [(owner: String?, cards: [PullRequestSnapshot])] =
             layout.groupByOwner
             ? groupedByOwner(cards, order: layout.ownerOrder).map { ($0.owner, $0.cards) } : [(nil, cards)]
-        let visible = layout.visibleCards(owners.flatMap { $0.cards }, pins: pins, expanded: expanded)
+        let visible = layout.visibleCards(owners.flatMap { $0.cards }, pins: pins, keeping: keeping, expanded: expanded)
         let shownIDs = Set(visible.shown.map(\.id))
         moreCount = visible.hidden
         groups = owners.compactMap { owner, ownerCards in

@@ -20,7 +20,7 @@ final class NoteModel: Identifiable {
         set { withMutation(keyPath: \.markdown) { text = newValue } }
     }
     @ObservationIgnored private var text: String
-    var pullRequest: PullRequestReference?
+    var link: NoteLink?
     var isDetached: Bool
     var isAlwaysOnTop: Bool
     var updatedAt: Date
@@ -33,7 +33,7 @@ final class NoteModel: Identifiable {
         id = note.id
         createdAt = note.createdAt
         text = note.markdown
-        pullRequest = note.pullRequest
+        link = note.link
         isDetached = note.isDetached
         isAlwaysOnTop = note.isAlwaysOnTop
         updatedAt = note.updatedAt
@@ -43,8 +43,20 @@ final class NoteModel: Identifiable {
     /// The note as it is saved.
     var value: Note {
         Note(
-            id: id, markdown: markdown, pullRequest: pullRequest, isDetached: isDetached, isAlwaysOnTop: isAlwaysOnTop,
+            id: id, markdown: markdown, link: link, isDetached: isDetached, isAlwaysOnTop: isAlwaysOnTop,
             frame: frame, createdAt: createdAt, updatedAt: updatedAt)
+    }
+
+    /// The linked pull request. Setting nil clears only a pull request link.
+    var pullRequest: PullRequestReference? {
+        get { link?.pullRequest }
+        set {
+            if let newValue {
+                link = .pullRequest(newValue)
+            } else if link?.pullRequest != nil {
+                link = nil
+            }
+        }
     }
 
     func markRemoved() { isRemoved = true }
@@ -84,8 +96,6 @@ final class AppStore {
     var expandedNoteIDs: Set<UUID> = []
     /// A note started by clicking the Notes area, kept only once something is typed into it.
     var draftNoteID: UUID?
-    /// The Merged group starts collapsed each launch; its state is kept only in memory.
-    var mergedGroupIsExpanded = false
     var loadingDetails: Set<String> = []
     var accessoryResults: [UUID: AccessoryResult] = [:]
     var focusNoteID: UUID?
@@ -106,7 +116,6 @@ final class AppStore {
     }
     var onDetach: ((UUID) -> Void)?
     var onDelete: ((UUID) -> Void)?
-    var onShowBoard: (() -> Void)?
     var onAppearanceChange: (() -> Void)?
     var onBoardLevelChange: (() -> Void)?
     var onRestoreWindows: (() -> Void)?

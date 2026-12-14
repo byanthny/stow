@@ -311,6 +311,57 @@ struct GitHubTests {
         }
     }
 
+    @Test func listsBringTheLatestReviewStatesAndReadThemWithoutChangingTheRequestCount() async throws {
+        func states(_ values: [String], total: Int? = nil, commit: String = "head-sha") -> GraphQLValue {
+            .object([
+                "totalCount": .integer(total ?? values.count),
+                "nodes": .array(
+                    values.map { .object(["state": .string($0), "commit": .object(["oid": .string(commit)])]) }),
+            ])
+        }
+        let earlier = GraphQLValue.object([
+            "totalCount": .integer(2),
+            "nodes": .array([
+                .object(["state": .string("APPROVED"), "commit": .object(["oid": .string("earlier-sha")])]),
+                .object(["state": .string("CHANGES_REQUESTED"), "commit": .object(["oid": .string("earlier-sha")])]),
+            ]),
+        ])
+        let cases: [(GraphQLValue?, String?, [String]?)] = [
+            (states(["APPROVED", "COMMENTED"]), "head-sha", ["APPROVED", "COMMENTED"]),
+            (states([]), "head-sha", []),
+            (states(["APPROVED"], total: 11), "head-sha", nil),
+            (.object(["totalCount": .integer(1), "nodes": .array([.object([:])])]), "head-sha", nil),
+            (.null, "head-sha", nil),
+            (nil, "head-sha", nil),
+            // An approval of an earlier commit doesn't count; a request for changes still does.
+            (earlier, "head-sha", ["CHANGES_REQUESTED"]),
+            (states(["APPROVED"], commit: "earlier-sha"), "head-sha", []),
+            (
+                .object(["totalCount": .integer(1), "nodes": .array([.object(["state": .string("APPROVED")])])]),
+                "head-sha", nil
+            ),
+            (states(["APPROVED"]), nil, nil),
+        ]
+        for (reviews, head, expected) in cases {
+            var node: [String: GraphQLValue] = [:]
+            if let reviews { node["latestOpinionatedReviews"] = reviews }
+            if let head { node["headRefOid"] = .string(head) }
+            let transport = ScriptedTransport([
+                .init("StowViewer", try encoded(updatingNode(try fixture(), node))),
+                .init("StowReviewRequests", emptySearch),
+            ])
+            let result = try await GHClient(transport: transport).refresh(pins: [], previous: [])
+            #expect(result.isComplete)
+            let card = try #require(result.snapshots.first)
+            #expect(card.latestReviewStates == expected)
+            #expect(card.readinessIsComplete)
+            #expect(await transport.count == 2)
+            let list = try #require(await transport.queries.first)
+            #expect(list.contains("latestOpinionatedReviews(first:10) { totalCount nodes { state commit { oid } } }"))
+            #expect(list.contains("headRefOid"))
+        }
+    }
+
     @Test func reviewRequestSearchAsksForTwentyFiveAPageAndFollowsEveryPage() async throws {
         // Twelve pages of 25.
         let pages = 12
@@ -461,6 +512,200 @@ struct GitHubTests {
         let byID = try #require(await transport.queries.last)
         #expect(byID.contains("StowPinned"))
         #expect(byID.contains(#"name:"fixture""#))
+        #expect(await transport.count == 3)
+    }
+
+    /// Someone else's pull request as the reviewed search returns it, with your latest review and its newest commit.
+    private func reviewedPullRequest(
+        _ number: Int, review: String? = "2026-01-03T00:00:00Z", commit: String? = "2026-01-04T00:00:00Z"
+    )
+        throws -> GraphQLValue
+    {
+        try pullRequest(
+            "widgets", number,
+            [
+                "author": .object(["login": .string("octocat")]),
+                "repository": .object(["name": .string("widgets"), "owner": .object(["login": .string("octo-org")])]),
+                "viewerLatestReview": review.map { .object(["submittedAt": .string($0)]) } ?? .null,
+                "commits": .object([
+                    "nodes": .array(commit.map { [.object(["commit": .object(["committedDate": .string($0)])])] } ?? [])
+                ]),
+            ])
+    }
+
+    @Test func theReviewedSearchAddsOneRequestOnlyWhenAsked() async throws {
+        let off = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", emptySearch),
+        ])
+        let without = try await GHClient(transport: off).refresh(
+            pins: [], previous: [], expectedViewerLogin: nil, includeReviewed: false)
+        #expect(without.isComplete)
+        #expect(await off.count == 2)
+        #expect(await off.queries.allSatisfy { !$0.contains("reviewed-by") })
+
+        let on = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", emptySearch),
+            .init("StowReviewed", try search([try reviewedPullRequest(7)])),
+        ])
+        let with = try await GHClient(transport: on).refresh(
+            pins: [], previous: [], expectedViewerLogin: nil, includeReviewed: true)
+        #expect(with.isComplete)
+        #expect(await on.count == 3)
+        let queries = await on.queries
+        let unchanged = await off.queries
+        #expect(Array(queries.prefix(2)) == unchanged, "Other requests are unchanged")
+        let reviewed = try #require(queries.last)
+        #expect(reviewed.contains(#"search(query:"is:pr is:open reviewed-by:@me -author:@me", type:ISSUE, first:25,"#))
+        #expect(
+            reviewed.contains(
+                "viewerLatestReview { submittedAt } commits(last:1) { nodes { commit { committedDate } } }"))
+        #expect(queries.dropLast().allSatisfy { !$0.contains("viewerLatestReview") && !$0.contains("commits(") })
+        let card = try #require(with.snapshots.first { $0.reference.repository == "widgets" })
+        #expect(card.isReviewedByViewer == true)
+        #expect(card.viewerLatestReviewAt == Date(timeIntervalSince1970: 1_767_398_400))
+        #expect(card.newestCommitAt == Date(timeIntervalSince1970: 1_767_484_800))
+        #expect(card.isUpdatedSinceViewerReview)
+        #expect(classify(card) == .init(section: .watching, reason: .watching))
+        let authored = try #require(with.snapshots.first { $0.reference.repository == "fixture" })
+        #expect(authored.isReviewedByViewer == nil)
+    }
+
+    @Test func theReviewedSearchPagesLikeTheReviewRequestSearch() async throws {
+        let first = json(
+            #"{"data":{"search":{"issueCount":30,"nodes":[],"pageInfo":{"hasNextPage":true,"endCursor":"reviewed-2"}}}}"#
+        )
+        let transport = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", emptySearch),
+            .init("StowReviewed", first),
+            .init("StowReviewed", try search([try reviewedPullRequest(7)]), cursor: "reviewed-2"),
+        ])
+        let result = try await GHClient(transport: transport).refresh(
+            pins: [], previous: [], expectedViewerLogin: nil, includeReviewed: true)
+        #expect(result.isComplete)
+        #expect(result.snapshots.contains { $0.isReviewedByViewer == true })
+        #expect(await transport.count == 4)
+    }
+
+    @Test func knownReviewedCardsTheSearchReturnsNeedNoRequestOfTheirOwn() async throws {
+        let transport = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", emptySearch),
+            .init("StowReviewed", try search([try reviewedPullRequest(7)])),
+        ])
+        let previous = [
+            PullRequestSnapshot(
+                reference: .init(owner: "octo-org", repository: "widgets", number: 7), title: "Synthetic widget")
+        ]
+        let result = try await GHClient(transport: transport).refresh(
+            pins: [], previous: previous, expectedViewerLogin: nil, includeReviewed: true)
+        #expect(result.isComplete)
+        #expect(result.snapshots.first { $0.id == previous[0].id }?.isReviewedByViewer == true)
+        #expect(await transport.count == 3)
+    }
+
+    @Test func aDirectRequestStillWinsOverTheReviewedSearch() async throws {
+        let direct = GraphQLValue.object([
+            "nodes": .array([
+                .object([
+                    "requestedReviewer": .object([
+                        "__typename": .string("User"), "id": .string("viewer-synthetic"),
+                        "login": .string("synthetic-viewer"),
+                    ])
+                ])
+            ]),
+            "pageInfo": .object(["hasNextPage": .bool(false), "endCursor": .null]),
+        ])
+        var requested = try reviewedPullRequest(7).object
+        requested["reviewRequests"] = direct
+        requested.removeValue(forKey: "viewerLatestReview")
+        requested.removeValue(forKey: "commits")
+        let transport = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", try search([.object(requested)])),
+            .init("StowReviewed", try search([try reviewedPullRequest(7)])),
+        ])
+        let result = try await GHClient(transport: transport).refresh(
+            pins: [], previous: [], expectedViewerLogin: nil, includeReviewed: true)
+        let card = try #require(result.snapshots.first { $0.reference.repository == "widgets" })
+        #expect(card.hasDirectReviewRequest == true)
+        #expect(card.isReviewedByViewer == true)
+        #expect(card.newestCommitAt != nil)
+        #expect(classify(card) == .init(section: .needsYou, reason: .reviewRequested))
+        #expect(await transport.count == 3)
+    }
+
+    @Test func theReviewedSearchNeverChangesReadinessOrWhenTheStateWasObserved() async throws {
+        let node = try reviewedPullRequest(7)
+        let requests = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", try search([node])),
+        ])
+        let before = try await GHClient(transport: requests).refresh(pins: [], previous: [])
+        let old = try #require(before.snapshots.first { $0.reference.repository == "widgets" })
+        #expect(old.isReviewedByViewer == nil)
+        let reviewed = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", emptySearch),
+            .init("StowReviewed", try search([node])),
+        ])
+        let after = try await GHClient(transport: reviewed).refresh(
+            pins: [], previous: before.snapshots, expectedViewerLogin: nil, includeReviewed: true)
+        let card = try #require(after.snapshots.first { $0.id == old.id })
+        #expect(card.isReviewedByViewer == true)
+        #expect(card.readinessIsComplete == old.readinessIsComplete)
+        #expect(card.isStale == old.isStale)
+        #expect(card.observedStateSince == old.observedStateSince)
+    }
+
+    @Test func anUnfinishedReviewedSearchKeepsTheMarkWithoutItsDates() async throws {
+        let ref = PullRequestReference(owner: "octo-org", repository: "widgets", number: 7)
+        var old = PullRequestSnapshot(reference: ref, title: "Synthetic widget")
+        old.isReviewedByViewer = true
+        old.viewerLatestReviewAt = Date(timeIntervalSince1970: 1_767_398_400)
+        old.newestCommitAt = Date(timeIntervalSince1970: 1_767_484_800)
+        let failed = json(
+            #"{"data":{"search":null},"errors":[{"type":"INTERNAL","message":"Synthetic search failure"}]}"#, exit: 1)
+        let transport = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", emptySearch),
+            .init("StowReviewed", failed), .init("StowPinned", try pinned([try reviewedPullRequest(7)])),
+        ])
+        let result = try await GHClient(transport: transport).refresh(
+            pins: [], previous: [old], expectedViewerLogin: nil, includeReviewed: true)
+        #expect(!result.isComplete)
+        let card = try #require(result.snapshots.first { $0.id == ref.id })
+        #expect(card.isReviewedByViewer == true)
+        #expect(card.viewerLatestReviewAt == nil && card.newestCommitAt == nil)
+        #expect(classify(card).reason == .watching)
+        #expect(await transport.count == 4)
+    }
+
+    @Test func turningTheReviewedSearchOffDropsReviewedOnlyCardsOnTheNextRefresh() async throws {
+        let on = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", emptySearch),
+            .init("StowReviewed", try search([try reviewedPullRequest(7)])),
+        ])
+        let first = try await GHClient(transport: on).refresh(
+            pins: [], previous: [], expectedViewerLogin: nil, includeReviewed: true)
+        let cards = reconcileSnapshots(previous: [], incoming: first.snapshots, pins: [], now: first.fetchedAt)
+        #expect(cards.contains { $0.reference.repository == "widgets" })
+
+        // Turned off, the next refresh starts without the reviewed-only card, so no list or by-ID read brings it back.
+        let previous = droppingReviewedOnlyCards(cards, pins: [])
+        let off = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", emptySearch),
+        ])
+        let next = try await GHClient(transport: off).refresh(
+            pins: [], previous: previous, expectedViewerLogin: nil, includeReviewed: false)
+        #expect(next.isComplete)
+        #expect(await off.count == 2)
+        let after = reconcileSnapshots(previous: previous, incoming: next.snapshots, pins: [], now: next.fetchedAt)
+        #expect(after.map(\.reference.repository) == ["fixture"])
+    }
+
+    @Test func theCoordinatorPassesTheReviewedSearchOn() async throws {
+        let transport = ScriptedTransport([
+            .init("StowViewer", try encoded(fixture())), .init("StowReviewRequests", emptySearch),
+            .init("StowReviewed", emptySearch),
+        ])
+        let coordinator = RefreshCoordinator(client: GHClient(transport: transport))
+        let result = try await coordinator.refresh(pins: [], previous: [], includeReviewed: true)
+        #expect(result.isComplete)
         #expect(await transport.count == 3)
     }
 

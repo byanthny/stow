@@ -31,6 +31,7 @@ extension AppState {
         // Only the person at this Mac turns things on; a backup never does.
         result.ghExecutablePath = local.ghExecutablePath
         result.githubEnabled = local.githubEnabled
+        result.keepsReviewedPullRequests = local.keepsReviewedPullRequests
         // Accessory configuration travels, but each one comes back off until it is enabled here.
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         return result
@@ -40,6 +41,7 @@ extension AppState {
     public func preparedForArrival() -> AppState {
         var result = self
         result.githubEnabled = false
+        result.keepsReviewedPullRequests = false
         result.ghExecutablePath = nil
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         return result

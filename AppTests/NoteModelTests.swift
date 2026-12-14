@@ -38,9 +38,8 @@ final class NoteModelTests: XCTestCase {
             typingNotifies { _ = DetachedNoteLauncher(note: launcher, clock: store.clock) {}.body },
             "A detached note's row")
         let linkedCard = PRCard(
-            store: store, pr: card, isPinned: false, isExpanded: true, isLoading: false, reviewBadge: nil,
-            notes: [linked])
-        XCTAssertFalse(typingNotifies { _ = linkedCard.body }, "A card listing another note")
+            store: store, pr: card, isPinned: false, isExpanded: true, isLoading: false, reviewBadge: nil)
+        XCTAssertFalse(typingNotifies { _ = linkedCard.body }, "A card with another note under it")
         XCTAssertFalse(typingNotifies { _ = board.body }, "The board")
         XCTAssertFalse(typingNotifies { _ = board.notesSection }, "The board's note list")
         XCTAssertFalse(typingNotifies { _ = NotesHeading(store: store) }, "The Notes header")
@@ -199,7 +198,7 @@ final class NoteModelTests: XCTestCase {
 
         let views = Flag()
         let collapsedCard = PRCard(
-            store: store, pr: card, isPinned: false, isExpanded: false, isLoading: false, reviewBadge: nil, notes: [])
+            store: store, pr: card, isPinned: false, isExpanded: false, isLoading: false, reviewBadge: nil)
         withObservationTracking {
             _ = board.body
             _ = board.notesSection

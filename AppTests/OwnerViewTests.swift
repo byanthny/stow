@@ -17,11 +17,13 @@ final class OwnerViewTests: XCTestCase {
         let (store, client) = try await startStore(cards: [review, waiting, pinned]) { $0.pins = [pinned.reference] }
         await store.refresh()
         XCTAssertEqual(store.cards(in: .needsYou).map(\.id), [review.id])
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [pinned.id, waiting.id], "Pinned cards come first")
+        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [waiting.id])
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id], "A pinned card from someone else is watched")
 
         store.setOwnerSelection(OwnerSelection(["acme"]))
         XCTAssertEqual(store.cards(in: .needsYou).map(\.id), [review.id], "Owners match ignoring case")
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [pinned.id], "A pinned card shows whatever the selection")
+        XCTAssertTrue(store.cards(in: .waiting).isEmpty)
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id], "A pinned card shows whatever the selection")
         XCTAssertTrue(store.showsOwnerControl)
         XCTAssertEqual(
             store.ownerSummaries,
@@ -39,7 +41,7 @@ final class OwnerViewTests: XCTestCase {
         await store.refresh()
         XCTAssertEqual(store.githubMessage, "Synthetic incomplete-data warning")
         XCTAssertEqual(Set(store.base.pullRequests.map(\.id)), [review.id, waiting.id, pinned.id])
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [pinned.id])
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id])
         // Dismissing still applies to every card, shown or not.
         store.dismiss(waiting.reference)
         XCTAssertEqual(store.ownerSummaries.map(\.cardCount), [1, 1])
@@ -83,7 +85,8 @@ final class OwnerViewTests: XCTestCase {
             $0.pullRequests = [whileOpen(cards[7])]
         }
         await store.refresh()
-        let sections: [AttentionSection] = [.needsYou, .waiting]
+        let sections: [AttentionSection] = [.needsYou, .waiting, .watching]
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id], "A pinned card from someone else is watched")
         var everything: [AttentionSection: [PullRequestSnapshot]] = [:]
         var reasons: [String: AttentionReason] = [:]
         for section in sections {
@@ -92,11 +95,13 @@ final class OwnerViewTests: XCTestCase {
                 reasons[card.id] = classify(card, isPinned: store.base.pins.contains(card.reference)).reason
             }
         }
-        // The merged card sits in the Merged group under Waiting, still classified as Merged.
+        // The merged card sits in the Merged section, still classified as Merged.
         let merged = store.mergedCards
         XCTAssertEqual(merged.map(\.reference.number), [8])
         for card in merged { reasons[card.id] = classify(card).reason }
         XCTAssertEqual(reasons.count, cards.count)
+        let listed = sections.flatMap { store.cards(in: $0) } + merged
+        XCTAssertEqual(listed.count, cards.count, "Each card is in exactly one section")
         XCTAssertEqual(
             Set(reasons.values),
             [
@@ -177,7 +182,8 @@ final class OwnerViewTests: XCTestCase {
         // Adding an owner shows its cards at once and refreshes; so does taking one out.
         refreshes = await client.refreshes
         store.setOwnerSelection(OwnerSelection(["acme", "beta"]))
-        XCTAssertEqual(Set(store.cards(in: .waiting).map(\.id)), [acme.id, beta.id, pinned.id])
+        XCTAssertEqual(Set(store.cards(in: .waiting).map(\.id)), [acme.id, beta.id])
+        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id])
         refreshed = await waitUntil { await client.refreshes > refreshes && !store.isRefreshing }
         XCTAssertTrue(refreshed)
         refreshes = await client.refreshes
@@ -225,16 +231,20 @@ final class OwnerViewTests: XCTestCase {
         let store = session.store
         XCTAssertEqual(session.noteWindows[detached.id]?.isVisible, true)
 
+        // Notes on listed cards sit under them; the beta card is filtered out, so its notes are in Notes.
+        XCTAssertEqual(store.boardNotes.underCards[acme.id]?.map(\.id), [acmeNote.id])
+        XCTAssertEqual(store.boardNotes.underCards[pinned.id]?.map(\.id), [pinnedNote.id])
         // Off by default: the selection never hides notes.
-        XCTAssertEqual(store.visibleNotes.map(\.id), notes.map(\.id))
-        XCTAssertEqual(NotesHeading(store: store), NotesHeading(count: 5, hiddenCount: 0))
+        XCTAssertEqual(store.visibleNotes.map(\.id), [standalone.id, betaNote.id, detached.id])
+        XCTAssertEqual(NotesHeading(store: store), NotesHeading(count: 3, hiddenCount: 0))
         XCTAssertNil(NotesHeading(store: store).detail)
 
         store.setHidesNotesForHiddenOwners(true)
-        // Standalone notes always show, and so do notes on pinned cards, which show whatever the selection.
-        XCTAssertEqual(store.visibleNotes.map(\.id), [standalone.id, acmeNote.id, pinnedNote.id])
-        XCTAssertEqual(NotesHeading(store: store), NotesHeading(count: 3, hiddenCount: 2))
+        // Standalone notes always show, and so do notes on cards the board lists.
+        XCTAssertEqual(store.visibleNotes.map(\.id), [standalone.id])
+        XCTAssertEqual(NotesHeading(store: store), NotesHeading(count: 1, hiddenCount: 2))
         XCTAssertEqual(NotesHeading(store: store).detail, "2 hidden")
+        XCTAssertEqual(store.boardNotes.underCards[pinned.id]?.map(\.id), [pinnedNote.id])
         // Hiding a board note keeps the note, and a detached note's window stays open.
         XCTAssertEqual(store.snapshot().notes.map(\.id), notes.map(\.id))
         XCTAssertEqual(session.noteWindows[detached.id]?.isVisible, true)
@@ -244,18 +254,141 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertTrue(persisted.boardLayout.hidesNotesForHiddenOwners)
         XCTAssertEqual(persisted.notes.count, notes.count)
 
-        // All organizations hides nothing.
+        // All organizations hides nothing, and the beta card lists its notes under it.
         store.setOwnerSelection(OwnerSelection())
-        XCTAssertEqual(store.visibleNotes.map(\.id), notes.map(\.id))
+        XCTAssertEqual(store.boardNotes.underCards[beta.id]?.map(\.id), [betaNote.id, detached.id])
+        XCTAssertEqual(store.visibleNotes.map(\.id), [standalone.id])
         XCTAssertNil(NotesHeading(store: store).detail)
-        // Without GitHub there is no owner control to show the filter, so it hides nothing.
+        // Without GitHub there are no cards and no owner control, so every note is in Notes.
         store.setOwnerSelection(OwnerSelection(["acme"]))
-        XCTAssertEqual(store.visibleNotes.count, 3)
+        XCTAssertEqual(store.visibleNotes.count, 1)
         store.setGitHubEnabled(false)
         XCTAssertEqual(store.visibleNotes.map(\.id), notes.map(\.id))
     }
 
-    func testMergedAndClosedCardsGroupUnderWaitingUnlessPinned() async throws {
+    func testANoteFollowsItsCardAndOpensTheSectionThatHoldsIt() async throws {
+        let newer = card("acme", "app", 1, "Synthetic newer card")
+        let older = card("acme", "kit", 2, "Synthetic older card")
+        let (store, _) = try await startStore(cards: [newer, older]) { state in
+            state.pullRequests = [newer, older]
+            state.collapsedSections = ["waiting", "notes"]
+            state.boardLayout.visiblePullRequests = 1
+        }
+        let id = store.addNote(reference: older.reference)
+        XCTAssertEqual(store.boardNotes.underCards[older.id]?.map(\.id), [id])
+        XCTAssertTrue(store.visibleNotes.isEmpty)
+        XCTAssertEqual(store.sectionID(holding: id), "waiting")
+        XCTAssertFalse(store.sectionIsCollapsed("waiting"), "Adding the note opens the section with its card")
+        XCTAssertTrue(store.sectionIsCollapsed("notes"))
+        XCTAssertEqual(store.focusNoteID, id)
+
+        // A card with notes always shows and, like a pinned one, takes the room before Show more.
+        func listed(keeping: Set<String>) -> [String] {
+            SectionCards(
+                store.cards(in: .waiting), layout: store.base.boardLayout, pins: [], keeping: keeping, expanded: false
+            ).groups.flatMap { $0.cards.map(\.id) }
+        }
+        XCTAssertEqual(listed(keeping: []), [newer.id])
+        XCTAssertEqual(listed(keeping: Set(store.boardNotes.underCards.keys)), [older.id])
+
+        // Once the card leaves the board, the note moves to Notes and focusing it opens Notes.
+        store.dismiss(older.reference)
+        XCTAssertNil(store.boardNotes.underCards[older.id])
+        XCTAssertEqual(store.visibleNotes.map(\.id), [id])
+        store.requestFocus(id)
+        XCTAssertFalse(store.sectionIsCollapsed("notes"))
+    }
+
+    func testNotesOnWatchedAndMergedCardsOpenTheirSections() async throws {
+        let watched = card("beta", "kit", 3, "Synthetic watched card")
+        var merged = card("acme", "app", 4, "Synthetic merged card")
+        merged.state = "MERGED"
+        let (store, _) = try await startStore(cards: [watched, merged]) { state in
+            state.pins = [watched.reference]
+            state.pullRequests = [watched, whileOpen(merged)]
+            state.collapsedSections = ["watching"]
+        }
+        await store.refresh()
+        let onWatched = store.addNote(reference: watched.reference)
+        XCTAssertEqual(store.boardNotes.underCards[watched.id]?.map(\.id), [onWatched])
+        XCTAssertEqual(store.sectionID(holding: onWatched), "watching")
+        XCTAssertFalse(store.sectionIsCollapsed("watching"), "Adding the note opens Watching")
+        let onMerged = store.addNote(reference: merged.reference)
+        XCTAssertEqual(store.boardNotes.underCards[merged.id]?.map(\.id), [onMerged])
+        XCTAssertEqual(store.sectionID(holding: onMerged), "merged")
+        XCTAssertFalse(store.sectionIsCollapsed("merged"), "Adding the note opens Merged")
+        XCTAssertEqual(store.base.expandedSections, ["merged"])
+    }
+
+    func testTurningOffReviewedPullRequestsDropsThemAtOnce() async throws {
+        var reviewed = card("acme", "app", 1, "Synthetic reviewed card")
+        reviewed.isReviewedByViewer = true
+        var requested = card("acme", "lib", 2, "Synthetic review request", reviewRequested: true)
+        requested.isReviewedByViewer = true
+        let (store, _) = try await startStore(cards: [reviewed, requested]) { state in
+            state.pullRequests = [reviewed, requested]
+            state.keepsReviewedPullRequests = true
+        }
+        XCTAssertEqual(store.base.pullRequests.map(\.id), [reviewed.id, requested.id])
+        store.setKeepsReviewedPullRequests(false)
+        XCTAssertEqual(store.base.pullRequests.map(\.id), [requested.id], "A card asking for your review stays")
+    }
+
+    func testNoteMovesSkipHiddenNotesAndSurviveARestart() async throws {
+        let beta = card("beta", "lib", 2, "Synthetic beta card")
+        let first = Note(markdown: "Synthetic first note")
+        let hidden = Note(markdown: "Synthetic hidden beta note", pullRequest: beta.reference)
+        let second = Note(markdown: "Synthetic second note")
+        let third = Note(markdown: "Synthetic third note", isDetached: true)
+        let (store, _) = try await startStore(cards: [beta]) { state in
+            state.notes = [first, hidden, second, third]
+            state.pullRequests = [beta]
+            state.ownerSelection = OwnerSelection(["acme"])
+            state.boardLayout.hidesNotesForHiddenOwners = true
+        }
+        XCTAssertEqual(store.visibleNotes.map(\.id), [first.id, second.id, third.id])
+        store.moveNote(second.id, .up)
+        XCTAssertEqual(store.notes.map(\.id), [second.id, first.id, hidden.id, third.id], "The hidden note stays")
+        store.moveNote(third.id, .top)
+        XCTAssertEqual(store.visibleNotes.map(\.id), [third.id, second.id, first.id])
+        store.moveNote(third.id, .down)
+        store.moveNote(first.id, onto: third.id)
+        XCTAssertEqual(store.visibleNotes.map(\.id), [second.id, first.id, third.id])
+        XCTAssertEqual(store.notes.map(\.id), [second.id, first.id, third.id, hidden.id])
+        // New notes still start at the top.
+        let added = store.addNote("Synthetic new note")
+        XCTAssertEqual(store.visibleNotes.first?.id, added)
+
+        let saved = await store.flush()
+        XCTAssertTrue(saved)
+        let persisted = try await StateRepository(url: store.stateURL).load()
+        XCTAssertEqual(persisted.notes.map(\.id), [added, second.id, first.id, third.id, hidden.id])
+    }
+
+    func testPastingAWebAddressWithTextMakesALinkedNoteAndCopyWithLinkAddsIt() async throws {
+        let (store, _) = try await startStore(cards: [])
+        store.pasteOutsideEditor("https://example.com/spec\nRead before standup.")
+        let note = try XCTUnwrap(store.notes.first)
+        XCTAssertEqual(note.markdown, "Read before standup.")
+        XCTAssertEqual(note.link, .web(try XCTUnwrap(WebLink("https://example.com/spec"))))
+        XCTAssertEqual(store.visibleNotes.map(\.id), [note.id])
+
+        let pasteboard = NSPasteboard(name: .init("stow.tests.\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        store.copyWithLink(note.id, to: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Read before standup.\n\nhttps://example.com/spec")
+
+        store.setLink(note.id, to: nil)
+        XCTAssertNil(note.link)
+        store.copyWithLink(note.id, to: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), "Read before standup.")
+        let saved = await store.flush()
+        XCTAssertTrue(saved)
+        let persisted = try await StateRepository(url: store.stateURL).load()
+        XCTAssertNil(persisted.notes.first?.link)
+    }
+
+    func testMergedAndClosedCardsGoToMergedUnlessPinned() async throws {
         func terminal(_ owner: String, _ number: Int, _ state: String) -> PullRequestSnapshot {
             var snapshot = card(owner, "app", number, "Synthetic \(state.lowercased()) card \(number)")
             snapshot.state = state
@@ -275,17 +408,19 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertEqual(store.mergedCards.map { classify($0).reason }, [.merged, .closed])
         XCTAssertTrue(store.cards(in: .needsYou).isEmpty)
 
-        // Collapsed at first, and only in memory: the saved collapsed sections never name the group.
-        XCTAssertTrue(store.sectionIsCollapsed(AppStore.mergedGroupID))
-        store.toggleSection(AppStore.mergedGroupID)
-        XCTAssertFalse(store.sectionIsCollapsed(AppStore.mergedGroupID))
+        // Collapsed at first; opening it is saved.
+        let mergedID = BoardLayout.Section.merged.rawValue
+        XCTAssertTrue(store.sectionIsCollapsed(mergedID))
+        store.toggleSection(mergedID)
+        XCTAssertFalse(store.sectionIsCollapsed(mergedID))
         XCTAssertTrue(store.base.collapsedSections.isEmpty)
         let saved = await store.flush()
         XCTAssertTrue(saved)
         let persisted = try await StateRepository(url: store.stateURL).load()
-        XCTAssertTrue(persisted.collapsedSections.isEmpty)
+        XCTAssertEqual(persisted.expandedSections, [mergedID])
+        XCTAssertFalse(persisted.sectionIsCollapsed(mergedID))
 
-        // Dismissing takes a card out at once; with none left, the group hides.
+        // Dismissing takes a card out at once; with none left, the section hides.
         store.dismiss(merged.reference)
         XCTAssertEqual(store.mergedCards.map(\.id), [closed.id])
         store.dismiss(closed.reference)
@@ -395,7 +530,11 @@ final class OwnerViewTests: XCTestCase {
     }
 
     func testPinnedCardsMoveFirst() async throws {
-        let cards = (1...5).map { card("acme", "app", $0, "Synthetic card \($0)") }
+        let cards = (1...5).map {
+            var authored = card("acme", "app", $0, "Synthetic card \($0)")
+            authored.isViewerAuthor = true
+            return authored
+        }
         let (store, _) = try await startStore(cards: cards)
         await store.refresh()
         XCTAssertEqual(store.cards(in: .waiting).map(\.reference.number), [1, 2, 3, 4, 5])

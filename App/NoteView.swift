@@ -84,6 +84,21 @@ struct NoteView: View {
                         Button("Remove pull request link") { store.unlinkPullRequest(note.id) }
                     }
                     .accessibilityAction(named: "Remove pull request link") { store.unlinkPullRequest(note.id) }
+            } else if case .web(let web) = note.link {
+                Button {
+                    AppStore.openLink(web.url)
+                } label: {
+                    Label(web.displayName, systemImage: "link").font(theme.font(size: 10)).lineLimit(1)
+                        .truncationMode(.middle)
+                }.buttonStyle(.plain).foregroundStyle(.stowMuted)
+                    .padding(.horizontal, 12).padding(.top, 3)
+                    .help(web.url.absoluteString)
+                    .contextMenu {
+                        Button("Open link") { AppStore.openLink(web.url) }
+                        Button("Remove link") { store.setLink(note.id, to: nil) }
+                    }
+                    .accessibilityAction(named: "Remove link") { store.setLink(note.id, to: nil) }
+                    .accessibilityIdentifier("note.webLink")
             }
 
             // This view redraws when the note's text changes, external edits included.
@@ -140,7 +155,8 @@ struct NoteView: View {
     }
 }
 
-/// The ⋯ menu offers the sample accessory only once it is on in Settings, or already on for this note.
+/// The ⋯ menu, built as it opens: links, moves within Notes, and the sample accessory once it is on in Settings or
+/// already on for this note.
 private struct NoteActionsMenu: View {
     let store: AppStore
     let note: NoteModel
@@ -148,27 +164,67 @@ private struct NoteActionsMenu: View {
     @Environment(\.stowTheme) private var theme
 
     var body: some View {
-        let menu = actions
-        if !menu.isEmpty {
-            PullDownMenu(
-                symbol: "ellipsis", sections: menu, label: "Note actions",
-                identifier: "note.actions", tint: theme.color(.muted), symbolSize: detached ? 13 : 9,
-                symbolWeight: detached ? .regular : .medium
-            ).fixedSize()
-        }
+        let appearance = theme.appKitAppearance
+        PullDownMenu(
+            symbol: "ellipsis", provider: { actions(appearance: appearance) }, label: "Note actions",
+            identifier: "note.actions", tint: theme.color(.muted), symbolSize: detached ? 13 : 9,
+            symbolWeight: detached ? .regular : .medium
+        ).fixedSize()
     }
 
-    private var actions: [[PullDownMenu.Item]] {
-        var sections: [[PullDownMenu.Item]] = []
-        if note.pullRequest != nil {
-            sections.append([.init(title: "Remove pull request link") { store.unlinkPullRequest(note.id) }])
+    private func actions(appearance: NSAppearance?) -> [[PullDownMenu.Item]] {
+        let id = note.id
+        var links: [PullDownMenu.Item] = []
+        switch note.link {
+        case nil:
+            links.append(
+                .init(title: "Add link…") {
+                    if let link = AddLinkPrompt.run(appearance: appearance) { store.setLink(id, to: link) }
+                })
+        case .pullRequest: links.append(.init(title: "Remove pull request link") { store.unlinkPullRequest(id) })
+        case .web, .moduleItem: links.append(.init(title: "Remove link") { store.setLink(id, to: nil) })
         }
-        let sampleOnHere = store.sampleEnabled(noteID: note.id)
+        if note.link?.url != nil { links.append(.init(title: "Copy with link") { store.copyWithLink(id) }) }
+        var sections = [links]
+        let listed = store.visibleNotes.map(\.id)
+        if !detached, let index = listed.firstIndex(of: id), listed.count > 1 {
+            var moves: [PullDownMenu.Item] = []
+            if index > 0 {
+                moves.append(.init(title: "Move Up") { store.moveNote(id, .up) })
+                moves.append(.init(title: "Move to Top") { store.moveNote(id, .top) })
+            }
+            if index + 1 < listed.count { moves.append(.init(title: "Move Down") { store.moveNote(id, .down) }) }
+            sections.append(moves)
+        }
+        let sampleOnHere = store.sampleEnabled(noteID: id)
         if sampleOnHere || store.sampleEnabled() {
             let title = sampleOnHere ? "Disable sample accessory" : "Enable sample accessory"
-            sections.append([.init(title: title) { store.toggleSample(noteID: note.id) }])
+            sections.append([.init(title: title) { store.toggleSample(noteID: id) }])
         }
         return sections
+    }
+}
+
+/// Add link…: asks for a web address or a pull request link, and says why an address can't be used.
+enum AddLinkPrompt {
+    /// Asks until the person enters a usable address or cancels. Returns nil when cancelled.
+    @MainActor static func run(appearance: NSAppearance?) -> NoteLink? {
+        var address = ""
+        var problem: String?
+        while true {
+            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+            field.stringValue = address
+            field.placeholderString = "https://"
+            field.setAccessibilityLabel("Web address")
+            field.setAccessibilityIdentifier("note.addLink.address")
+            let choice = StowAlert.run(
+                "Add link", problem ?? "Enter a web page or pull request address for this note.",
+                buttons: ["Add", "Cancel"], accessory: field, appearance: appearance)
+            guard choice == 0 else { return nil }
+            address = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let link = NoteLink(address: address) { return link }
+            problem = "Enter an address that starts with https:// or http://, without a user name or password."
+        }
     }
 }
 
@@ -186,7 +242,7 @@ struct DetachedNoteLauncher: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
                     HStack(spacing: 6) {
-                        if let reference = note.pullRequest { Text(verbatim: reference.displayName) }
+                        if let link = note.link { Text(verbatim: link.label) }
                         MinuteAge(clock: clock) { now in Text("Edited \(note.updatedAt.shortAge(relativeTo: now))") }
                     }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
                 }
@@ -247,7 +303,7 @@ struct CollapsedNoteRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
                         HStack(spacing: 6) {
-                            if let reference = note.pullRequest { Text(verbatim: reference.displayName) }
+                            if let link = note.link { Text(verbatim: link.label) }
                             MinuteAge(clock: store.clock) { now in
                                 Text("Edited \(note.updatedAt.shortAge(relativeTo: now))")
                             }

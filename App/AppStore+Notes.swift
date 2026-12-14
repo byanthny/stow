@@ -1,10 +1,19 @@
-import Foundation
+import AppKit
 import StowCore
 
+/// Where the board shows the notes: under cards by card ID, in the Notes section, or hidden by an owner filter.
+struct BoardNotes {
+    var underCards: [String: [NoteModel]] = [:]
+    var listed: [NoteModel] = []
+    var hiddenCount = 0
+}
+
 extension AppStore {
-    @discardableResult func addNote(_ markdown: String = "", reference: PullRequestReference? = nil) -> UUID {
+    @discardableResult func addNote(
+        _ markdown: String = "", reference: PullRequestReference? = nil, link: NoteLink? = nil
+    ) -> UUID {
         discardEmptyDraft()
-        let note = NoteModel(Note(markdown: markdown, pullRequest: reference))
+        let note = NoteModel(Note(markdown: markdown, pullRequest: reference, link: link))
         notes.insert(note, at: 0)
         requestFocus(note.id)
         changed()
@@ -47,12 +56,11 @@ extension AppStore {
         if focusNoteID == id { focusNoteID = nil }
     }
 
+    /// Opens the note in the section that holds it.
     func requestFocus(_ id: UUID) {
         expandNote(id)
-        if base.collapsedSections.contains("notes") {
-            base.collapsedSections.removeAll { $0 == "notes" }
-            changed()
-        }
+        let section = sectionID(holding: id)
+        if sectionIsCollapsed(section) { toggleSection(section) }
         focusNoteID = id
         focusRequestID = UUID()
     }
@@ -87,6 +95,38 @@ extension AppStore {
         guard let note = note(id), note.pullRequest != nil else { return }
         note.pullRequest = nil
         changed()
+    }
+
+    /// Links the note to a page or pull request, or with nil makes it a standalone note.
+    func setLink(_ id: UUID, to link: NoteLink?) {
+        guard let note = note(id), note.link != link else { return }
+        note.link = link
+        changed()
+    }
+
+    /// Moves a note past its neighbor in the Notes section, or to its top.
+    func moveNote(_ id: UUID, _ move: NoteMove) {
+        reorderNotes(noteOrder(notes.map(\.id), moving: id, move, listed: visibleNotes.map(\.id)))
+    }
+
+    /// Moves a note dropped onto another note to that note's place.
+    func moveNote(_ id: UUID, onto target: UUID) {
+        reorderNotes(noteOrder(notes.map(\.id), moving: id, onto: target))
+    }
+
+    /// The Notes section lists notes in `notes` order, which is also the order they're saved in.
+    private func reorderNotes(_ order: [UUID]) {
+        guard order != notes.map(\.id) else { return }
+        let models = Dictionary(uniqueKeysWithValues: notes.map { ($0.id, $0) })
+        notes = order.compactMap { models[$0] }
+        changed()
+    }
+
+    /// Copies the note's text with its link's address after it.
+    func copyWithLink(_ id: UUID, to pasteboard: NSPasteboard = .general) {
+        guard let note = note(id) else { return }
+        pasteboard.clearContents()
+        pasteboard.setString(textWithLink(note.markdown, link: note.link), forType: .string)
     }
 
     func closeDetachedNote(_ id: UUID) {
@@ -132,6 +172,7 @@ extension AppStore {
         case .pin(let reference, let note):
             pin(reference)
             if let note, !note.isEmpty { addNote(note, reference: reference) }
+        case .linkedNote(let link, let note): addNote(note, link: .web(link))
         case .note(let markdown): addNote(markdown)
         }
     }

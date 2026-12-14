@@ -27,6 +27,16 @@ public func droppingExpiredTerminalCards(
     }
 }
 
+/// The cards that stay without the reviewed search: all but unpinned ones it brought that aren't requested of you.
+public func droppingReviewedOnlyCards(_ cards: [PullRequestSnapshot], pins: [PullRequestReference])
+    -> [PullRequestSnapshot]
+{
+    let pinnedIDs = Set(pins.map(\.id))
+    return cards.filter {
+        $0.isReviewedByViewer != true || pinnedIDs.contains($0.id) || $0.hasDirectReviewRequest == true
+    }
+}
+
 /// Missing results are stale observations, not proof that a pull request has vanished.
 public func reconcileSnapshots(
     previous: [PullRequestSnapshot], incoming: [PullRequestSnapshot],
@@ -71,8 +81,11 @@ public func reconcileSnapshots(
         // A provider timestamp cannot establish when this app first observed a terminal state.
         result.terminalObservedAt = result.isTerminal ? old?.terminalObservedAt ?? now : nil
         let currentClassification = classify(result, isPinned: pinnedIDs.contains(id))
-        if let old, classify(old, isPinned: pinnedIDs.contains(id)) == currentClassification {
-            result.observedStateSince = old.observedStateSince
+        // Like a pin, the reviewed search never changes when the state was observed.
+        var compared = old
+        compared?.isReviewedByViewer = result.isReviewedByViewer
+        if let compared, classify(compared, isPinned: pinnedIDs.contains(id)) == currentClassification {
+            result.observedStateSince = compared.observedStateSince
         } else {
             result.observedStateSince = now
         }

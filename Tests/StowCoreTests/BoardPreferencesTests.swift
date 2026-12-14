@@ -61,11 +61,11 @@ final class BoardPreferencesTests: XCTestCase {
         return try decoder.decode(AppState.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
-    func testBoardLayoutDefaultsToNeedsYouNotesWaitingWithThreeCards() throws {
+    func testBoardLayoutDefaultsToNeedsYouNotesWaitingWatchingMergedWithThreeCards() throws {
         var legacy = try encodedObject(fixture())
         legacy.removeValue(forKey: "boardLayout")
         let layout = try decoded(legacy).boardLayout
-        XCTAssertEqual(layout.order, [.needsYou, .notes, .waiting])
+        XCTAssertEqual(layout.order, [.needsYou, .notes, .waiting, .watching, .merged])
         XCTAssertEqual(layout.visiblePullRequests, 3)
         XCTAssertTrue(layout.notesStartCollapsed)
         XCTAssertTrue(layout.showsTitle)
@@ -84,18 +84,75 @@ final class BoardPreferencesTests: XCTestCase {
             "oneNoteOpenAtATime": false,
         ]
         let layout = try decoded(object).boardLayout
-        XCTAssertEqual(layout.order, [.waiting, .needsYou, .notes])
+        XCTAssertEqual(layout.order, [.waiting, .watching, .merged, .needsYou, .notes])
         XCTAssertEqual(layout.shownPullRequests(of: 40, expanded: false), 40, "0 shows every card")
+    }
+
+    func testOlderLayoutsGetWatchingAndMergedRightAfterWaiting() throws {
+        let older: [[String]: [BoardLayout.Section]] = [
+            ["needsYou", "notes", "waiting"]: [.needsYou, .notes, .waiting, .watching, .merged],
+            ["waiting", "notes", "needsYou"]: [.waiting, .watching, .merged, .notes, .needsYou],
+            ["notes", "waiting", "needsYou"]: [.notes, .waiting, .watching, .merged, .needsYou],
+            ["merged", "needsYou", "notes", "waiting"]: [.merged, .needsYou, .notes, .waiting, .watching],
+            ["watching", "needsYou", "notes", "waiting"]: [.watching, .merged, .needsYou, .notes, .waiting],
+        ]
+        for (names, expected) in older {
+            var object = try encodedObject(fixture())
+            object["boardLayout"] = ["order": names]
+            XCTAssertEqual(try decoded(object).boardLayout.order, expected, "\(names)")
+        }
+    }
+
+    func testMergedStartsCollapsedAndRemembersBeingOpened() throws {
+        var state = fixture()
+        XCTAssertTrue(state.sectionIsCollapsed("merged"))
+        XCTAssertFalse(state.sectionIsCollapsed("watching"))
+        state.toggleSection("merged")
+        state.toggleSection("watching")
+        XCTAssertFalse(state.sectionIsCollapsed("merged"))
+        XCTAssertTrue(state.sectionIsCollapsed("watching"))
+        XCTAssertEqual(state.expandedSections, ["merged"])
+        XCTAssertEqual(state.collapsedSections, ["watching"])
+
+        var restored = try decoded(encodedObject(state))
+        XCTAssertFalse(restored.sectionIsCollapsed("merged"))
+        XCTAssertTrue(restored.sectionIsCollapsed("watching"))
+        restored.toggleSection("merged")
+        XCTAssertTrue(restored.sectionIsCollapsed("merged"))
+        XCTAssertNil(
+            try encodedObject(restored)["expandedSections"], "Nothing is written while every such section is shut")
+
+        let original = fixture()
+        for value: Any in [42, "merged", ["merged", 42]] {
+            var object = try encodedObject(original)
+            object["expandedSections"] = value
+            let damaged = try decoded(object)
+            XCTAssertTrue(damaged.sectionIsCollapsed("merged"), "\(value)")
+            XCTAssertEqual(damaged.notes, original.notes, "\(value)")
+        }
+    }
+
+    func testMergedsPlaceSurvivesARestart() throws {
+        var state = fixture()
+        state.boardLayout.move(.merged, by: -1)
+        state.boardLayout.move(.merged, by: -1)
+        XCTAssertEqual(state.boardLayout.order, [.needsYou, .notes, .merged, .waiting, .watching])
+        let restored = try decoded(encodedObject(state)).boardLayout
+        XCTAssertEqual(restored.order, [.needsYou, .notes, .merged, .waiting, .watching])
     }
 
     func testBoardLayoutMovesOnePlaceAndCapsCardsUntilExpanded() {
         var layout = BoardLayout()
         layout.move(.notes, by: -1)
-        XCTAssertEqual(layout.order, [.notes, .needsYou, .waiting])
+        XCTAssertEqual(layout.order, [.notes, .needsYou, .waiting, .watching, .merged])
         layout.move(.notes, by: -1)
-        XCTAssertEqual(layout.order, [.notes, .needsYou, .waiting], "The first section cannot move up")
+        XCTAssertEqual(
+            layout.order, [.notes, .needsYou, .waiting, .watching, .merged], "The first section cannot move up")
         layout.move(.needsYou, by: 5)
-        XCTAssertEqual(layout.order, [.notes, .waiting, .needsYou], "Moves go one place at a time")
+        XCTAssertEqual(layout.order, [.notes, .waiting, .needsYou, .watching, .merged], "Moves go one place at a time")
+        layout.move(.merged, by: 1)
+        XCTAssertEqual(
+            layout.order, [.notes, .waiting, .needsYou, .watching, .merged], "The last section cannot move down")
         XCTAssertEqual(layout.shownPullRequests(of: 8, expanded: false), 3)
         XCTAssertEqual(layout.shownPullRequests(of: 2, expanded: false), 2)
         XCTAssertEqual(layout.shownPullRequests(of: 8, expanded: true), 8)

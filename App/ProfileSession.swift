@@ -62,7 +62,6 @@ final class ProfileSession: NSObject, NSWindowDelegate {
             self?.noteWindows.removeValue(forKey: id)?.orderOut(nil)
             self?.applySettingsLevel()
         }
-        store.onShowBoard = { [weak self] in self?.showBoard() }
         store.onAppearanceChange = { [weak self] in self?.applyWindowAppearance() }
         store.onBoardLevelChange = { [weak self] in self?.applyBoardLevel() }
         store.onRestoreWindows = { [weak self] in self?.restoreWindows() }
