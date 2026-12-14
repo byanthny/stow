@@ -677,6 +677,28 @@ final class AppearanceIntegrationTests: XCTestCase {
         XCTAssertTrue(linked.contains("Enable sample accessory"))
     }
 
+    func testNoteColorMenuSetsTheColorAndItIsSaved() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
+        let id = store.addNote("Synthetic note")
+        let model = try XCTUnwrap(store.note(id))
+        let (window, buttons) = hostPullDowns(NoteView(store: store, note: model) {}.themed(by: store.theme))
+        defer { window.close() }
+        let menu = try XCTUnwrap(buttons.first { $0.accessibilityLabel() == "Note actions" }?.menu)
+        menu.delegate?.menuNeedsUpdate?(menu)
+        let colors = try XCTUnwrap(menu.items.first { $0.title == "Color" }?.submenu)
+        XCTAssertEqual(colors.items.map(\.title), ["None", "Yellow", "Orange", "Pink", "Purple", "Blue", "Green"])
+        XCTAssertEqual(colors.items.filter { $0.state == .on }.map(\.title), ["None"])
+
+        colors.performActionForItem(at: try XCTUnwrap(colors.items.firstIndex { $0.title == "Blue" }))
+
+        XCTAssertEqual(model.color, .blue)
+        XCTAssertEqual(store.snapshot().notes.first { $0.id == id }?.color, .blue)
+        store.setColor(id, to: nil)
+        XCTAssertNil(model.color)
+    }
+
     func testReduceTransparencyFollowsTheSystemBeforeThePostReturns() {
         let system = SystemReduceTransparency()
         let theme = ThemeController(readsReduceTransparency: { system.isOn })

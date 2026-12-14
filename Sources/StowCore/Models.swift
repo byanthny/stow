@@ -47,12 +47,14 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
     public var isDetached: Bool
     public var isAlwaysOnTop: Bool
     public var frame: WindowFrame?
+    /// Nil uses the theme's note color.
+    public var color: NoteColor?
     public var createdAt: Date
     public var updatedAt: Date
     /// A `pullRequest` takes the place of `link`.
     public init(
         id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil, link: NoteLink? = nil,
-        isDetached: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil,
+        isDetached: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil, color: NoteColor? = nil,
         createdAt: Date = .now, updatedAt: Date = .now
     ) {
         self.id = id
@@ -61,6 +63,7 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
         self.isDetached = isDetached
         self.isAlwaysOnTop = isAlwaysOnTop
         self.frame = frame
+        self.color = color
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -328,6 +331,12 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedKeepsReviewedPullRequests = newValue ? true : nil }
     }
     private var storedKeepsReviewedPullRequests: Bool?
+    /// Task-list lines in notes show boxes to tick. Older versions drop it when they save.
+    public var showsChecklists: Bool {
+        get { storedShowsChecklists ?? false }
+        set { storedShowsChecklists = newValue ? true : nil }
+    }
+    private var storedShowsChecklists: Bool?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -338,6 +347,7 @@ public struct AppState: Codable, Equatable, Sendable {
         case storedReviewSeenAt = "reviewSeenAt"
         case storedExpandedSections = "expandedSections"
         case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
+        case storedShowsChecklists = "showsChecklists"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -373,6 +383,7 @@ public struct AppState: Codable, Equatable, Sendable {
         // A missing or unreadable value reads as off.
         keepsReviewedPullRequests =
             (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
+        showsChecklists = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsChecklists)) == true
     }
 }
 
