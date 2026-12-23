@@ -5,7 +5,7 @@ Work through this queue in order. These are future tasks, not authorization to p
 ## Next
 
 - [x] Give a note one of six colors from the row of colors in its ⋯ menu. The color mixes into the theme only as far as the text stays readable, on the board and in the note's own window (0.7.0, 2026-12-14).
-- [x] Checklists in notes, on until you turn them off: task-list lines show as boxes to click, Return continues task lists, bullets, and numbered lists, **Edit → Checklist** and **Mark as checked** work from the keyboard, and a folded note shows how many items are done (0.7.0, 2026-12-14).
+- [x] Checklists in notes, on until you turn them off: task-list lines show as boxes to click, `[]` at a line start becomes `- [ ] `, Return continues task lists, bullets, and numbered lists, **Edit → Checklist** and **Mark as checked** work from the keyboard, and a folded note shows how many items are done (0.7.0, 2026-12-14).
 - [x] Settings → Desktop, each off by default: open at login, a menu bar item with New note, Show board, and recent notes, and a quick-note shortcut that opens a note in its own window from any app (0.7.0, 2026-12-14).
 - [x] Notes about a pull request sit under its card, move to Notes when the card leaves, and are counted in the section header (0.6.0, 2026-12-14).
 - [x] Notes link to any web page through Add link… or a pasted address followed by text, and Copy with link copies the text with the address (0.6.0, 2026-12-14).
