@@ -119,6 +119,25 @@ final class ChecklistIntegrationTests: XCTestCase {
             model.markdown, "- [ ] Milk\n- [ ] Eggs\n1. One\n- Bread\n\n", "Outside a list, Return breaks the line")
     }
 
+    func testKeysTypeListsAndBoxesAsInTheApp() async throws {
+        let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
+        let id = store.addNote("")
+        let model = try XCTUnwrap(store.note(id))
+        let (window, editor) = try await hostedNote(store: store, model: model)
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(editor)
+
+        try type("- Milk", into: editor)
+        XCTAssertEqual(model.markdown, "- Milk", "Key presses reach the note")
+        try type("\r", into: editor)
+        XCTAssertEqual(model.markdown, "- Milk\n- ", "Return starts the next bullet")
+        try type("[] Eggs\r", into: editor)
+        XCTAssertEqual(model.markdown, "- Milk\n- [ ] Eggs\n- [ ] ", "A box gets its space; a typed one is dropped")
+        try type("\r* Tea\r", into: editor)
+        XCTAssertEqual(model.markdown, "- Milk\n- [ ] Eggs\n* Tea\n* ", "Return ends a list on an empty item")
+    }
+
     func testReturnDropsAnInlinePredictionAndContinuesTheList() async throws {
         let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
         let id = store.addNote("- Milk")
@@ -166,6 +185,19 @@ final class ChecklistIntegrationTests: XCTestCase {
             return editor?.textLayoutManager != nil && editor?.string == model.markdown
         }
         return (window, try XCTUnwrap(editor))
+    }
+
+    /// Presses a key for each character of `text`, Return for `\r`, as the keyboard does.
+    private func type(_ text: String, into editor: NoteTextView) throws {
+        for character in text {
+            let key = String(character)
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: editor.window?.windowNumber ?? 0, context: nil, characters: key,
+                    charactersIgnoringModifiers: key, isARepeat: false, keyCode: key == "\r" ? 36 : 0))
+            editor.keyDown(with: event)
+        }
     }
 
     /// A plain click on the first `text` in `editor`, sent only when it lands on a box. Returns whether it did.

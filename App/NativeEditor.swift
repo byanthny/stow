@@ -505,6 +505,22 @@ final class NoteTextView: NSTextView {
         super.mouseDown(with: event)
     }
 
+    /// Typing `]` to close a box writes a standard `- [ ] ` with its space, while checklists are on.
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        let typed = (string as? String) ?? (string as? NSAttributedString)?.string
+        let selection = selectedRange()
+        if showsChecklists, let typed, !hasMarkedText(), selection.length == 0,
+            replacementRange.location == NSNotFound || NSEqualRanges(replacementRange, selection),
+            let edit = Checklist.typingEdit(in: self.string, at: selection.location, typing: typed)
+        {
+            if !edit.replacement.isEmpty || edit.range.length > 0 {
+                super.insertText(edit.replacement, replacementRange: edit.range)
+            }
+            return
+        }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
     /// The task-list box whose brackets lie under `point`, in this view's coordinates.
     func checklistBox(at point: NSPoint) -> NSRange? {
         guard let storage = textStorage else { return nil }

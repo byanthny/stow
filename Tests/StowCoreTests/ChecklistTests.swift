@@ -58,6 +58,38 @@ final class ChecklistTests: XCTestCase {
         XCTAssertEqual(off["showsChecklists"] as? Bool, false)
     }
 
+    func testClosingABoxWritesAStandardItemWithItsSpace() throws {
+        func typed(_ source: String) throws -> String {
+            let location = (source as NSString).length
+            return try applied(Checklist.typingEdit(in: source, at: location, typing: "]"), to: source)
+        }
+        XCTAssertEqual(try typed("["), "- [ ] ")
+        XCTAssertEqual(try typed("[ "), "- [ ] ")
+        XCTAssertEqual(try typed("-["), "- [ ] ")
+        XCTAssertEqual(try typed("- ["), "- [ ] ")
+        XCTAssertEqual(try typed("- [ "), "- [ ] ")
+        XCTAssertEqual(try typed("  * [x"), "  * [x] ")
+        XCTAssertEqual(try typed("Milk\n1.["), "Milk\n1. [ ] ")
+        let edit = try XCTUnwrap(Checklist.typingEdit(in: "-[", at: 2, typing: "]"))
+        XCTAssertEqual(edit.selection, NSRange(location: 6, length: 0), "The caret lands after the space")
+        let before = try XCTUnwrap(Checklist.typingEdit(in: "-[ Milk", at: 2, typing: "]"))
+        XCTAssertEqual(before.replacement, "- [ ]", "Text after the box keeps its own space")
+        XCTAssertNil(Checklist.typingEdit(in: "Milk [", at: 6, typing: "]"), "Only at a line's start")
+        XCTAssertNil(Checklist.typingEdit(in: "- [y", at: 4, typing: "]"))
+        XCTAssertNil(Checklist.typingEdit(in: "- [", at: 3, typing: "x"))
+        XCTAssertNil(Checklist.typingEdit(in: "```\n- [", at: 7, typing: "]"), "Fenced code stays as typed")
+    }
+
+    func testASpaceRightAfterAnItemsSpaceIsDropped() {
+        let dropped = Checklist.typingEdit(in: "- [ ] ", at: 6, typing: " ")
+        XCTAssertEqual(dropped?.replacement, "")
+        XCTAssertEqual(dropped?.range, NSRange(location: 6, length: 0))
+        XCTAssertNil(Checklist.typingEdit(in: "- [ ] Milk", at: 10, typing: " "))
+        XCTAssertNotNil(Checklist.typingEdit(in: "- [ ] \nMilk", at: 6, typing: " "), "Later lines don't matter")
+        XCTAssertNil(Checklist.typingEdit(in: "- [ ] x", at: 6, typing: " "), "Text after the caret keeps the space")
+        XCTAssertNil(Checklist.typingEdit(in: "- ", at: 2, typing: " "))
+    }
+
     func testProgressCountsTickedItems() {
         XCTAssertNil(Checklist.progress(in: "Plain note\n- a list"))
         let progress = Checklist.progress(in: "- [x] a\n- [ ] b\n- [X] c\n```\n- [x] code\n```")

@@ -117,6 +117,38 @@ public enum Checklist {
     /// The box's text after a click.
     public static func toggledBox(_ item: Item) -> String { item.isChecked ? "[ ]" : "[x]" }
 
+    /// Typing `]` to close a box at a line's start writes `- [ ] ` with its space; a space after that is dropped.
+    public static func typingEdit(in source: String, at location: Int, typing typed: String) -> Edit? {
+        let text = source as NSString
+        guard typed == "]" || typed == " ", location <= text.length else { return nil }
+        let lineStart = text.lineRange(for: NSRange(location: location, length: 0)).location
+        let before = NSRange(location: lineStart, length: location - lineStart)
+        var lineEnd = location
+        while lineEnd < text.length, ![0x0A, 0x0D].contains(text.character(at: lineEnd)) { lineEnd += 1 }
+        let edit: Edit
+        if typed == " " {
+            guard lineEnd == location, spaceAfterBoxPattern.firstMatch(in: source, range: before) != nil
+            else { return nil }
+            let caret = NSRange(location: location, length: 0)
+            edit = Edit(range: caret, replacement: "", selection: caret)
+        } else {
+            let line = (text.substring(with: before) + "]") as NSString
+            guard let match = closedBoxPattern.firstMatch(
+                in: line as String, range: NSRange(location: 0, length: line.length))
+            else { return nil }
+            func part(_ index: Int, or fallback: String) -> String {
+                match.range(at: index).location == NSNotFound ? fallback : line.substring(with: match.range(at: index))
+            }
+            let spaced = lineEnd > location && [0x20, 0x09].contains(text.character(at: location))
+            let replacement = part(1, or: "") + part(2, or: "-") + " [" + part(3, or: " ") + "]" + (spaced ? "" : " ")
+            let end = lineStart + (replacement as NSString).length
+            edit = Edit(range: before, replacement: replacement, selection: NSRange(location: end, length: 0))
+        }
+        let lineRange = NSRange(location: lineStart, length: lineEnd - lineStart)
+        let blocks = MarkdownCode.spans(in: source).filter { $0.kind == .block }.map(\.range)
+        return isInside(lineRange, blocks) ? nil : edit
+    }
+
     /// One item on `line`, or nil.
     static func item(in text: NSString, line: NSRange) -> Item? {
         guard let match = taskPattern.firstMatch(in: text as String, range: line) else { return nil }
@@ -194,4 +226,8 @@ public enum Checklist {
     static let taskPattern = regex(#"^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)(\[[ xX]\])(?:([ \t])|$)"#)
     private static let listPattern = regex(#"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+"#)
     private static let indentPattern = regex(#"^[ \t]*"#)
+    /// Indent, an optional marker, and a box being closed, such as `[]`, `-[ ]`, or `1. [x]`.
+    private static let closedBoxPattern = regex(#"^([ \t]*)(?:([-*+]|\d{1,9}[.)])[ \t]*)?\[([ xX])?\]$"#)
+    /// An item's box and the one space after it, with nothing typed after them yet.
+    private static let spaceAfterBoxPattern = regex(#"^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\] $"#)
 }
