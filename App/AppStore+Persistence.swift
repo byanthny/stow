@@ -1,6 +1,5 @@
 import AppKit
 import StowCore
-import StowExtensions
 
 extension AppStore {
     func watchNotesFolder() async {
@@ -237,10 +236,11 @@ extension AppStore {
         isRestoringBackup = true
         sessionGeneration += 1
         cancelDetails()
-        if let moduleHost { await moduleHost.cancel(moduleID: GitHubModuleID.module, instanceID: githubInstanceID) }
-        moduleHost = nil
+        for (id, run) in moduleRuns {
+            await modules.cancel(moduleID: id, instanceID: run.instanceID)
+            run.isRefreshing = false
+        }
         githubClient = nil
-        isRefreshing = false
         for task in accessoryRuns.values { task.cancel() }
         accessoryRuns.removeAll()
         accessoryTokens.removeAll()
@@ -262,12 +262,7 @@ extension AppStore {
             let backup = folder.appendingPathComponent("pre-restore-\(UUID().uuidString).stowbackup")
             try DataTransferFiles.writePrivateAtomically(StowBackup.encode(snapshot()), to: backup)
             // A received backup never chooses this Mac's GitHub CLI or turns GitHub access on.
-            var restored = replacement.keepingMachineLocalSettings(from: base)
-            for index in restored.pullRequests.indices {
-                restored.pullRequests[index].markStale()
-                restored.pullRequests[index].readinessIsComplete = false
-            }
-            let result = try await repository.restore(restored)
+            let result = try await repository.restore(replacement.keepingMachineLocalSettings(from: base))
             sessionGeneration += 1
             cancelDetails()
             for task in accessoryRuns.values { task.cancel() }
@@ -275,7 +270,7 @@ extension AppStore {
             accessoryTokens.removeAll()
             accessoryResults.removeAll()
             adopt(result.state)
-            memoryOnlyPullRequests = []
+            for run in moduleRuns.values { run.forget() }
             deletedNoteIDs.removeAll()
             conflictNoteIDs.removeAll()
             noteFileMessage = nil

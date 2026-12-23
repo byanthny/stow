@@ -186,7 +186,7 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertTrue(store.moduleSections.isEmpty, "Sample cards are off by default")
         store.setSampleCards(enabled: true)
         await store.refreshModules()
-        XCTAssertEqual(store.moduleSections.map(\.spec.title), ["Sample cards"])
+        XCTAssertEqual(store.moduleSections.map(\.title), ["Sample cards"])
         XCTAssertEqual(store.moduleSections.first?.cards.count, 3)
         store.setSampleCardCount(5)
         await store.refreshModules()
@@ -195,7 +195,7 @@ final class AppIntegrationTests: XCTestCase {
         store.setSampleCards(enabled: false)
         XCTAssertTrue(store.moduleSections.isEmpty)
         await store.refreshModules()
-        XCTAssertTrue(store.moduleCards.isEmpty, "A module that's off shows no cards")
+        XCTAssertTrue(store.boardCards.isEmpty, "A module that's off shows no cards")
     }
 
     func testDetachedCloseHideReopenAndExplicitDelete() async throws {

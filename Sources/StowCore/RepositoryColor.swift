@@ -13,15 +13,9 @@ public enum RepositoryColor {
     /// Colors already chosen, by repository and surface.
     static let chosen = BoundedCache<Key, String>(limit: 256)
 
-    /// A `#RRGGBB` color for the reference's repository that reads at 4.5:1 or better on `surface`.
-    public static func hex(for reference: PullRequestReference, onSurface surface: String) -> String {
-        let key = Key(repository: "\(reference.owner)/\(reference.repository)".lowercased(), surface: surface)
-        return chosen.value(for: key) { hex(forRepository: key.repository, onSurface: surface) }
-    }
-
-    /// A `#RRGGBB` color for a module card's accent key, chosen as for a repository of that name.
-    public static func hex(forKey key: String, onSurface surface: String) -> String {
-        let key = Key(repository: key.lowercased(), surface: surface)
+    /// A `#RRGGBB` color for a repository, such as "example/desktop", that reads at 4.5:1 or better on `surface`.
+    public static func hex(forKey repository: String, onSurface surface: String) -> String {
+        let key = Key(repository: repository.lowercased(), surface: surface)
         return chosen.value(for: key) { hex(forRepository: key.repository, onSurface: surface) }
     }
 

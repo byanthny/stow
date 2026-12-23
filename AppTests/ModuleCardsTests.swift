@@ -1,0 +1,159 @@
+import Foundation
+import StowCore
+import StowGitHub
+import XCTest
+
+@testable import Stow
+
+/// The board's cards as a module draws them from what the profile saved: when they say something about now, and what
+/// refreshes, details, pins and dismissals change. Synthetic state in temporary folders and a synthetic client.
+@MainActor
+final class ModuleCardsTests: XCTestCase {
+    private let ready = PullRequestSnapshot(
+        reference: .init(owner: "acme", repository: "app", number: 1), title: "Synthetic ready card",
+        isViewerAuthor: true, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN",
+        reviewDecision: "APPROVED", checksState: "SUCCESS", checksKnown: true, readinessIsComplete: true)
+
+    func testCardsSayReadyOnlyOnceARefreshConfirmsThem() async throws {
+        let (store, client) = try await startStore()
+        var card = try XCTUnwrap(store.boardCards.first?.card)
+        XCTAssertEqual(card.title, "Synthetic ready card", "Saved cards show before the first refresh")
+        XCTAssertTrue(card.isStale)
+        XCTAssertNotEqual(card.status?.headline, "Ready to merge")
+        XCTAssertNil(card.outline)
+
+        await store.refresh()
+        card = try XCTUnwrap(store.boardCards.first?.card)
+        XCTAssertFalse(card.isStale)
+        XCTAssertEqual(card.status?.headline, "Ready to merge")
+        let saved = store.base.pullRequests
+
+        await client.set(failure: .requestFailed)
+        await store.refresh()
+        card = try XCTUnwrap(store.boardCards.first?.card)
+        XCTAssertTrue(card.isStale)
+        XCTAssertNotEqual(card.status?.headline, "Ready to merge")
+        XCTAssertNotNil(store.github.message)
+        XCTAssertEqual(store.base.pullRequests, saved, "A failed refresh keeps the last good cards")
+
+        await client.set(failure: nil)
+        await store.refresh()
+        XCTAssertEqual(store.boardCards.first?.card.status?.headline, "Ready to merge")
+        XCTAssertNil(store.github.message)
+    }
+
+    func testTurningGitHubOffAndOnAgainWaitsForARefresh() async throws {
+        let (store, client) = try await startStore()
+        await store.refresh()
+        store.setGitHubEnabled(false)
+        XCTAssertTrue(store.boardCards.isEmpty, "A module that's off shows no cards")
+        await client.hold()
+        store.setGitHubEnabled(true)
+        XCTAssertEqual(store.boardCards.map(\.card.isStale), [true])
+        await client.release()
+        let refreshed = await waitUntil { store.boardCards.map(\.card.isStale) == [false] }
+        XCTAssertTrue(refreshed)
+    }
+
+    func testDetailsThatArriveDuringARefreshStay() async throws {
+        let (store, client) = try await startStore()
+        await client.hold()
+        let refresh = Task { await store.refresh() }
+        let holding = await waitUntil { await client.isHolding }
+        XCTAssertTrue(holding)
+        store.toggleDetails(ready.reference)
+        let fetched = await waitUntil { store.loadingDetails.isEmpty }
+        XCTAssertTrue(fetched)
+        XCTAssertEqual(store.boardCards.first?.card.details?.blocks.first?.rows.map(\.label), ["build"])
+        await client.release()
+        await refresh.value
+        XCTAssertEqual(store.boardCards.first?.card.details?.blocks.first?.rows.map(\.label), ["build"])
+        XCTAssertEqual(store.base.pullRequests.first?.details?.checks.map(\.name), ["build"])
+    }
+
+    func testAPinWithNoCardShowsItsNameAndIsRemovedAgain() async throws {
+        let (store, client) = try await startStore()
+        await client.set(failure: .requestFailed)
+        let reference = PullRequestReference(owner: "beta", repository: "lib", number: 2)
+        store.dismiss(reference)
+        store.pin(reference)
+        let card = try XCTUnwrap(store.boardCards.first { $0.id == reference.item })
+        XCTAssertEqual(card.card.title, reference.displayName)
+        XCTAssertTrue(card.isPinned)
+        XCTAssertEqual(store.base.pins, [reference])
+        XCTAssertEqual(store.base.dismissedIDs, [], "Pinning brings a dismissed card back")
+        store.togglePin(reference)
+        XCTAssertEqual(store.base.pins, [])
+    }
+
+    func testDismissedCardsKeepTheirTitlesWhileGitHubIsOff() async throws {
+        let (store, _) = try await startStore()
+        store.dismiss(ready.reference)
+        store.base.dismissedIDs.append("github.com/acme/app/99")
+        XCTAssertTrue(store.boardCards.isEmpty)
+        store.setGitHubEnabled(false)
+        XCTAssertEqual(store.dismissedCards.map(\.title), ["Synthetic ready card", "github.com/acme/app/99"])
+        store.restoreDismissal(ready.reference.item)
+        XCTAssertEqual(store.dismissedCards.map(\.title), ["github.com/acme/app/99"])
+        store.setGitHubEnabled(true)
+        XCTAssertEqual(store.boardCards.map(\.card.title), ["Synthetic ready card"])
+    }
+
+    // MARK: helpers
+
+    /// A started store with GitHub on and the ready card saved, answered by a client that holds it too.
+    private func startStore() async throws -> (AppStore, ReadyClient) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StowCards-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let stateURL = folder.appendingPathComponent("state.json")
+        var state = AppState()
+        state.githubEnabled = true
+        state.pullRequests = [ready]
+        try await StateRepository(url: stateURL).save(state)
+        let client = ReadyClient(card: ready)
+        let store = AppStore(stateURL: stateURL, githubClient: client, accessoryProviders: [])
+        await store.start()
+        addTeardownBlock { @MainActor in store.stop() }
+        return (store, client)
+    }
+
+    private func waitUntil(_ predicate: @MainActor () async -> Bool) async -> Bool {
+        for _ in 0..<500 {
+            if await predicate() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+}
+
+/// Answers with one card, after a hold when asked to.
+private actor ReadyClient: GitHubClient {
+    let card: PullRequestSnapshot
+    private var failure: GitHubError?
+    private var holds = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    init(card: PullRequestSnapshot) { self.card = card }
+
+    var isHolding: Bool { !held.isEmpty }
+    func set(failure: GitHubError?) { self.failure = failure }
+    func hold() { holds = true }
+    func release() {
+        holds = false
+        for continuation in held { continuation.resume() }
+        held.removeAll()
+    }
+
+    func refresh(pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String?)
+        async throws -> GitHubRefreshResult
+    {
+        if holds { await withCheckedContinuation { held.append($0) } }
+        if let failure { throw failure }
+        return .init(viewerLogin: "synthetic-viewer", snapshots: [card])
+    }
+
+    func details(for reference: PullRequestReference) async throws -> PullRequestDetails {
+        PullRequestDetails(checks: [CheckSummary(name: "build", state: "SUCCESS")])
+    }
+}

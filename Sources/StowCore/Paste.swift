@@ -22,9 +22,11 @@ extension PullRequestReference {
             let ownerRange = Range(match.range(at: 1), in: candidate),
             let repoRange = Range(match.range(at: 2), in: candidate),
             let numberRange = Range(match.range(at: 3), in: candidate),
-            let number = Int(candidate[numberRange]), number > 0
+            let number = Int(candidate[numberRange]), (1...Int(Int32.max)).contains(number)
         else { return nil }
         let repository = String(candidate[repoRange])
+        // GitHub allows 39 characters in an owner and 100 in a repository.
+        guard candidate[ownerRange].count <= 100, repository.count <= 100 else { return nil }
         guard repository != ".", repository != ".." else { return nil }
         return .init(owner: String(candidate[ownerRange]), repository: repository, number: number)
     }

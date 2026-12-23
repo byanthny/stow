@@ -57,6 +57,24 @@ public struct Timestamp: Codable, Equatable, Sendable {
     }
 }
 
+/// A count on a card's state line, such as its unresolved conversations, and what others added to it.
+public struct CardBadge: Codable, Equatable, Sendable {
+    public var count: Int
+    /// What the count is in words, such as "2 unresolved conversations".
+    public var label: String
+    /// When others last added something. The host counts those since the card was last seen as new.
+    public var additions: [Date]
+    /// One addition's noun, such as "comment".
+    public var additionNoun: String
+
+    public init(count: Int, label: String, additions: [Date] = [], additionNoun: String = "item") {
+        self.count = count
+        self.label = label
+        self.additions = additions
+        self.additionNoun = additionNoun
+    }
+}
+
 /// What the host offers on a card.
 public struct CardActions: Codable, Equatable, Sendable {
     public var pin: Bool
@@ -92,7 +110,9 @@ public struct ModuleCard: Codable, Equatable, Sendable, Identifiable {
     public var status: StatusLine?
     public var indicator: Indicator?
     public var timestamp: Timestamp?
+    /// True when the module couldn't refresh the card, so it shows what was last read.
     public var isStale: Bool
+    public var badge: CardBadge?
     public var outline: ModuleOutline?
     /// Picks the eyebrow's accent color; cards with the same key share it.
     public var accentKey: String?
@@ -100,16 +120,22 @@ public struct ModuleCard: Codable, Equatable, Sendable, Identifiable {
     /// Shown for the card while its section is collapsed.
     public var summary: String?
     public var facts: [Timestamp]
+    /// The card opens to show its details, facts and links.
     public var hasDetails: Bool
+    /// The details last fetched, or nil when there are none yet.
+    public var details: ModuleDetails?
     public var actions: CardActions
     public var links: [CardLink]
+    /// Kept with the pin when the card is pinned, so the module can find the item again.
+    public var pinData: JSONValue?
 
     public init(
         id: String, sectionID: String, eyebrow: [TextRun] = [], title: String, link: String? = nil,
         status: StatusLine? = nil, indicator: Indicator? = nil, timestamp: Timestamp? = nil, isStale: Bool = false,
-        outline: ModuleOutline? = nil, accentKey: String? = nil, facetValues: [String: String] = [:],
-        summary: String? = nil, facts: [Timestamp] = [], hasDetails: Bool = false, actions: CardActions = .init(),
-        links: [CardLink] = []
+        badge: CardBadge? = nil, outline: ModuleOutline? = nil, accentKey: String? = nil,
+        facetValues: [String: String] = [:], summary: String? = nil, facts: [Timestamp] = [],
+        hasDetails: Bool = false, details: ModuleDetails? = nil, actions: CardActions = .init(),
+        links: [CardLink] = [], pinData: JSONValue? = nil
     ) {
         self.id = id
         self.sectionID = sectionID
@@ -120,14 +146,17 @@ public struct ModuleCard: Codable, Equatable, Sendable, Identifiable {
         self.indicator = indicator
         self.timestamp = timestamp
         self.isStale = isStale
+        self.badge = badge
         self.outline = outline
         self.accentKey = accentKey
         self.facetValues = facetValues
         self.summary = summary
         self.facts = facts
         self.hasDetails = hasDetails
+        self.details = details
         self.actions = actions
         self.links = links
+        self.pinData = pinData
     }
 }
 
@@ -178,6 +207,25 @@ public struct ModuleState: Codable, Equatable, Sendable {
     }
 }
 
+/// What a module keeps between calls: state the host saves, and memory it drops when the app quits.
+public struct ModuleData: Codable, Equatable, Sendable {
+    public var state: ModuleState
+    public var memory: JSONValue
+
+    public init(state: ModuleState = .init(), memory: JSONValue = .object([:])) {
+        self.state = state
+        self.memory = memory
+    }
+}
+
+/// Something the host changed that a module's data may have to follow.
+public enum ModuleChange: Codable, Equatable, Sendable {
+    /// Its settings, pins or facet selections; the request holds the new ones.
+    case configuration, pins, facetSelections
+    /// Details the module fetched, by item ID.
+    case details([String: JSONValue])
+}
+
 /// A pinned item, with the data the module attached when it was pinned.
 public struct ModulePin: Codable, Equatable, Sendable {
     public var itemID: String
@@ -195,23 +243,25 @@ public struct ModuleRequest: Codable, Equatable, Sendable {
     public var revision: UInt64
     public var requestedAt: Date
     public var configuration: JSONValue
-    public var state: ModuleState
+    public var data: ModuleData
     public var pins: [ModulePin]
     public var facetSelections: [String: [String]]
+    /// The account the profile uses.
     public var expectedIdentity: ModuleIdentity?
-    /// True until something confirms the saved state this session.
+    /// True until a refresh confirms the data this session, and again after one fails. A board drawn from such data
+    /// must not say that anything is ready.
     public var isStale: Bool
 
     public init(
         instanceID: UUID, revision: UInt64, requestedAt: Date = .now, configuration: JSONValue = .object([:]),
-        state: ModuleState = .init(), pins: [ModulePin] = [], facetSelections: [String: [String]] = [:],
+        data: ModuleData = .init(), pins: [ModulePin] = [], facetSelections: [String: [String]] = [:],
         expectedIdentity: ModuleIdentity? = nil, isStale: Bool = false
     ) {
         self.instanceID = instanceID
         self.revision = revision
         self.requestedAt = requestedAt
         self.configuration = configuration
-        self.state = state
+        self.data = data
         self.pins = pins
         self.facetSelections = facetSelections
         self.expectedIdentity = expectedIdentity
@@ -221,22 +271,21 @@ public struct ModuleRequest: Codable, Equatable, Sendable {
 
 public struct ModuleRefreshResult: Codable, Equatable, Sendable {
     public var revision: UInt64
-    public var state: ModuleState
+    public var data: ModuleData
     public var identity: ModuleIdentity?
-    public var board: ModuleBoard
     /// False when some data couldn't be read; the host keeps what it had for the rest.
     public var isComplete: Bool
     public var warning: String?
     public var refreshedAt: Date
 
     public init(
-        revision: UInt64, state: ModuleState, identity: ModuleIdentity? = nil, board: ModuleBoard = .init(),
-        isComplete: Bool = true, warning: String? = nil, refreshedAt: Date = .now
+        revision: UInt64, data: ModuleData, identity: ModuleIdentity? = nil, isComplete: Bool = true,
+        warning: String? = nil,
+        refreshedAt: Date = .now
     ) {
         self.revision = revision
-        self.state = state
+        self.data = data
         self.identity = identity
-        self.board = board
         self.isComplete = isComplete
         self.warning = warning
         self.refreshedAt = refreshedAt
@@ -247,38 +296,63 @@ public struct ModuleDetailsRequest: Codable, Equatable, Sendable {
     public var instanceID: UUID
     public var itemID: String
     public var configuration: JSONValue
-    public var state: ModuleState
+    public var data: ModuleData
 
-    public init(instanceID: UUID, itemID: String, configuration: JSONValue = .object([:]), state: ModuleState = .init())
-    {
+    public init(instanceID: UUID, itemID: String, configuration: JSONValue = .object([:]), data: ModuleData = .init()) {
         self.instanceID = instanceID
         self.itemID = itemID
         self.configuration = configuration
-        self.state = state
+        self.data = data
     }
 }
 
+/// How something turned out, which the host shows as an icon and a color.
+public enum DetailMark: String, Codable, Equatable, Sendable, CaseIterable {
+    case success, failure, pending, neutral, unknown
+}
+
+/// One line of a card's details: a label, and at the end of the line a value or a date's age.
 public struct DetailRow: Codable, Equatable, Sendable {
     public var label: String
     public var value: String?
+    public var date: Date?
+    /// Opens when the label is clicked.
     public var url: String?
-    public var tone: ModuleTone?
+    public var mark: DetailMark?
 
-    public init(label: String, value: String? = nil, url: String? = nil, tone: ModuleTone? = nil) {
+    public init(
+        label: String, value: String? = nil, date: Date? = nil, url: String? = nil, mark: DetailMark? = nil
+    ) {
         self.label = label
         self.value = value
+        self.date = date
         self.url = url
-        self.tone = tone
+        self.mark = mark
+    }
+}
+
+/// Words someone wrote, such as the latest comment.
+public struct DetailQuote: Codable, Equatable, Sendable {
+    public var text: String
+    public var author: String?
+    public var date: Date?
+
+    public init(_ text: String, author: String? = nil, date: Date? = nil) {
+        self.text = text
+        self.author = author
+        self.date = date
     }
 }
 
 public struct DetailBlock: Codable, Equatable, Sendable {
     public var title: String?
     public var rows: [DetailRow]
+    public var quote: DetailQuote?
 
-    public init(title: String? = nil, rows: [DetailRow]) {
+    public init(title: String? = nil, rows: [DetailRow] = [], quote: DetailQuote? = nil) {
         self.title = title
         self.rows = rows
+        self.quote = quote
     }
 }
 
@@ -298,6 +372,7 @@ public struct ModuleDetails: Codable, Equatable, Sendable {
 public struct ModuleSectionSpec: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var title: String
+    /// Shown while the section has no cards. Without it, the section hides then.
     public var emptyText: String?
     /// Cards here mark a collapsed section as needing you.
     public var raisesAttention: Bool
@@ -376,6 +451,8 @@ public struct RefreshPolicy: Codable, Equatable, Sendable {
 public struct ModuleManifest: Codable, Equatable, Sendable {
     public var stateVersion: Int
     public var enableTitle: String
+    /// What one item is called in the card's actions, such as "pull request".
+    public var itemNoun: String
     public var refresh: RefreshPolicy
     public var sections: [ModuleSectionSpec]
     public var facets: [ModuleFacetSpec]
@@ -385,12 +462,13 @@ public struct ModuleManifest: Codable, Equatable, Sendable {
     public var hasDetails: Bool
 
     public init(
-        stateVersion: Int = 1, enableTitle: String, refresh: RefreshPolicy = .init(),
+        stateVersion: Int = 1, enableTitle: String, itemNoun: String = "card", refresh: RefreshPolicy = .init(),
         sections: [ModuleSectionSpec], facets: [ModuleFacetSpec] = [], settings: [ModuleSettingSpec] = [],
         linkPatterns: [ModuleLinkPattern] = [], reportsIdentity: Bool = false, hasDetails: Bool = false
     ) {
         self.stateVersion = stateVersion
         self.enableTitle = enableTitle
+        self.itemNoun = itemNoun
         self.refresh = refresh
         self.sections = sections
         self.facets = facets
@@ -416,14 +494,20 @@ public protocol StowModule: Sendable {
     /// `apiVersion` 2.
     var descriptor: AccessoryDescriptor { get }
     var manifest: ModuleManifest { get }
+    /// Reads the module's source and returns its new data. The host then draws the board from it with `render`.
     func refresh(_ request: ModuleRequest) async throws -> ModuleRefreshResult
-    /// Draws the board from saved state alone, without the network.
-    func render(_ request: ModuleRequest) async throws -> ModuleBoard
-    func details(_ request: ModuleDetailsRequest) async throws -> ModuleDetails
+    /// Draws the board from the request alone. The host calls it on the main thread, so it must be quick and can't
+    /// use the network or files.
+    func render(_ request: ModuleRequest) throws -> ModuleBoard
+    /// The request's data once it follows `change`, as quick and as local as `render`.
+    func apply(_ change: ModuleChange, to request: ModuleRequest) throws -> ModuleData
+    /// Fetches one item's details. The host hands them back in a `details` change, to join whatever the data is then.
+    func details(_ request: ModuleDetailsRequest) async throws -> JSONValue
 }
 
 extension StowModule {
-    public func details(_ request: ModuleDetailsRequest) async throws -> ModuleDetails {
-        throw ModuleError.unsupported
-    }
+    /// Data that follows nothing stays as it is.
+    public func apply(_ change: ModuleChange, to request: ModuleRequest) throws -> ModuleData { request.data }
+
+    public func details(_ request: ModuleDetailsRequest) async throws -> JSONValue { throw ModuleError.unsupported }
 }

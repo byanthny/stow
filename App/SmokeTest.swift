@@ -13,7 +13,7 @@
                 && isHeld(StateLock.acquire(forStateAt: store.stateURL))
             try? await Task.sleep(for: .milliseconds(500))
             // README captures use this same fresh synthetic state, before any acceptance mutations.
-            store.toggleSection(AttentionSection.waiting.rawValue)
+            store.toggleSection(BoardLayout.Section.waiting.rawValue)
             try? await Task.sleep(for: .milliseconds(250))
             capture(board.contentView, to: directory.appendingPathComponent("board.png"))
             showSettings()
@@ -21,7 +21,7 @@
             let settings = NSApp.windows.first { $0.title == "Stow settings" }
             capture(settings?.contentView, to: directory.appendingPathComponent("appearance.png"))
             settings?.close()
-            store.toggleSection(AttentionSection.waiting.rawValue)
+            store.toggleSection(BoardLayout.Section.waiting.rawValue)
             let noteID = store.addNote("# Smoke note\n\n- **bold**\n- `code`\n\n[link](https://example.com)")
             store.editNote(noteID, markdown: "# Last keystroke\n\n**Saved before quit.**")
             checks["lastEditFlushed"] = await store.flush()
@@ -55,7 +55,8 @@
             store.detachNote(temporary)
             store.deleteNote(temporary)
             checks["explicitDelete"] = store.note(temporary) == nil && noteWindows[temporary] == nil
-            store.expandedPRs.insert("github.com/example/desktop/27")
+            store.expandedItems.insert(
+                ModuleItemKey(moduleID: GitHubModuleID.module, itemID: "github.com/example/desktop/27"))
             try? await Task.sleep(for: .milliseconds(800))
             if let content = board.contentView, let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)
             {

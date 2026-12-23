@@ -1,6 +1,5 @@
 import AppKit
 import StowCore
-import StowExtensionSDK
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -26,7 +25,7 @@ struct BoardView: View {
         // Reads what the lists below show, never a note's text.
         let notes = store.boardNotes
         let focusRequestID = store.focusRequestID
-        let _ = (store.expandedNoteIDs, store.draftNoteID, store.expandedPRs, store.loadingDetails)
+        let _ = (store.expandedNoteIDs, store.draftNoteID, store.expandedItems, store.loadingDetails)
         let _ = store.notes.map { ($0.isDetached, $0.link) }
         VStack(spacing: 0) {
             HStack(spacing: 7) {
@@ -75,8 +74,8 @@ struct BoardView: View {
                         ForEach(store.base.boardLayout.order, id: \.self) { section in
                             boardSection(section, notes: notes)
                         }
-                        ForEach(store.moduleSections) { moduleSection($0) }
-                        if store.base.githubEnabled, let message = store.githubMessage {
+                        ForEach(store.moduleSections) { cardSection($0, notes: notes.underCards) }
+                        ForEach(store.moduleMessages, id: \.self) { message in
                             Label(message, systemImage: "wifi.exclamationmark")
                                 .font(theme.font(size: 10)).foregroundStyle(.stowMuted)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -121,7 +120,7 @@ struct BoardView: View {
     @ViewBuilder private var banners: some View {
         VStack(alignment: .leading, spacing: 12) {
             if store.offersGitHubSetup { githubSetup }
-            if let actual = store.accountMismatch { accountMismatchBanner(actual: actual) }
+            ForEach(store.accountMismatches) { accountMismatchBanner($0) }
             if let error = store.saveError {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(error, systemImage: "exclamationmark.triangle").font(theme.font(size: 11))
@@ -161,27 +160,25 @@ struct BoardView: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("updates.notice")
     }
 
-    private func accountMismatchBanner(actual: String) -> some View {
-        let message = "GitHub is signed in as \(actual). This profile uses \(store.base.viewerLogin ?? "another account")."
+    private func accountMismatchBanner(_ mismatch: AccountMismatch) -> some View {
+        let actual = mismatch.actual
+        let message =
+            "\(mismatch.source) is signed in as \(actual). This profile uses \(mismatch.expected ?? "another account")."
         return VStack(alignment: .leading, spacing: 6) {
             Label(message, systemImage: "person.crop.circle.badge.exclamationmark").font(theme.font(size: 11))
-            Button("Use \(actual) here") { Task { await store.useCurrentAccount() } }
+            Button("Use \(actual) here") { Task { await store.useCurrentAccount(of: mismatch.id) } }
                 .buttonStyle(.link).font(theme.font(size: 11))
                 .accessibilityLabel("Use \(actual) here for this profile")
-                .accessibilityIdentifier("github.useCurrentAccount")
+                .accessibilityIdentifier("module.useCurrentAccount")
         }.foregroundStyle(.stowAmber)
-            .accessibilityElement(children: .contain).accessibilityIdentifier("github.accountMismatch")
+            .accessibilityElement(children: .contain).accessibilityIdentifier("module.accountMismatch")
     }
 
     @ViewBuilder private func boardSection(_ section: BoardLayout.Section, notes: BoardNotes) -> some View {
-        switch section {
-        case .needsYou:
-            if store.base.githubEnabled { prSection("Needs you", section: .needsYou, notes: notes.underCards) }
-        case .waiting:
-            if store.base.githubEnabled { prSection("Waiting", section: .waiting, notes: notes.underCards) }
-        case .watching: if store.base.githubEnabled { watchingSection(notes: notes.underCards) }
-        case .merged: if store.base.githubEnabled { mergedSection(notes: notes.underCards) }
-        case .notes: notesSection(placing: notes)
+        if section == .notes {
+            notesSection(placing: notes)
+        } else if let filled = store.section(section) {
+            cardSection(filled, notes: notes.underCards)
         }
     }
 
@@ -262,62 +259,36 @@ struct BoardView: View {
         }.id(note.id)
     }
 
-    private func prSection(
-        _ title: String, section: AttentionSection, notes: [String: [NoteModel]]
-    ) -> some View {
-        let cards = store.cards(in: section)
-        return cardSection(
-            title, cards: cards, id: section.rawValue, notes: notes,
-            needsAttention: section == .needsYou && !cards.isEmpty,
-            emptyText: section == .needsYou ? "Nothing needs you right now." : "No pull requests waiting.")
-    }
-
-    /// Pinned pull requests from others. It hides while there are none.
-    @ViewBuilder private func watchingSection(notes: [String: [NoteModel]]) -> some View {
-        let cards = store.cards(in: .watching)
-        if !cards.isEmpty {
-            cardSection("Watching", cards: cards, id: BoardLayout.Section.watching.rawValue, notes: notes)
-        }
-    }
-
-    /// Unpinned merged and closed cards, collapsed until opened. It hides while there are none.
-    @ViewBuilder private func mergedSection(notes: [String: [NoteModel]]) -> some View {
-        let cards = store.mergedCards
-        if !cards.isEmpty { cardSection("Merged", cards: cards, id: BoardLayout.Section.merged.rawValue, notes: notes) }
-    }
-
     /// A section of cards, each followed by its notes. A card with notes always shows, like a pinned one.
-    private func cardSection(
-        _ title: String, cards: [PullRequestSnapshot], id: String, notes: [String: [NoteModel]],
-        needsAttention: Bool = false, emptyText: String? = nil
-    ) -> some View {
+    private func cardSection(_ section: BoardCardSection, notes: [ModuleItemKey: [NoteModel]]) -> some View {
+        let (id, cards) = (section.id, section.cards)
         let expanded = expandedSections.contains(id)
-        let pins = store.base.pins
         let keeping = Set(notes.keys)
         let layout = store.base.boardLayout
-        let listed = SectionCards(cards, layout: layout, pins: pins, keeping: keeping, expanded: expanded)
-        let limited = SectionCards(cards, layout: layout, pins: pins, keeping: keeping, expanded: false).moreCount > 0
+        let listed = SectionCards(cards, layout: layout, keeping: keeping, expanded: expanded)
+        let limited = SectionCards(cards, layout: layout, keeping: keeping, expanded: false).moreCount > 0
         let noteCount = cards.reduce(0) { $0 + (notes[$1.id]?.count ?? 0) }
         let noteDetail = noteCount > 0 ? "\(noteCount) \(noteCount == 1 ? "note" : "notes")" : nil
         return pinnedSection(
-            title, count: cards.count, detail: noteDetail, id: id, needsAttention: needsAttention
+            section.title, count: cards.count, detail: noteDetail, id: id,
+            needsAttention: section.raisesAttention && !cards.isEmpty
         ) {
-            SectionSummary(
-                text: cards.prefix(2).map { "\($0.reference.repository): \($0.title)" }.joined(separator: " · "))
+            SectionSummary(text: cards.prefix(2).compactMap(\.card.summary).joined(separator: " · "))
         } content: {
-            if cards.isEmpty, let emptyText {
+            if cards.isEmpty, let emptyText = section.emptyText {
                 Text(emptyText).font(theme.font(size: 11)).foregroundStyle(.stowMuted).padding(.vertical, 3)
             }
             ForEach(listed.groups) { group in
-                if let owner = group.owner {
-                    OwnerSubheading(owner: owner, repository: group.repository, count: group.count)
+                if let name = group.name {
+                    GroupSubheading(name: name, accentKey: group.accentKey, count: group.count)
                 }
-                ForEach(group.cards) { pr in
-                    let isExpanded = store.expandedPRs.contains(pr.id)
-                    PRCard(
-                        store: store, pr: pr, isPinned: pins.contains(pr.reference), isExpanded: isExpanded,
-                        isLoading: store.loadingDetails.contains(pr.id), reviewBadge: store.reviewBadge(for: pr))
-                    ForEach(notes[pr.id] ?? []) { note in noteRow(note).padding(.leading, 12) }
+                ForEach(group.cards) { item in
+                    ModuleCardView(
+                        store: store, item: item, isExpanded: store.expandedItems.contains(item.id),
+                        isLoading: store.loadingDetails.contains(item.id), badge: store.badge(for: item),
+                        noun: store.manifest(of: item.moduleID)?.itemNoun ?? "card",
+                        source: store.name(of: item.moduleID))
+                    ForEach(notes[item.id] ?? []) { note in noteRow(note).padding(.leading, 12) }
                 }
             }
             if limited {
@@ -329,18 +300,6 @@ struct BoardView: View {
                 .buttonStyle(.plain).font(theme.font(size: 10, weight: .medium)).foregroundStyle(.stowMuted)
                 .padding(.leading, 2)
             }
-        }
-    }
-
-    /// A module's section of plain cards, after the board's own sections.
-    private func moduleSection(_ section: ModuleSectionCards) -> some View {
-        pinnedSection(section.spec.title, count: section.cards.count, id: section.id) {
-            SectionSummary(text: section.cards.prefix(2).compactMap(\.summary).joined(separator: " · "))
-        } content: {
-            if section.cards.isEmpty, let emptyText = section.spec.emptyText {
-                Text(emptyText).font(theme.font(size: 11)).foregroundStyle(.stowMuted).padding(.vertical, 3)
-            }
-            ForEach(section.cards) { ModuleCardView(card: $0) }
         }
     }
 
@@ -475,65 +434,6 @@ private struct NoteDrop: DropDelegate {
     }
 }
 
-/// A card from a module other than GitHub, drawn from its plain values.
-struct ModuleCardView: View {
-    let card: ModuleCard
-    @Environment(\.stowTheme) private var theme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !card.eyebrow.isEmpty { eyebrow.font(theme.font(size: 11, weight: .medium)).lineLimit(1) }
-            Text(verbatim: card.title).font(theme.font(size: 12, weight: .medium)).lineLimit(2)
-            if let status = card.status {
-                HStack(spacing: 8) {
-                    if let headline = status.headline {
-                        Text(verbatim: headline).font(theme.font(size: 11)).foregroundStyle(color(status.tone))
-                    }
-                    ForEach(status.notes, id: \.self) { note in
-                        Text(verbatim: note).font(theme.font(size: 10)).foregroundStyle(.stowMuted)
-                    }
-                }.lineLimit(1)
-            }
-            if let indicator = card.indicator {
-                Text(verbatim: indicator.label).font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
-            }
-        }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.stowSurface, in: RoundedRectangle(cornerRadius: 9))
-        .overlay {
-            switch card.outline {
-            case .success: RoundedRectangle(cornerRadius: 9).strokeBorder(.stowGreen)
-            case .done: RoundedRectangle(cornerRadius: 9).strokeBorder(.stowPurple)
-            case nil: RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035))
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("module.card")
-    }
-
-    private var eyebrow: Text {
-        let accent = card.accentKey.map {
-            Color(stowHex: RepositoryColor.hex(forKey: $0, onSurface: theme.settings.colors.surface))
-        }
-        return card.eyebrow.reduce(Text(verbatim: "")) { line, run in
-            switch run.style {
-            case .plain: line + Text(verbatim: run.text).foregroundStyle(.stowText)
-            case .accent: line + Text(verbatim: run.text).foregroundStyle(accent ?? theme.color(.text))
-            case .muted: line + Text(verbatim: run.text).font(theme.font(size: 10)).foregroundStyle(.stowMuted)
-            }
-        }
-    }
-
-    private func color(_ tone: ModuleTone) -> StowColor {
-        switch tone {
-        case .success: .stowGreen
-        case .failure: .stowRed
-        case .pending: .stowAmber
-        case .neutral: .stowMuted
-        }
-    }
-}
-
 /// What the Notes rows animate on: notes coming, going and moving, and the composer giving way to a new note.
 private struct NoteRowsKey: Hashable {
     var ids: [UUID]
@@ -572,11 +472,11 @@ extension NotesHeading {
     @MainActor init(store: AppStore) { self.init(store.boardNotes) }
 }
 
-/// An owner's name and card count above its cards while the board groups pull requests by owner.
-private struct OwnerSubheading: View {
-    let owner: String
-    /// Set while the board groups by repository; its name takes the cards' repository color.
-    var repository: PullRequestReference?
+/// An owner's or repository's name and card count above its cards while the board groups them.
+private struct GroupSubheading: View {
+    let name: String
+    /// Set while the board groups by repository; its name takes the cards' accent color.
+    let accentKey: String?
     let count: Int
     @Environment(\.stowTheme) private var theme
 
@@ -591,12 +491,10 @@ private struct OwnerSubheading: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private var name: String { repository.map { "\($0.owner)/\($0.repository)" } ?? owner }
-
     private var title: Text {
-        guard let repository else { return Text(verbatim: owner) }
-        let color = Color(stowHex: RepositoryColor.hex(for: repository, onSurface: theme.settings.colors.surface))
-        return Text(verbatim: repository.owner) + Text(verbatim: "/\(repository.repository)").foregroundStyle(color)
+        guard let accentKey, let slash = name.firstIndex(of: "/") else { return Text(verbatim: name) }
+        let color = Color(stowHex: RepositoryColor.hex(forKey: accentKey, onSurface: theme.settings.colors.surface))
+        return Text(verbatim: String(name[..<slash])) + Text(verbatim: String(name[slash...])).foregroundStyle(color)
     }
 }
 

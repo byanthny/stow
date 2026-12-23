@@ -1,7 +1,8 @@
 import Foundation
+import StowCore
 import XCTest
 
-@testable import StowCore
+@testable import StowGitHub
 
 @MainActor
 final class ApprovedOutlineTests: XCTestCase {

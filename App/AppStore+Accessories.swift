@@ -85,7 +85,6 @@ extension AppStore {
         } else {
             base.moduleInstances.append(.init(moduleID: SyntheticModule.id, isEnabled: enabled))
         }
-        if !enabled { moduleCards[SyntheticModule.id] = nil }
         changed()
         runOwned { await $0.refreshModules() }
     }
@@ -97,42 +96,11 @@ extension AppStore {
         runOwned { await $0.refreshModules() }
     }
 
-    /// Refreshes each module that's on. One that's off never runs and shows no cards.
+    /// Refreshes each module that's on, other than GitHub, which has its own schedule.
     func refreshModules() async {
-        guard !isRestoringBackup, !isPaused else { return }
-        for instance in base.moduleInstances {
-            guard instance.isEnabled else {
-                moduleCards[instance.moduleID] = nil
-                continue
-            }
-            moduleRevision += 1
-            let request = ModuleRequest(
-                instanceID: instance.id, revision: moduleRevision, configuration: instance.configuration)
-            let outcome = await modules.refresh(request, moduleID: instance.moduleID, enabled: true)
-            // A module turned off or changed while it ran keeps the newer setting's cards.
-            guard let current = base.moduleInstances.first(where: { $0.id == instance.id }), current.isEnabled,
-                current.configuration == instance.configuration
-            else { continue }
-            if case .success(let result) = outcome { moduleCards[instance.moduleID] = result.board.cards }
+        for id in enabledModules where id != GitHubModuleID.module {
+            guard !isRestoringBackup, !isPaused else { return }
+            await refreshModule(id)
         }
     }
-
-    /// Each enabled module's sections with their cards, in the module's order.
-    var moduleSections: [ModuleSectionCards] {
-        base.moduleInstances.filter(\.isEnabled).flatMap { instance -> [ModuleSectionCards] in
-            guard let manifest = modules.registry.manifests[instance.moduleID],
-                let cards = moduleCards[instance.moduleID]
-            else { return [] }
-            return manifest.sections.map { spec in
-                ModuleSectionCards(spec: spec, cards: cards.filter { $0.sectionID == spec.id })
-            }
-        }
-    }
-}
-
-/// A module's section and the cards in it.
-struct ModuleSectionCards: Identifiable {
-    var spec: ModuleSectionSpec
-    var cards: [ModuleCard]
-    var id: String { spec.id }
 }
