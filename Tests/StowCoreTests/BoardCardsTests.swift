@@ -78,6 +78,50 @@ final class BoardCardsTests: XCTestCase {
         XCTAssertEqual(listed.moreCount, 2)
     }
 
+    private func repositoryCard(_ owner: String, _ repository: String, _ number: Int) -> PullRequestSnapshot {
+        PullRequestSnapshot(
+            reference: .init(owner: owner, repository: repository, number: number), title: "Synthetic card \(number)",
+            updatedAt: Date(timeIntervalSinceReferenceDate: 800_000_000 - Double(number) * 60))
+    }
+
+    func testGroupingByRepositoryAddsASubheadingForEachRepository() {
+        let waiting = [
+            repositoryCard("beta", "Kit", 1), repositoryCard("acme", "web", 2), repositoryCard("beta", "kit", 3),
+            repositoryCard("acme", "api", 4), repositoryCard("beta", "app", 5), repositoryCard("acme", "web", 6),
+        ]
+        func numbers(_ listed: SectionCards) -> [[Int]] { listed.groups.map { $0.cards.map(\.reference.number) } }
+        var layout = BoardLayout()
+        layout.groupByRepository = true
+        layout.groupByOwner = true
+
+        var listed = SectionCards(waiting, layout: layout, pins: [], expanded: true)
+        XCTAssertEqual(
+            listed.groups.map { $0.repository.map { "\($0.owner)/\($0.repository)" } },
+            ["acme/api", "acme/web", "beta/app", "beta/Kit"], "By organization, then repository, ignoring case")
+        XCTAssertEqual(numbers(listed), [[4], [2, 6], [5], [1, 3]], "Cards keep their order in each repository")
+        XCTAssertEqual(listed.groups.map(\.owner), ["acme", "acme", "beta", "beta"])
+
+        listed = SectionCards(waiting, layout: layout, pins: [], expanded: false)
+        XCTAssertEqual(numbers(listed), [[4], [2, 6]], "Show more still counts cards per section")
+        XCTAssertEqual(listed.groups.map(\.count), [1, 2], "Each subheading counts its repository's cards")
+        XCTAssertEqual(listed.moreCount, 3)
+
+        layout.ownerOrder = .mostCards
+        listed = SectionCards(waiting, layout: layout, pins: [], expanded: true)
+        XCTAssertEqual(numbers(listed), [[2, 6], [1, 3], [4], [5]], "The busiest repository leads")
+    }
+
+    func testRepositoryGroupingDecodesLenientlyAndOlderLayoutsLeaveItOff() throws {
+        let older = try JSONDecoder().decode(BoardLayout.self, from: Data(#"{"groupByOwner":true}"#.utf8))
+        XCTAssertFalse(older.groupByRepository)
+        XCTAssertTrue(older.groupByOwner)
+        let unreadable = try JSONDecoder().decode(BoardLayout.self, from: Data(#"{"groupByRepository":"yes"}"#.utf8))
+        XCTAssertFalse(unreadable.groupByRepository)
+        var layout = BoardLayout()
+        layout.groupByRepository = true
+        XCTAssertEqual(try JSONDecoder().decode(BoardLayout.self, from: JSONEncoder().encode(layout)), layout)
+    }
+
     func testPinnedCardsStayAboveShowMoreInSectionCards() {
         let cards = (1...5).map { ownedCard("acme", $0) }
         let pins = [cards[4].reference]

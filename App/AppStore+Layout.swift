@@ -52,8 +52,16 @@ extension AppStore {
         changed()
     }
 
+    /// Grouping by organization and by repository take turns; turning one on turns the other off.
     func setGroupByOwner(_ grouped: Bool) {
         base.boardLayout.groupByOwner = grouped
+        if grouped { base.boardLayout.groupByRepository = false }
+        changed()
+    }
+
+    func setGroupByRepository(_ grouped: Bool) {
+        base.boardLayout.groupByRepository = grouped
+        if grouped { base.boardLayout.groupByOwner = false }
         changed()
     }
 

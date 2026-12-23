@@ -307,7 +307,9 @@ struct BoardView: View {
                 Text(emptyText).font(theme.font(size: 11)).foregroundStyle(.stowMuted).padding(.vertical, 3)
             }
             ForEach(listed.groups) { group in
-                if let owner = group.owner { OwnerSubheading(owner: owner, count: group.count) }
+                if let owner = group.owner {
+                    OwnerSubheading(owner: owner, repository: group.repository, count: group.count)
+                }
                 ForEach(group.cards) { pr in
                     let isExpanded = store.expandedPRs.contains(pr.id)
                     PRCard(
@@ -500,18 +502,28 @@ extension NotesHeading {
 /// An owner's name and card count above its cards while the board groups pull requests by owner.
 private struct OwnerSubheading: View {
     let owner: String
+    /// Set while the board groups by repository; its name takes the cards' repository color.
+    var repository: PullRequestReference?
     let count: Int
     @Environment(\.stowTheme) private var theme
 
     var body: some View {
         HStack(spacing: 5) {
-            Text(verbatim: owner).font(theme.font(size: 10, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            title.font(theme.font(size: 10, weight: .semibold)).lineLimit(1).truncationMode(.middle)
             Text(verbatim: "\(count)").font(theme.font(size: 10))
             Spacer(minLength: 0)
         }
         .foregroundStyle(.stowMuted).padding(.leading, 2).padding(.top, 2)
-        .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: "\(owner), \(count)"))
+        .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: "\(name), \(count)"))
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private var name: String { repository.map { "\($0.owner)/\($0.repository)" } ?? owner }
+
+    private var title: Text {
+        guard let repository else { return Text(verbatim: owner) }
+        let color = Color(stowHex: RepositoryColor.hex(for: repository, onSurface: theme.settings.colors.surface))
+        return Text(verbatim: repository.owner) + Text(verbatim: "/\(repository.repository)").foregroundStyle(color)
     }
 }
 

@@ -180,6 +180,9 @@ private struct BoardSettingsView: View {
             SettingsToggle(
                 "Group by organization", identifier: "board.groupByOwner",
                 isOn: Binding(get: { layout.groupByOwner }, set: { store.setGroupByOwner($0) }))
+            SettingsToggle(
+                "Group by repository", identifier: "board.groupByRepository",
+                isOn: Binding(get: { layout.groupByRepository }, set: { store.setGroupByRepository($0) }))
             HStack {
                 Text("Organization order")
                 Spacer()
