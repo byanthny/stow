@@ -16,7 +16,16 @@ struct PullDownMenu: NSViewRepresentable {
         let title: String
         /// Read when the menu is built.
         var state: NSControl.StateValue = .off
-        let action: @MainActor () -> Void
+        /// A `#RRGGBB` color shown as a dot before the title.
+        var swatch: String?
+        /// Items shown in a submenu instead of running `action`.
+        var submenu: [Item]?
+        var action: @MainActor () -> Void = {}
+
+        /// Every action in menu order, submenus included.
+        static func actions(in items: [Item]) -> [@MainActor () -> Void] {
+            items.flatMap { item in item.submenu.map(actions(in:)) ?? [item.action] }
+        }
     }
 
     /// The button face: a title, or a symbol when `symbol` is set.
@@ -60,7 +69,7 @@ struct PullDownMenu: NSViewRepresentable {
     func updateNSView(_ button: PullDownButton, context: Context) {
         let coordinator = context.coordinator
         coordinator.provider = provider
-        if provider == nil { coordinator.actions = sections.flatMap { $0.map(\.action) } }
+        if provider == nil { coordinator.actions = Item.actions(in: sections.flatMap { $0 }) }
         let titles = [[title]] + sections.map { $0.map(\.title) }
         if coordinator.shownTitles != titles {
             coordinator.shownTitles = titles
@@ -107,15 +116,43 @@ struct PullDownMenu: NSViewRepresentable {
             var index = 0
             for (number, section) in sections.enumerated() {
                 if number > 0 { menu.addItem(.separator()) }
-                for item in section {
-                    let entry = NSMenuItem(title: item.title, action: #selector(runItem(_:)), keyEquivalent: "")
+                add(section, to: menu, index: &index)
+            }
+        }
+
+        /// Tags each item with its place in `actions`.
+        private func add(_ items: [Item], to menu: NSMenu, index: inout Int) {
+            for item in items {
+                let entry = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
+                entry.state = item.state
+                entry.image = item.swatch.map(Self.swatchImage)
+                if let submenu = item.submenu {
+                    let children = NSMenu(title: item.title)
+                    add(submenu, to: children, index: &index)
+                    entry.submenu = children
+                } else {
+                    entry.action = #selector(runItem(_:))
                     entry.target = self
                     entry.tag = index
-                    entry.state = item.state
                     index += 1
-                    menu.addItem(entry)
                 }
+                menu.addItem(entry)
             }
+        }
+
+        /// A filled circle in `hex`, outlined so pale colors show on a light menu.
+        private static func swatchImage(_ hex: String) -> NSImage {
+            let color = NSColor(Color(stowHex: hex))
+            let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+                let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
+                color.setFill()
+                circle.fill()
+                NSColor.black.withAlphaComponent(0.25).setStroke()
+                circle.lineWidth = 0.5
+                circle.stroke()
+                return true
+            }
+            return image
         }
 
         /// Rebuilds the menu as it opens, so it lists things as they are now.
@@ -123,7 +160,7 @@ struct PullDownMenu: NSViewRepresentable {
             guard let provider else { return }
             while menu.items.count > 1 { menu.removeItem(at: 1) }
             let sections = provider()
-            actions = sections.flatMap { $0.map(\.action) }
+            actions = Item.actions(in: sections.flatMap { $0 })
             fill(menu, with: sections)
         }
 

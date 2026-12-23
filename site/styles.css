@@ -720,7 +720,8 @@ p kbd {
   transform: rotate(90deg);
 }
 
-.count {
+.count,
+.section-detail {
   color: var(--muted);
   font-weight: 400;
 }
@@ -883,6 +884,11 @@ p kbd {
   padding: 2px 0 12px;
 }
 
+/* A note about a pull request sits right under its card, set in a little. */
+.card-note {
+  margin-left: 12px;
+}
+
 .note {
   /* Leaves room for the sticky section title when a note scrolls into view. */
   scroll-margin-top: 52px;
@@ -935,6 +941,17 @@ p kbd {
 .note-sub {
   color: var(--muted);
   font-size: 10px;
+}
+
+/* Ticked and total checklist items, before the edit age. */
+.note-sub [data-progress] {
+  margin-right: 4px;
+}
+
+/* A note color mixes into the note's background, as far as the muted text stays readable. */
+.note.tint-yellow {
+  background: color-mix(in srgb, #F2C94C 12%, var(--note));
+  border-color: color-mix(in srgb, #F2C94C 18%, var(--border));
 }
 
 /* An open note keeps the same toggle, shrunk to its chevron, so focus never moves. */

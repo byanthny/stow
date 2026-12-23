@@ -396,12 +396,12 @@ public actor GHClient: GitHubClient {
     /// The last review threads, with no comment text.
     private static let reviewThreads =
         "reviewThreads(last:\(ReviewActivity.threadLimit)) { totalCount nodes { isResolved comments(last:1) { nodes { author { login } createdAt } } } }"
-    /// The latest approving or rejecting review of each reviewer, with no text.
+    /// The latest approving or rejecting review of each reviewer and the commit it reviewed, with no text.
     private static let latestReviews =
-        "latestOpinionatedReviews(first:\(latestReviewLimit)) { totalCount nodes { state } }"
+        "latestOpinionatedReviews(first:\(latestReviewLimit)) { totalCount nodes { state commit { oid } } }"
     private static let latestReviewLimit = 10
     private static let fields = """
-        id number title url state isDraft mergeable mergeStateStatus reviewDecision createdAt updatedAt
+        id number title url state isDraft mergeable mergeStateStatus reviewDecision createdAt updatedAt headRefOid
         author { login } repository { name owner { login } }
         statusCheckRollup { state }
         \(reviewRequests)
@@ -680,7 +680,8 @@ public actor GHClient: GitHubClient {
             terminalObservedAt: state == "CLOSED" || state == "MERGED" ? now : nil,
             isStale: !readyComplete)
         snapshot.reviewActivity = reviewActivity(node["reviewThreads"])
-        snapshot.latestReviewStates = latestReviewStates(node["latestOpinionatedReviews"])
+        snapshot.latestReviewStates = latestReviewStates(
+            node["latestOpinionatedReviews"], head: node["headRefOid"].string)
         return snapshot
     }
 
@@ -702,13 +703,18 @@ public actor GHClient: GitHubClient {
         return ReviewActivity(threads: threads)
     }
 
-    /// The states of every latest review, or nil when there are more than a refresh reads or one can't be read.
-    private static func latestReviewStates(_ connection: GraphQLValue) -> [String]? {
-        guard let total = connection["totalCount"].int, total <= latestReviewLimit,
+    /// The states of every latest review, leaving out approvals of an earlier commit than `head`. Nil when there
+    /// are more than a refresh reads, or a state, a reviewed commit, or the head can't be read.
+    private static func latestReviewStates(_ connection: GraphQLValue, head: String?) -> [String]? {
+        guard let head, let total = connection["totalCount"].int, total <= latestReviewLimit,
             case .array(let nodes) = connection["nodes"], nodes.count == total
         else { return nil }
-        let states = nodes.compactMap { $0["state"].string }
-        return states.count == total ? states : nil
+        var states: [String] = []
+        for node in nodes {
+            guard let state = node["state"].string, let commit = node["commit"]["oid"].string else { return nil }
+            if state != "APPROVED" || commit == head { states.append(state) }
+        }
+        return states
     }
 
     private static func reference(_ node: GraphQLValue) -> PullRequestReference? {

@@ -58,7 +58,22 @@ CI uses Xcode 16.4 on `macos-15`, runs package and hosted Debug app tests, and b
 
 ## Evidence
 
-Current counts, at 0.5.0: `./scripts/test.sh` runs 532 tests. The package suite in `Tests/` has 281 XCTest and 81 Swift Testing cases, and the hosted app suite in `AppTests/` has 170 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
+Current counts, at 0.7.0: `./scripts/test.sh` runs 613 tests. The package suite in `Tests/` has 338 XCTest and 90 Swift Testing cases, and the hosted app suite in `AppTests/` has 185 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
+
+Release 0.7.0 validation on 2026-12-14, macOS 26.5 (Apple M3), Xcode 26.6:
+
+- `swift test` passed: 338 XCTest and 90 Swift Testing cases. New coverage: note colors and their contrast on every theme, checklist parsing, counting, toggling and Return outside fenced code, the checklists switch, desktop settings in `profiles.json`, the quick-note shortcut, and an approval counting only when it reviewed the head commit.
+- The hosted tests ran on GitHub's `macos-15` runner with Xcode 16.4 through `ci.yml`, so they didn't take over the screen of a Mac in use: `./scripts/test.sh` passed with 338 XCTest and 90 Swift Testing cases in the package and 185 hosted cases with the 4 typing measurements skipped, and the universal Release build succeeded.
+- `./scripts/build.sh Debug` and `./scripts/build.sh Release` reported BUILD SUCCEEDED, and the Debug app is labeled 0.7.0 build 10.
+- Not run: the Debug smoke test, `./scripts/accessibility.sh`, the owner's hands-on pass, undo of the checklist commands by hand (hosted runs can't close an undo group), typing measurements with checklists on, `./scripts/package.sh`, and an Intel run.
+
+Release 0.6.0 validation on 2026-12-14, macOS 26.5 (Apple M3), Xcode 26.6:
+
+- `./scripts/release.sh 0.6.0` ran `./scripts/test.sh`, which passed: 321 XCTest and 90 Swift Testing cases in the package, and 176 hosted cases with the 4 typing measurements skipped. New coverage: note links, note placement under cards and note order, the Watching and Merged sections and their saved order, the search and setting for pull requests you've reviewed, and the approved outline counting only approvals of the head commit.
+- `./scripts/build.sh Debug` and `./scripts/build.sh Release` reported BUILD SUCCEEDED, and the Debug smoke test, labeled 0.6.0 build 9, against a new synthetic folder exited 0 and wrote 14 checks, all true.
+- `./scripts/accessibility.sh` passed all three audits (board, detached note, and Settings) in 24 seconds of test time.
+- The owner tried the Debug app by hand on 2026-12-14.
+- Not run: keyboard and VoiceOver checks of the new note menus and the Watching and Merged sections, a refresh against a real account, `./scripts/package.sh`, and an Intel run.
 
 Release 0.5.0 validation on 2026-12-03, macOS 26.5 (Apple silicon), Xcode 26.6:
 
