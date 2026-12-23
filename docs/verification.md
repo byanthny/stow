@@ -58,14 +58,14 @@ CI uses Xcode 16.4 on `macos-15`, runs package and hosted Debug app tests, and b
 
 ## Evidence
 
-Current counts, at 0.7.0: `./scripts/test.sh` runs 618 tests. The package suite in `Tests/` has 343 XCTest and 90 Swift Testing cases, and the hosted app suite in `AppTests/` has 185 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
+Current counts, at 0.7.0: `./scripts/test.sh` runs 622 tests. The package suite in `Tests/` has 345 XCTest and 90 Swift Testing cases, and the hosted app suite in `AppTests/` has 187 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
 
 Release 0.7.0 validation on 2026-12-14, again on 2026-12-22 after the owner's first hands-on pass, macOS 26.5 (Apple M3), Xcode 26.6:
 
-- `swift test` passed: 343 XCTest and 90 Swift Testing cases. New coverage: note colors and their contrast on every theme, checklist parsing, counting, toggling and Return outside fenced code, Return continuing bullets and numbered lists, the checklists switch on unless saved off, desktop settings in `profiles.json`, the quick-note shortcut, and an approval counting only when it reviewed the head commit.
-- The hosted tests ran on GitHub's `macos-15` runner with Xcode 16.4 through `ci.yml`, so they didn't take over the screen of a Mac in use: `./scripts/test.sh` passed with 343 XCTest and 90 Swift Testing cases in the package and 185 hosted cases with the 4 typing measurements skipped, and the universal Release build succeeded.
+- `swift test` passed: 345 XCTest and 90 Swift Testing cases. New coverage: note colors and their contrast on every theme, checklist parsing, counting, toggling and Return outside fenced code, Return continuing bullets and numbered lists, `[]` typed at a line start becoming `- [ ] `, the checklists switch on unless saved off, desktop settings in `profiles.json`, the quick-note shortcut, and an approval counting only when it reviewed the head commit.
+- The hosted tests ran on GitHub's `macos-15` runner with Xcode 16.4 through `ci.yml`, so they didn't take over the screen of a Mac in use: `./scripts/test.sh` passed with 345 XCTest and 90 Swift Testing cases in the package and 187 hosted cases, including lists and boxes typed with key presses and Return with an inline prediction showing, with the 4 typing measurements skipped, and the universal Release build succeeded.
 - `./scripts/build.sh Debug` and `./scripts/build.sh Release` reported BUILD SUCCEEDED, and the Debug app is labeled 0.7.0 build 10.
-- The owner tried the Debug app by hand on 2026-12-22; this run follows the changes it asked for: checklists on by default, Return continuing lists, and the colors as a row in the note's menu.
+- The owner tried the Debug app by hand on 2026-12-22; this run follows the changes it asked for: checklists on by default, Return continuing lists, `[]` making a box, and the colors as a row in the note's menu.
 - Not run: the Debug smoke test, `./scripts/accessibility.sh`, the owner's hands-on pass, undo of the checklist commands by hand (hosted runs can't close an undo group), typing measurements with checklists on, `./scripts/package.sh`, and an Intel run.
 
 Release 0.6.0 validation on 2026-12-14, macOS 26.5 (Apple M3), Xcode 26.6:
