@@ -32,6 +32,8 @@ extension AppState {
         result.ghExecutablePath = local.ghExecutablePath
         result.githubEnabled = local.githubEnabled
         result.keepsReviewedPullRequests = local.keepsReviewedPullRequests
+        // Secrets stay with this Mac's profile, so a backup never points at another profile's Keychain items.
+        result.secretScope = local.secretScope
         // Accessory configuration travels, but each one comes back off until it is enabled here.
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         return result
@@ -43,6 +45,7 @@ extension AppState {
         result.githubEnabled = false
         result.keepsReviewedPullRequests = false
         result.ghExecutablePath = nil
+        result.secretScope = nil
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         return result
     }

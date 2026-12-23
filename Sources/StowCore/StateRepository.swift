@@ -135,6 +135,9 @@ public actor StateRepository {
                     let bytes = Data(note.markdown.utf8)
                     guard bytes.count <= MarkdownTransfer.maximumNoteByteCount else { throw StateError.corrupt }
                     newBaselines[note.id] = bytes
+                } else if note.secure != nil {
+                    // A secure note's file is always empty, so a missing one is written again.
+                    note.markdown = ""
                 } else {
                     continue
                 }

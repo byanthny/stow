@@ -24,6 +24,8 @@ extension AppStore {
     @discardableResult func addSecureNote(title: String, secret: String, expiry: SecureNoteExpiry) -> UUID? {
         let now = Date.now
         let note = Note(secure: SecureNote(title: title, expiresAt: expiry.expiry(from: now)), createdAt: now, updatedAt: now)
+        // The first secure note names the profile's secrets, and the name is saved with it.
+        if base.secretScope == nil { base.secretScope = UUID() }
         do { try secrets.setSecret(secret, for: note.id) } catch {
             noteFileMessage = "The secure note couldn’t be saved to the Keychain."
             return nil

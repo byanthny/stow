@@ -140,8 +140,17 @@ final class AppStore {
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
-    /// Where this profile's secure notes keep their secrets.
-    @ObservationIgnored let secrets: any SecretStore
+    /// Makes the store for a profile's secret scope.
+    @ObservationIgnored private let makeSecrets: (String) -> any SecretStore
+    @ObservationIgnored private var madeSecrets: (scope: String, store: any SecretStore)?
+    /// Where this profile's secure notes keep their secrets, named by the scope saved in its state.
+    var secrets: any SecretStore {
+        let scope = base.secretScope?.uuidString ?? "unscoped"
+        if let madeSecrets, madeSecrets.scope == scope { return madeSecrets.store }
+        let store = makeSecrets(scope)
+        madeSecrets = (scope, store)
+        return store
+    }
     @ObservationIgnored let githubOverride: (any GitHubClient)?
     @ObservationIgnored let githubClientFactory: (@MainActor (URL) -> any GitHubClient)?
     @ObservationIgnored var coordinator: RefreshCoordinator?
@@ -181,9 +190,11 @@ final class AppStore {
         stateURL: URL, dataFolder: URL? = nil, isDemo: Bool = false, githubClient: (any GitHubClient)? = nil,
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()], arrival: Bool = false,
-        clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil
+        clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil,
+        makeSecrets: ((String) -> any SecretStore)? = nil
     ) {
-        self.secrets = secrets ?? (isDemo ? InMemorySecretStore() : SecretStores.make(stateURL.path))
+        let fixed = secrets ?? (isDemo ? InMemorySecretStore() : nil)
+        self.makeSecrets = fixed.map { store in { _ in store } } ?? makeSecrets ?? SecretStores.make
         self.stateURL = stateURL
         self.clock = clock
         self.dataFolder = dataFolder ?? stateURL.deletingLastPathComponent()

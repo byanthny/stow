@@ -82,6 +82,37 @@ final class SecureNoteTests: XCTestCase {
         XCTAssertNil(copy.secure, "The outside text becomes a plain note")
     }
 
+    func testASecureNoteWhoseFileIsMissingStays() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("StowSecureNoteTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        var state = try await repository.load()
+        let secure = Note(secure: SecureNote(title: "Synthetic"))
+        state.notes = [secure, Note(markdown: "Plain")]
+        try await repository.save(state)
+        try FileManager.default.removeItem(at: await repository.noteFileURL(id: secure.id))
+        let reloaded = try await StateRepository(url: url).load()
+        XCTAssertEqual(reloaded.notes.first { $0.id == secure.id }?.secure, secure.secure)
+    }
+
+    func testTheSecretScopeStaysOnThisMacAndOutOfBackups() throws {
+        var local = AppState()
+        local.secretScope = UUID()
+        var incoming = AppState()
+        incoming.secretScope = UUID()
+        XCTAssertEqual(incoming.keepingMachineLocalSettings(from: local).secretScope, local.secretScope)
+        XCTAssertNil(incoming.preparedForArrival().secretScope, "A profile new to this Mac names its own secrets")
+        let backup = try StowBackup.decode(StowBackup.encode(local))
+        XCTAssertNil(backup.secretScope, "Backups don't carry it")
+        let encoder = JSONEncoder()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(local)) as? [String: Any])
+        object["secretScope"] = "not an id"
+        let decoded = try JSONDecoder().decode(AppState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(decoded.secretScope, "An unreadable scope reads as none")
+    }
+
     func testTheMemoryStoreKeepsSecretsByNote() throws {
         let store = InMemorySecretStore()
         let id = UUID()

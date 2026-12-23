@@ -92,7 +92,15 @@ extension AppStore {
                 continue
             }
             if notes[index].markdown == original.markdown {
-                if notes[index].secure != nil { try? secrets.removeSecret(for: id) }
+                if notes[index].secure != nil {
+                    // As with deleting it here, the note stays until its secret is gone.
+                    do { try secrets.removeSecret(for: id) } catch {
+                        noteFileMessage =
+                            "A secure note’s file was deleted, but its secret couldn’t be removed from the Keychain, so the note stays."
+                        continue
+                    }
+                    SecretClipboard.clear(noteID: id)
+                }
                 notes.remove(at: index).markRemoved()
                 base.extensionInstances.removeAll { $0.noteID == id }
                 onDelete?(id)

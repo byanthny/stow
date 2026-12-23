@@ -55,8 +55,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         self.profile = profile
         store = AppStore(
             stateURL: stateURL, dataFolder: dataFolder, isDemo: isDemo, githubClient: githubClient,
-            githubClientFactory: githubClientFactory, accessoryProviders: accessoryProviders, arrival: entry.isArrival,
-            secrets: isDemo ? InMemorySecretStore() : SecretStores.make(entry.id.uuidString))
+            githubClientFactory: githubClientFactory, accessoryProviders: accessoryProviders, arrival: entry.isArrival)
         super.init()
         store.onDetach = { [weak self] id in self?.showNote(id) }
         store.onDelete = { [weak self] id in

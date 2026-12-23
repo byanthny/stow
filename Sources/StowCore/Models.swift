@@ -340,6 +340,9 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedShowsChecklists = newValue ? true : nil }
     }
     private var storedShowsChecklists: Bool?
+    /// Names this profile's secure note secrets in the Keychain. Set with the first secure note; kept on this Mac,
+    /// never in a backup.
+    public var secretScope: UUID?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -350,6 +353,7 @@ public struct AppState: Codable, Equatable, Sendable {
         case storedReviewSeenAt = "reviewSeenAt"
         case storedExpandedSections = "expandedSections"
         case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
+        case secretScope
         case storedShowsChecklists = "showsChecklists"
     }
 
@@ -386,6 +390,8 @@ public struct AppState: Codable, Equatable, Sendable {
         // A missing or unreadable value reads as off.
         keepsReviewedPullRequests =
             (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
+        // An unreadable value reads as none.
+        secretScope = try? container.decodeIfPresent(UUID.self, forKey: .secretScope)
         showsChecklists = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsChecklists)) == true
     }
 }

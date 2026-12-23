@@ -43,6 +43,35 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertTrue(secrets.ids.isEmpty, "Deleting the note deletes its secret")
     }
 
+    func testASecureNoteStillReadsItsSecretAfterTheProfileReopens() async throws {
+        final class Keychains: @unchecked Sendable {
+            var stores: [String: InMemorySecretStore] = [:]
+            func store(_ scope: String) -> InMemorySecretStore {
+                if let store = stores[scope] { return store }
+                let store = InMemorySecretStore()
+                stores[scope] = store
+                return store
+            }
+        }
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("state.json")
+        let keychains = Keychains()
+        let first = AppStore(stateURL: url, accessoryProviders: [], makeSecrets: keychains.store)
+        await first.start()
+        let id = try XCTUnwrap(first.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        let saved = await first.flush()
+        XCTAssertTrue(saved)
+        first.stop()
+        XCTAssertEqual(keychains.stores.count, 1)
+
+        let reopened = AppStore(stateURL: url, accessoryProviders: [], makeSecrets: keychains.store)
+        await reopened.start()
+        defer { reopened.stop() }
+        XCTAssertEqual(reopened.secret(of: id), .found("kept"), "The saved scope finds the same secrets")
+        XCTAssertEqual(keychains.stores.count, 1)
+    }
+
     func testExpiredSecureNotesGoWithTheirSecrets() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
