@@ -401,6 +401,9 @@ final class PasteTests: XCTestCase {
             "https://github.com/o/r/pull/1 note www.example.test",
             "https://github.com/o/r/pull/1/files", "https://github.com/o/r/pull/1,",
             "https://github.com/o/r%2Fother/pull/1", "https://github.com/o/../pull/1",
+            "https://github.com/o/r/pull/2147483648",
+            "https://github.com/o/\(String(repeating: "r", count: 101))/pull/1",
+            "https://github.com/\(String(repeating: "o", count: 101))/r/pull/1",
         ]
         for input in cases { XCTAssertEqual(parsePaste(input), .note(input), input) }
     }
