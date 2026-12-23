@@ -135,7 +135,7 @@ public enum Checklist {
     }
 
     /// `-` stays `-`; `3.` becomes `4.`.
-    private static func nextMarker(_ marker: String) -> String {
+    static func nextMarker(_ marker: String) -> String {
         guard let delimiter = marker.last, let number = Int(marker.dropLast()), delimiter == "." || delimiter == ")"
         else { return marker }
         return "\(number + 1)\(delimiter)"

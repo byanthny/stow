@@ -37,6 +37,27 @@ final class ChecklistTests: XCTestCase {
             text.substring(from: items[0].textStart), "Milk" + text.substring(from: NSMaxRange(items[0].line)))
     }
 
+    func testTheSwitchIsOnUnlessSavedOff() throws {
+        let saved = try JSONEncoder().encode(AppState())
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        XCTAssertNil(object["showsChecklists"], "On is the default, so it isn't written")
+        func decoded(_ value: Any?) throws -> Bool {
+            object["showsChecklists"] = value
+            let data = try JSONSerialization.data(withJSONObject: object)
+            return try JSONDecoder().decode(AppState.self, from: data).showsChecklists
+        }
+        XCTAssertTrue(try decoded(nil), "State from 0.6 and earlier gets checklists")
+        XCTAssertTrue(try decoded(true))
+        XCTAssertFalse(try decoded(false), "A saved off stays off")
+        XCTAssertTrue(try decoded("yes"), "An unreadable value reads as on")
+
+        var state = AppState()
+        state.showsChecklists = false
+        let off = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: try JSONEncoder().encode(state)) as? [String: Any])
+        XCTAssertEqual(off["showsChecklists"] as? Bool, false)
+    }
+
     func testProgressCountsTickedItems() {
         XCTAssertNil(Checklist.progress(in: "Plain note\n- a list"))
         let progress = Checklist.progress(in: "- [x] a\n- [ ] b\n- [X] c\n```\n- [x] code\n```")

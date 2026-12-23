@@ -43,6 +43,8 @@ final class ChecklistIntegrationTests: XCTestCase {
 
     func testTheSwitchOffLeavesNotesStyledAsBefore() async throws {
         let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
+        XCTAssertTrue(store.showsChecklists, "Checklists start on")
+        store.setShowsChecklists(false)
         let id = store.addNote("Groceries\n- [ ] Milk\n- [x] Bread\n- plain")
         let model = try XCTUnwrap(store.note(id))
         let (window, editor) = try await hostedNote(store: store, model: model)
@@ -101,19 +103,32 @@ final class ChecklistIntegrationTests: XCTestCase {
         XCTAssertFalse(editor.validateUserInterfaceItem(checklist))
         editor.setSelectedRange(NSRange(location: 21, length: 0))
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        XCTAssertEqual(model.markdown, "- [ ] Milk\n- [ ] Eggs\n", "With the switch off, Return only breaks the line")
+        XCTAssertEqual(
+            model.markdown, "- [ ] Milk\n- [ ] Eggs\n- [ ] ", "With the switch off, Return still continues the list")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        editor.insertText("1. One", replacementRange: editor.selectedRange())
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(model.markdown, "- [ ] Milk\n- [ ] Eggs\n1. One\n2. ", "Numbers count up")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        editor.insertText("- Bread", replacementRange: editor.selectedRange())
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(model.markdown, "- [ ] Milk\n- [ ] Eggs\n1. One\n- Bread\n- ")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(
+            model.markdown, "- [ ] Milk\n- [ ] Eggs\n1. One\n- Bread\n\n", "Outside a list, Return breaks the line")
     }
 
     func testTheSwitchIsSavedWithTheProfile() {
         let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
-        XCTAssertFalse(store.snapshot().showsChecklists)
-        store.setShowsChecklists(true)
         XCTAssertTrue(store.snapshot().showsChecklists)
-        XCTAssertFalse(store.base.showsChecklists, "The store's own copy is the one saved")
+        store.setShowsChecklists(false)
+        XCTAssertFalse(store.snapshot().showsChecklists)
+        XCTAssertTrue(store.base.showsChecklists, "The store's own copy is the one saved")
         var state = store.snapshot()
-        state.showsChecklists = false
+        state.showsChecklists = true
         store.adopt(state)
-        XCTAssertFalse(store.showsChecklists)
+        XCTAssertTrue(store.showsChecklists)
     }
 
     /// Hosts a board note for `model` and finds its text view once the note has laid out.

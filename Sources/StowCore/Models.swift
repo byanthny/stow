@@ -355,10 +355,10 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedModuleInstances = newValue.isEmpty ? nil : newValue }
     }
     private var storedModuleInstances: [ModuleInstanceState]?
-    /// Task-list lines in notes show boxes to tick. Older versions drop it when they save.
+    /// Task-list lines in notes show boxes to tick, until turned off. Older versions drop it when they save.
     public var showsChecklists: Bool {
-        get { storedShowsChecklists ?? false }
-        set { storedShowsChecklists = newValue ? true : nil }
+        get { storedShowsChecklists ?? true }
+        set { storedShowsChecklists = newValue ? nil : false }
     }
     private var storedShowsChecklists: Bool?
     /// Names this profile's secure note secrets in the Keychain. Set with the first secure note; kept on this Mac,
@@ -424,7 +424,8 @@ public struct AppState: Codable, Equatable, Sendable {
             .compactMap(\.instance)
         // An unreadable value reads as none.
         secretScope = try? container.decodeIfPresent(UUID.self, forKey: .secretScope)
-        showsChecklists = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsChecklists)) == true
+        // A missing or unreadable value reads as on; only a saved off stays off.
+        showsChecklists = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsChecklists)) != false
     }
 }
 
