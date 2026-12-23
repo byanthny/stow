@@ -664,6 +664,8 @@ final class AppearanceIntegrationTests: XCTestCase {
         }
         let shown = titles()
         XCTAssertTrue(shown.contains("Add link…"))
+        XCTAssertTrue(shown.contains("Show Markdown file"))
+        XCTAssertFalse(shown.contains("Color"), "Colors have their own button")
         XCTAssertFalse(shown.contains("Copy with link"), "A note without a link has nothing to copy it with")
         XCTAssertEqual(
             shown.filter { $0.hasPrefix("Move") }, ["Move Up", "Move to Top"], "The last note can't go down")
@@ -685,11 +687,13 @@ final class AppearanceIntegrationTests: XCTestCase {
         let model = try XCTUnwrap(store.note(id))
         let (window, buttons) = hostPullDowns(NoteView(store: store, note: model) {}.themed(by: store.theme))
         defer { window.close() }
-        let menu = try XCTUnwrap(buttons.first { $0.accessibilityLabel() == "Note actions" }?.menu)
+        let button = try XCTUnwrap(buttons.first { $0.accessibilityLabel() == "Note color" })
+        XCTAssertEqual(button.accessibilityValue() as? String, "None")
+        let menu = try XCTUnwrap(button.menu)
         menu.delegate?.menuNeedsUpdate?(menu)
         XCTAssertTrue(menu.items.contains { $0.isSectionHeader && $0.title == "Color" })
         let colors = try XCTUnwrap(menu.items.first { $0.title == "Color" && $0.submenu != nil }?.submenu)
-        XCTAssertEqual(colors.presentationStyle, .palette, "The colors sit in the menu itself, one click away")
+        XCTAssertEqual(colors.presentationStyle, .palette, "The colors show in a row, one click away")
         XCTAssertEqual(colors.items.map(\.title), ["None", "Yellow", "Orange", "Pink", "Purple", "Blue", "Green"])
         XCTAssertTrue(colors.items.allSatisfy { $0.image != nil }, "Each color shows as a swatch")
         XCTAssertEqual(colors.items.filter { $0.state == .on }.map(\.title), ["None"])
