@@ -31,6 +31,7 @@ extension AppState {
         // Only the person at this Mac turns things on; a backup never does.
         result.ghExecutablePath = local.ghExecutablePath
         result.githubEnabled = local.githubEnabled
+        result.keepsReviewedPullRequests = local.keepsReviewedPullRequests
         // Accessory configuration travels, but each one comes back off until it is enabled here.
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         return result
@@ -40,6 +41,7 @@ extension AppState {
     public func preparedForArrival() -> AppState {
         var result = self
         result.githubEnabled = false
+        result.keepsReviewedPullRequests = false
         result.ghExecutablePath = nil
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         return result
@@ -140,7 +142,7 @@ public enum MarkdownTransfer {
     public static func files(for notes: [Note]) -> [MarkdownFile] {
         var usedNames = Set<String>()
         return notes.map { note in
-            let title = safeTitle(note.markdown)
+            let title = safeTitle(note.title ?? "")
             let identifier = note.id.uuidString.lowercased()
             var filename = "\(title)-\(identifier).md"
             var duplicate = 2
@@ -160,12 +162,9 @@ public enum MarkdownTransfer {
         return source
     }
 
-    private static func safeTitle(_ source: String) -> String {
-        let firstLine =
-            source.split(whereSeparator: \.isNewline)
-            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+    private static func safeTitle(_ noteTitle: String) -> String {
         var title = ""
-        for scalar in firstLine.unicodeScalars {
+        for scalar in noteTitle.unicodeScalars {
             if (48...57).contains(scalar.value) || (65...90).contains(scalar.value) || (97...122).contains(scalar.value)
             {
                 title += String(scalar).lowercased()

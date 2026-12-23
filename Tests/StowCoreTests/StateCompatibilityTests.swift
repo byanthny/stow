@@ -50,6 +50,7 @@ final class StateCompatibilityTests: XCTestCase {
         var legacy = try object(original)
         let added = [
             "ownerSelection", "keepsOnlySelectedOwners", "hideKeepsAlwaysOnTopNotes", "hidesWhenSwitchingAway",
+            "terminalCardKeepTime",
         ]
         for key in added {
             legacy.removeValue(forKey: key)
@@ -65,8 +66,135 @@ final class StateCompatibilityTests: XCTestCase {
         XCTAssertFalse(decoded.keepsOnlySelectedOwners)
         XCTAssertFalse(decoded.hideKeepsAlwaysOnTopNotes)
         XCTAssertTrue(decoded.hidesWhenSwitchingAway)
+        XCTAssertEqual(decoded.terminalCardKeepTime, .day)
         XCTAssertEqual(decoded.boardLayout, BoardLayout())
         XCTAssertEqual(decoded, original)
+    }
+
+    func testKeepTimeDecodesLenientlyAndRoundTrips() throws {
+        for keepTime in TerminalCardKeepTime.allCases {
+            var state = fixture()
+            state.terminalCardKeepTime = keepTime
+            XCTAssertEqual(try decode(encode(state)).terminalCardKeepTime, keepTime)
+        }
+        XCTAssertEqual(
+            TerminalCardKeepTime.allCases.map(\.rawValue), ["dontKeep", "hour", "day", "week"],
+            "Saved names never change")
+        let original = fixture()
+        let damagedValues: [Any] = ["forever", "Day", "", 3_600, true, NSNull(), ["day"], ["value": "day"]]
+        for value in damagedValues {
+            var damaged = try object(original)
+            damaged["terminalCardKeepTime"] = value
+            let decoded = try decode(JSONSerialization.data(withJSONObject: damaged))
+            XCTAssertEqual(decoded.terminalCardKeepTime, .day, "\(value)")
+            XCTAssertEqual(decoded, original, "\(value)")
+        }
+    }
+
+    /// A `state.json` as Stow 0.3.0 writes it, with every key it writes and no other.
+    private static let version030Index = #"""
+        {
+          "metadata": {
+            "appearance": {
+              "backgroundOpacity": 1,
+              "colorScheme": "dark",
+              "colors": {
+                "amber": "#D9A659", "background": "#0E0F11", "green": "#7DB38F", "muted": "#91969E",
+                "note": "#1F2022", "red": "#E0736E", "surface": "#1B1C1F", "text": "#E8E8E6"
+              },
+              "editorFontSize": 13,
+              "editorLineHeight": 1.3,
+              "interfaceFontSize": 13,
+              "name": "Stow",
+              "schemaVersion": 1
+            },
+            "boardAlwaysOnTop": true,
+            "boardLayout": {
+              "alwaysShowOwnerControl": false, "groupByOwner": false, "hidesNotesForHiddenOwners": false,
+              "notesStartCollapsed": true, "order": ["needsYou", "notes", "waiting"], "ownerOrder": "alphabetical",
+              "showsTitle": true, "visiblePullRequests": 3
+            },
+            "collapsedSections": ["waiting"],
+            "dismissedIDs": [],
+            "extensionInstances": [],
+            "githubEnabled": true,
+            "hideKeepsAlwaysOnTopNotes": false,
+            "hidesWhenSwitchingAway": true,
+            "keepsOnlySelectedOwners": false,
+            "lastRefreshAt": "2023-11-14T22:13:20Z",
+            "notes": [
+              {
+                "createdAt": "2023-11-14T22:13:20Z", "id": "00000000-0000-0000-0000-000000000027",
+                "isAlwaysOnTop": true, "isDetached": false, "markdown": "",
+                "pullRequest": {
+                  "host": "github.com", "number": 27, "owner": "synthetic", "repository": "compatibility"
+                },
+                "updatedAt": "2023-11-14T22:13:20Z"
+              }
+            ],
+            "ownerSelection": {"owners": []},
+            "pins": [],
+            "pullRequests": [
+              {
+                "authorLogin": "synthetic-viewer", "checksKnown": false, "fetchedAt": "2023-11-14T22:13:20Z",
+                "isDraft": false, "isStale": true, "isUnavailable": false, "isViewerAuthor": true,
+                "observedStateSince": "2023-11-14T22:13:20Z", "readinessIsComplete": false,
+                "reference": {"host": "github.com", "number": 27, "owner": "synthetic", "repository": "compatibility"},
+                "state": "MERGED", "terminalObservedAt": "2023-11-14T22:13:20Z", "title": "Synthetic merged change",
+                "updatedAt": "2023-11-14T22:13:20Z"
+              }
+            ],
+            "schemaVersion": 1,
+            "viewerLogin": "synthetic-viewer"
+          },
+          "notesDirectoryName": "notes",
+          "schemaVersion": 2
+        }
+        """#
+
+    func testA030StateFileRoundTripsAndNewFilesKeepEveryRequiredKeyInItsShape() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StowCompatibilityTests-\(UUID().uuidString)", isDirectory: true)
+        let notes = directory.appendingPathComponent("notes", isDirectory: true)
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("state.json")
+        try Data(Self.version030Index.utf8).write(to: url)
+        try Data("Keep this synthetic note.".utf8).write(
+            to: notes.appendingPathComponent("00000000-0000-0000-0000-000000000027.md"))
+        let older = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.version030Index.utf8)) as? [String: Any])
+
+        let repository = StateRepository(url: url)
+        var state = try await repository.load()
+        XCTAssertEqual(state.terminalCardKeepTime, .day)
+        XCTAssertEqual(state.notes.map(\.markdown), ["Keep this synthetic note."])
+        XCTAssertEqual(state.pullRequests.map(\.state), ["MERGED"])
+        XCTAssertEqual(state.collapsedSections, ["waiting"])
+        try await repository.save(state)
+        var written = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        var metadata = try XCTUnwrap(written["metadata"] as? [String: Any])
+        XCTAssertEqual(metadata.removeValue(forKey: "terminalCardKeepTime") as? String, "day")
+        // Older versions skip section names they don't know.
+        var layout = try XCTUnwrap(metadata["boardLayout"] as? [String: Any])
+        XCTAssertEqual(layout["order"] as? [String], ["needsYou", "notes", "waiting", "watching", "merged"])
+        layout["order"] = ["needsYou", "notes", "waiting"]
+        metadata["boardLayout"] = layout
+        written["metadata"] = metadata
+        XCTAssertEqual(written as NSDictionary, older as NSDictionary, "Only the keep time and new sections are added")
+
+        // A file with the new key keeps every key 0.3.0 requires, in its shape.
+        state.terminalCardKeepTime = .week
+        try await repository.save(state)
+        let rewritten = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let saved = try XCTUnwrap(rewritten["metadata"] as? [String: Any])
+        XCTAssertEqual(saved["schemaVersion"] as? Int, AppState.currentVersion)
+        XCTAssertEqual(AppState.currentVersion, 1)
+        for key in ["notes", "pins", "dismissedIDs", "pullRequests", "extensionInstances"] {
+            XCTAssertNotNil(saved[key] as? [Any], key)
+        }
+        XCTAssertEqual((saved["githubEnabled"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() }, true)
+        XCTAssertEqual(saved["terminalCardKeepTime"] as? String, "week")
+        XCTAssertEqual(Set(saved.keys).subtracting(metadata.keys), ["terminalCardKeepTime"])
     }
 
     func testOwnerSelectionNormalizesAndIgnoresCase() throws {
@@ -88,15 +216,21 @@ final class StateCompatibilityTests: XCTestCase {
         var layout = try XCTUnwrap(damaged["boardLayout"] as? [String: Any])
         layout["ownerOrder"] = 5
         damaged["boardLayout"] = layout
-        // A managed user's login adds an underscore and a short code, and its cards can be selected.
-        let owners: [Any] = ["acme", "", " ", "bad login", 5, NSNull(), ["acme"], "-edge", "a--b", "Other", "jo_acme"]
+        // Older logins can end in a hyphen or repeat one, and a managed user's login adds an underscore and a short
+        // code. A name GitHub wouldn't accept today stays too, so damage narrows the selection instead of widening it.
+        let owners: [Any] = [
+            "acme", "", " ", "bad login", 5, NSNull(), ["acme"], "-edge", "a--b", "Other", "jo_acme", "old-login-",
+            "zero\u{200B}width",
+        ]
         damaged["ownerSelection"] = ["owners": owners]
         let decoded = try decode(JSONSerialization.data(withJSONObject: damaged))
         XCTAssertEqual(decoded.boardLayout.ownerOrder, .alphabetical)
-        XCTAssertEqual(decoded.ownerSelection.owners, ["acme", "jo_acme", "Other"])
+        XCTAssertEqual(decoded.ownerSelection.owners, ["-edge", "a--b", "acme", "jo_acme", "old-login-", "Other"])
         XCTAssertEqual(decoded.notes, fixture().notes)
-        let onlyInvalid = Data(#"{"owners":["", "x y", "_"]}"#.utf8)
-        XCTAssertTrue(try JSONDecoder().decode(OwnerSelection.self, from: onlyInvalid).isAll)
+        let onlyUnusable = Data(#"{"owners":["", " ", 5, null]}"#.utf8)
+        XCTAssertTrue(try JSONDecoder().decode(OwnerSelection.self, from: onlyUnusable).isAll)
+        let onlyUnknown = Data(#"{"owners":["x y", "_"]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(OwnerSelection.self, from: onlyUnknown).owners, ["_"])
     }
 
     func testLoginValidation() {

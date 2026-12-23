@@ -21,61 +21,24 @@ final class ProfileManager {
     private(set) var alwaysShowsProfileName = false {
         didSet { if alwaysShowsProfileName != oldValue { onProfilesChange?() } }
     }
-    /// The index cannot be read. Settings offers Reset profile list, and profile changes wait for it.
+    /// The index cannot be read, or a newer Stow saved it. Settings offers Reset profile list, and profile changes
+    /// wait for it.
     private(set) var indexNeedsReset = false
+    /// A newer version of Stow saved the index, so updating Stow is the better fix than a reset.
+    private(set) var indexIsNewer = false
     /// The profile whose Settings shows the New profile sheet.
     var newProfileRequest: UUID?
+    /// Settings → Updates and the board's update notice, shared by every profile.
+    let updates: UpdateMonitor
     /// Set once `start()` has shown a profile. From then on a quit records which profiles are open, even none.
     @ObservationIgnored private(set) var hasStarted = false
-    /// Asks whether to close a profile whose changes could not be saved. True closes it without saving.
-    @ObservationIgnored var confirmClosingWithoutSaving: @MainActor (ProfileEntry) -> Bool = { entry in
-        let alert = NSAlert()
-        alert.messageText = "Some changes in \(entry.name) could not be saved"
-        alert.informativeText =
-            "Keep the profile open to preserve notes currently in memory, or close it without saving those changes."
-        alert.addButton(withTitle: "Keep open")
-        alert.addButton(withTitle: "Close without saving")
-        return alert.runModal() == .alertSecondButtonReturn
-    }
-    /// Says that a profile someone asked to open is open in another copy of Stow.
-    @ObservationIgnored var reportOpenElsewhere: @MainActor (ProfileEntry) -> Void = { entry in
-        let alert = NSAlert()
-        alert.messageText = "\(entry.name) is open in another copy of Stow"
-        alert.informativeText = "Quit the other copy, then open the profile here."
-        alert.addButton(withTitle: "OK")
-        alert.runModal()
-    }
-    /// Says that a profile someone asked to open is no longer where Stow found it, such as one moved to the Trash
-    /// in Finder after the menus listed it.
-    @ObservationIgnored var reportNotFound: @MainActor (ProfileEntry) -> Void = { entry in
-        let alert = NSAlert()
-        alert.messageText = "Stow can’t find \(entry.name)"
-        alert.informativeText =
-            "Its folder was moved or deleted. If it’s in the Trash, put it back, then open it again."
-        alert.addButton(withTitle: "OK")
-        alert.runModal()
-    }
-    /// Says that a launch found profile data but no profile it could list, so it opened nothing rather than start a
-    /// new first profile beside the others.
-    @ObservationIgnored var reportNoProfiles: @MainActor () -> Void = {
-        let alert = NSAlert()
-        alert.messageText = "Stow can’t find any profiles"
-        alert.informativeText =
-            "Stow has a profile list but can’t read any profile folder. Put a deleted profile back from the Trash, or check that the data folder can be read, then open Stow again."
-        alert.addButton(withTitle: "Quit")
-        alert.runModal()
-    }
-    /// Says why a deletion failed when the Settings window that asked for it has closed, as when a profile's own
-    /// Settings deletes it, so the reason is never lost with the window.
-    @ObservationIgnored var reportDeletionFailure: @MainActor (ProfileEntry, any Error) -> Void = { entry, error in
-        guard let reason = profileProblem(error, name: entry.name) else { return }
-        let alert = NSAlert()
-        alert.messageText = "\(entry.name) couldn’t be deleted"
-        alert.informativeText = reason
-        alert.addButton(withTitle: "OK")
-        alert.runModal()
-    }
+    /// Set when `start()` opened nothing and reported a failed lock with no profile open elsewhere; Stow then quits.
+    @ObservationIgnored private(set) var startReportedLockFailure = false
+    /// Shows an alert and returns whether the second button was chosen. Tests replace it so none opens a modal.
+    @ObservationIgnored var alert: @MainActor (ProfileAlert) -> Bool = { $0.show() }
     private let catalog: ProfileCatalog
+    /// The folder holding every profile. A `gh` inside it is never launched.
+    private let dataFolder: URL
     private let isDemo: Bool
     /// A GitHub client for a profile's store in place of the one it finds itself. Tests use it.
     private let githubOverride: @MainActor (ProfileEntry) -> (any GitHubClient)?
@@ -94,17 +57,23 @@ final class ProfileManager {
         let task: Task<Void, Never>
     }
 
+    /// Tests replace `updateFetch` and `runningVersion`.
     init(
         dataFolder: URL, isDemo: Bool, catalog: ProfileCatalog? = nil,
         githubOverride: @escaping @MainActor (ProfileEntry) -> (any GitHubClient)? = { _ in nil },
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()],
-        githubClientMaker: @escaping @MainActor (URL) -> any GitHubClient = { GHClient(executableURL: $0) }
+        githubClientMaker: (@MainActor (URL) -> any GitHubClient)? = nil,
+        updateFetch: @escaping UpdateMonitor.Fetch = UpdateMonitor.github,
+        runningVersion: ReleaseVersion? = .running
     ) {
-        self.githubClientMaker = githubClientMaker
-        self.catalog = catalog ?? ProfileCatalog(dataFolder: dataFolder)
+        let catalog = catalog ?? ProfileCatalog(dataFolder: dataFolder)
+        self.githubClientMaker = githubClientMaker ?? { GHClient(executableURL: $0, excluding: dataFolder) }
+        self.catalog = catalog
+        self.dataFolder = dataFolder
         self.isDemo = isDemo
         self.githubOverride = githubOverride
         self.accessoryProviders = accessoryProviders
+        updates = UpdateMonitor(catalog: catalog, running: runningVersion, fetch: updateFetch)
     }
 
     /// The client every profile using this `gh` location shares. Its backoff is the location's, not a profile's.
@@ -143,17 +112,19 @@ final class ProfileManager {
     /// Only a new installation, with no index and no profile data anywhere, gets a first profile, which the data
     /// folder becomes when it first saves. When profile data exists but no profile can be listed, nothing opens
     /// and Stow says so, rather than start a new, empty profile beside the others. A profile another process
-    /// holds stays closed, and Stow says so once another profile is open. Returns false when no profile opened.
+    /// holds stays closed, and Stow says so once another profile is open. One whose lock fails stays closed, and
+    /// Stow says so either way. Returns false when no profile opened.
     func start() async -> Bool {
         // When the catalog cannot read the data folder at all, the data folder opens and its store reports the
         // problem without writing.
         let snapshot = try? await catalog.load()
         alwaysShowsProfileName = snapshot?.index.alwaysShowProfileName ?? false
-        indexNeedsReset = snapshot?.indexStatus == .needsReset
+        indexNeedsReset = snapshot?.indexStatus.blocksChanges == true
+        indexIsNewer = snapshot?.indexStatus == .newer
         profiles = snapshot?.profiles ?? []
         if profiles.isEmpty {
             guard snapshot?.isNewInstallation ?? true else {
-                reportNoProfiles()
+                _ = alert(.noProfiles)
                 return false
             }
             profiles = [await catalog.dataFolderEntry()]
@@ -161,18 +132,23 @@ final class ProfileManager {
         // An absent index, or one that needs a reset, records no open profiles.
         let recorded = snapshot?.index ?? ProfileIndex()
         var openElsewhere: [ProfileEntry] = []
+        var lockFailed: [ProfileEntry] = []
         for entry in profiles {
             guard let item = recorded.open.first(where: { $0.id == entry.id }) else { continue }
             let opened = await serialized(entry.id) { await self.openSession(entry, hidden: item.isHidden) }
             if opened == .heldElsewhere { openElsewhere.append(entry) }
+            if opened == .lockFailed { lockFailed.append(entry) }
         }
+        // A launch that opens nothing hands over to a process holding a profile.
+        var handsOver = !openElsewhere.isEmpty
         if !sessions.values.contains(where: { !$0.isHidden }) {
             let candidates = [
                 profiles.first { $0.id == recorded.lastActiveID },
                 profiles.first { sessions[$0.id] != nil },
                 profiles.first(where: \.isDataFolder) ?? profiles.first,
             ]
-            for entry in candidates.compactMap({ $0 }) where !openElsewhere.contains(where: { $0.id == entry.id }) {
+            for entry in candidates.compactMap({ $0 })
+            where !(openElsewhere + lockFailed).contains(where: { $0.id == entry.id }) {
                 if let session = sessions[entry.id] {
                     session.show()
                     break
@@ -181,23 +157,30 @@ final class ProfileManager {
                 // hands over to the process holding them.
                 let opened = await serialized(entry.id) { await self.openSession(entry) }
                 if opened == .opened { break }
+                if opened == .heldElsewhere { handsOver = true }
+                if opened == .lockFailed { lockFailed.append(entry) }
             }
         }
         let shown = profiles.compactMap { sessions[$0.id] }.filter { !$0.isHidden }
         guard let front = shown.first(where: { $0.entry.id == recorded.lastActiveID }) ?? shown.first else {
+            for entry in lockFailed { _ = alert(.lockFailed(entry)) }
+            startReportedLockFailure = !lockFailed.isEmpty && !handsOver
             return false
         }
         lastActiveID = front.entry.id
         hasStarted = true
+        // An index that can't be read, or none, leaves update checks off.
+        updates.start(with: snapshot?.index.updates ?? UpdateSettings())
         // The most recently active profile on screen comes forward, as it was at quit.
         if shown.count > 1 { front.show() }
-        for entry in openElsewhere { reportOpenElsewhere(entry) }
+        for entry in openElsewhere { _ = alert(.openElsewhere(entry)) }
+        for entry in lockFailed { _ = alert(.lockFailed(entry)) }
         return true
     }
 
     /// Opens a profile, or brings its windows forward when it is already open. Returns false, after saying so,
-    /// when another copy of Stow has the profile open, or when its folder is gone, such as one moved to the Trash
-    /// after the menus listed it; the list then drops it.
+    /// when another copy of Stow has the profile open, when its lock fails, or when its folder is gone, such as one
+    /// moved to the Trash after the menus listed it; the list then drops it.
     @discardableResult
     func open(_ id: UUID) async -> Bool {
         await serialized(id) {
@@ -209,8 +192,10 @@ final class ProfileManager {
             guard let entry = self.profiles.first(where: { $0.id == id }) else { return false }
             switch await self.openSession(entry) {
             case .opened: return true
-            case .heldElsewhere: self.reportOpenElsewhere(entry)
-            case .notFound: self.reportNotFound(entry)
+            case .heldElsewhere: _ = self.alert(.openElsewhere(entry))
+            case .lockFailed: _ = self.alert(.lockFailed(entry))
+            case .notFound: _ = self.alert(.notFound(entry))
+            case .unreadable: _ = self.alert(.unreadable(entry))
             }
             return false
         }
@@ -236,7 +221,7 @@ final class ProfileManager {
     func switchTo(_ id: UUID, from sourceID: UUID? = nil) async {
         let source = sourceID.flatMap { sessions[$0] } ?? activeSession
         guard await open(id), let source, source.entry.id != id, sessions[source.entry.id] === source,
-            source.store.state.hidesWhenSwitchingAway
+            source.store.base.hidesWhenSwitchingAway
         else { return }
         hide(source.entry.id)
     }
@@ -281,23 +266,23 @@ final class ProfileManager {
 
     /// The board header's profile menu for a profile: the other profiles to switch to, Hide and Close, then New
     /// profile… and Profile settings…. With one profile, only the last two.
-    func profileMenu(for id: UUID) -> [[ProfileMenuItem]] {
-        var sections: [[ProfileMenuItem]] = []
+    func profileMenu(for id: UUID) -> [[PullDownMenu.Item]] {
+        var sections: [[PullDownMenu.Item]] = []
         if profiles.count > 1 {
             sections.append(
                 profiles.filter { $0.id != id }.map { entry in
-                    ProfileMenuItem(title: entry.name, state: menuState(of: entry.id)) { [weak self] in
+                    PullDownMenu.Item(title: entry.name, state: menuState(of: entry.id)) { [weak self] in
                         Task { await self?.switchTo(entry.id, from: id) }
                     }
                 })
             sections.append([
-                ProfileMenuItem(title: "Hide profile") { [weak self] in self?.hide(id) },
-                ProfileMenuItem(title: "Close profile") { [weak self] in Task { _ = await self?.close(id) } },
+                PullDownMenu.Item(title: "Hide profile") { [weak self] in self?.hide(id) },
+                PullDownMenu.Item(title: "Close profile") { [weak self] in Task { _ = await self?.close(id) } },
             ])
         }
         sections.append([
-            ProfileMenuItem(title: "New profile…") { [weak self] in self?.requestNewProfile(from: id) },
-            ProfileMenuItem(title: "Profile settings…") { [weak self] in self?.sessions[id]?.showSettings() },
+            PullDownMenu.Item(title: "New profile…") { [weak self] in self?.requestNewProfile(from: id) },
+            PullDownMenu.Item(title: "Profile settings…") { [weak self] in self?.sessions[id]?.showSettings() },
         ])
         return sections
     }
@@ -318,7 +303,8 @@ final class ProfileManager {
     /// Takes the list and display setting from a fresh read of the folders, and passes them to the open profiles.
     private func apply(_ snapshot: ProfileCatalogSnapshot) {
         alwaysShowsProfileName = snapshot.index.alwaysShowProfileName
-        indexNeedsReset = snapshot.indexStatus == .needsReset
+        indexNeedsReset = snapshot.indexStatus.blocksChanges
+        indexIsNewer = snapshot.indexStatus == .newer
         // Before the data folder profile first saves, the folder lists nothing; the open profile stays listed.
         if !snapshot.profiles.isEmpty, snapshot.profiles != profiles { profiles = snapshot.profiles }
         for session in sessions.values {
@@ -380,7 +366,7 @@ final class ProfileManager {
             await self.outcome {
                 // Checked first, so a deletion that cannot happen never closes the profile.
                 let snapshot = try await self.catalog.load()
-                if snapshot.indexStatus == .needsReset { throw ProfileError.indexNeedsReset }
+                if snapshot.indexStatus.blocksChanges { throw ProfileError.indexNeedsReset }
                 guard snapshot.profiles.contains(where: { $0.id == id }) else { throw ProfileError.notFound }
                 guard snapshot.profiles.count > 1 else { throw ProfileError.lastProfile }
                 let reopening = self.sessions[id].map { (entry: $0.entry, hidden: $0.isHidden) }
@@ -400,14 +386,14 @@ final class ProfileManager {
 
     /// Deletes a profile as Settings → Profiles asks. A failure after the asking profile closed, as when a profile's
     /// own Settings deletes it and the move to the Trash fails, can no longer show in that window, so
-    /// `reportDeletionFailure` says why. The error is thrown either way.
+    /// an alert says why. The error is thrown either way.
     func delete(_ id: UUID, askedFrom settingsID: UUID) async throws {
         let entry = profiles.first { $0.id == id }
         do {
             try await delete(id)
         } catch {
             if let entry, sessions[settingsID]?.settingsWindow?.isVisible != true {
-                reportDeletionFailure(entry, error)
+                if let reason = profileProblem(error, name: entry.name) { _ = alert(.deletionFailed(entry, reason)) }
             }
             throw error
         }
@@ -445,9 +431,10 @@ final class ProfileManager {
     }
 
     /// The profile's lock for a write to its folder, or nil when an open session here holds it already or the
-    /// folder cannot be locked. Throws `.inUse` while another process holds it, and `.notFound` when the profile is
-    /// gone. The catalog confirms the profile first, because taking a lock creates a missing folder, and an empty
-    /// folder where a deleted profile was would make Finder's Put Back ask to replace it.
+    /// lock is unavailable. Throws `.inUse` while another process holds it, `.unwritable` when it fails,
+    /// and `.notFound` when the profile is gone. The catalog confirms the profile first, because taking a lock
+    /// creates a missing folder, and an empty folder where a deleted profile was would make Finder's Put Back ask
+    /// to replace it.
     private func lockUnlessOpen(_ id: UUID) async throws -> StateLock? {
         if let session = sessions[id], !session.isStopped { return nil }
         guard let entry = try await catalog.load().profiles.first(where: { $0.id == id }) else {
@@ -457,6 +444,7 @@ final class ProfileManager {
         case .acquired(let lock): return lock
         case .unavailable: return nil
         case .heldByAnotherProcess: throw ProfileError.inUse
+        case .failed: throw ProfileError.unwritable
         }
     }
 
@@ -472,7 +460,7 @@ final class ProfileManager {
     /// `close(_:)` for a caller that already waits its turn among the profile's requests.
     private func closeNow(_ id: UUID) async -> Bool {
         guard let session = sessions[id] else { return true }
-        if !(await session.store.flush()), !confirmClosingWithoutSaving(session.entry) { return false }
+        if !(await session.store.flush()), !alert(.closeWithoutSaving(session.entry)) { return false }
         // Menus and other requests stop finding the profile before it stops.
         sessions[id] = nil
         // A New profile sheet waiting in its Settings must not reappear when the profile opens again.
@@ -535,7 +523,7 @@ final class ProfileManager {
         }
     }
 
-    private enum OpenOutcome { case opened, heldElsewhere, notFound }
+    private enum OpenOutcome { case opened, heldElsewhere, lockFailed, notFound, unreadable }
 
     /// Takes the profile's lock and opens its windows, out of sight when it reopens hidden. The profile is first
     /// confirmed with a fresh read of the folders, because the list may be older than a folder moved away or a
@@ -544,14 +532,24 @@ final class ProfileManager {
     private func openSession(_ listed: ProfileEntry, hidden: Bool = false) async -> OpenOutcome {
         // A profile open here already holds its lock, and a second lock on the same file would be refused.
         if sessions[listed.id] != nil { return .opened }
-        guard let entry = await confirmed(listed) else { return .notFound }
-        guard
-            let session = ProfileSession(
-                entry: entry, profile: ProfileHandle(id: entry.id, manager: self), isDemo: isDemo,
-                githubClient: githubOverride(entry),
-                githubClientFactory: { [weak self] in self?.githubClient(for: $0) ?? GHClient(executableURL: $0) },
+        let confirmation: ProfileEntry?
+        do { confirmation = try await confirmed(listed) } catch { return .unreadable }
+        guard let entry = confirmation else { return .notFound }
+        let dataFolder = dataFolder
+        let session: ProfileSession
+        do {
+            session = try ProfileSession(
+                entry: entry, profile: ProfileHandle(id: entry.id, manager: self), dataFolder: dataFolder,
+                isDemo: isDemo, githubClient: githubOverride(entry),
+                githubClientFactory: { [weak self] in
+                    self?.githubClient(for: $0) ?? GHClient(executableURL: $0, excluding: dataFolder)
+                },
                 accessoryProviders: accessoryProviders)
-        else { return .heldElsewhere }
+        } catch ProfileError.inUse {
+            return .heldElsewhere
+        } catch {
+            return .lockFailed
+        }
         session.showsName = showsProfileNames
         session.onActivate = { [weak self] in self?.lastActiveID = entry.id }
         sessions[entry.id] = session
@@ -569,8 +567,16 @@ final class ProfileManager {
     /// from the list, when it is gone. Two profiles open without being listed, and neither writes where profile
     /// data was expected: a new installation's first profile, which has no files until it first saves, and the
     /// data folder profile when the data folder cannot be read at all, whose store then reports the problem.
-    private func confirmed(_ entry: ProfileEntry) async -> ProfileEntry? {
-        guard let snapshot = try? await catalog.load() else { return entry.isDataFolder ? entry : nil }
+    /// Throws for any other profile when the folders can't be read, so a profile is never called missing when Stow
+    /// only can't look.
+    private func confirmed(_ entry: ProfileEntry) async throws -> ProfileEntry? {
+        let snapshot: ProfileCatalogSnapshot
+        do {
+            snapshot = try await catalog.load()
+        } catch {
+            if entry.isDataFolder { return entry }
+            throw error
+        }
         apply(snapshot)
         if let listed = snapshot.profiles.first(where: { $0.id == entry.id }) { return listed }
         if snapshot.isNewInstallation, entry.isDataFolder {
@@ -631,9 +637,59 @@ struct ProfileHandle {
     var showsIdentity: Bool { manager?.showsProfileNames ?? false }
 }
 
-/// An item in a board's profile menu.
-struct ProfileMenuItem {
-    let title: String
-    var state: NSControl.StateValue = .off
-    let action: @MainActor () -> Void
+/// An alert a profile change can need. Its text and buttons are here; `show` runs it.
+enum ProfileAlert {
+    /// A profile whose changes could not be saved is closing. The second button closes it without saving.
+    case closeWithoutSaving(ProfileEntry)
+    /// A profile someone asked to open is open in another copy of Stow.
+    case openElsewhere(ProfileEntry)
+    /// A profile stays closed because its lock file can't be used.
+    case lockFailed(ProfileEntry)
+    /// A profile someone asked to open is no longer where Stow found it.
+    case notFound(ProfileEntry)
+    /// The profile folders can't be read, so Stow can't tell whether the profile is still there.
+    case unreadable(ProfileEntry)
+    /// A launch found profile data but no profile it could list.
+    case noProfiles
+    /// A deletion failed after the Settings window that asked for it had closed. Carries the reason.
+    case deletionFailed(ProfileEntry, String)
+
+    /// Runs the alert and returns whether the second button was chosen.
+    @MainActor func show() -> Bool {
+        switch self {
+        case .closeWithoutSaving(let entry):
+            return StowAlert.run(
+                "Some changes in \(entry.name) could not be saved",
+                "Keep the profile open to preserve notes currently in memory, or close it without saving those changes.",
+                buttons: ["Keep open", "Close without saving"]) == 1
+        case .openElsewhere(let entry):
+            StowAlert.run(
+                "\(entry.name) is open in another copy of Stow", "Quit the other copy, then open the profile here.",
+                buttons: ["OK"])
+        case .lockFailed(let entry):
+            let lockFile = entry.folder.appendingPathComponent(StateLock.filename).path as NSString
+            StowAlert.run(
+                "Stow can’t open \(entry.name)",
+                "Its lock file can’t be used, so \(entry.name) stays closed. Check that \(lockFile.abbreviatingWithTildeInPath) is an ordinary file you own, then open the profile again.",
+                buttons: ["OK"])
+        case .notFound(let entry):
+            StowAlert.run(
+                "Stow can’t find \(entry.name)",
+                "Its folder was moved or deleted. If it’s in the Trash, put it back, then open it again.",
+                buttons: ["OK"])
+        case .unreadable(let entry):
+            StowAlert.run(
+                "Stow can’t read its profile folders",
+                "\(entry.name) stays closed. Check that Stow’s data folder can be read, then open the profile again.",
+                buttons: ["OK"])
+        case .noProfiles:
+            StowAlert.run(
+                "Stow can’t find any profiles",
+                "Stow has a profile list but can’t read any profile folder. Put a deleted profile back from the Trash, or check that the data folder can be read, then open Stow again.",
+                buttons: ["Quit"])
+        case .deletionFailed(let entry, let reason):
+            StowAlert.run("\(entry.name) couldn’t be deleted", reason, buttons: ["OK"])
+        }
+        return false
+    }
 }

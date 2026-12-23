@@ -2,6 +2,8 @@ import Foundation
 
 public enum PasteContent: Equatable, Sendable {
     case pin(PullRequestReference, note: String?)
+    /// A web address followed by text: a note with that text, linked to the address.
+    case linkedNote(WebLink, note: String)
     case note(String)
 }
 
@@ -36,7 +38,11 @@ public func parsePaste(_ text: String) -> PasteContent {
     guard urlRegex?.numberOfMatches(in: text, range: entireRange) == 1 else { return .note(text) }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let tokenEnd = trimmed.firstIndex(where: \.isWhitespace) ?? trimmed.endIndex
-    guard let reference = PullRequestReference.parse(String(trimmed[..<tokenEnd])) else { return .note(text) }
+    let token = String(trimmed[..<tokenEnd])
     let remainder = String(trimmed[tokenEnd...]).trimmingCharacters(in: .whitespacesAndNewlines)
-    return .pin(reference, note: remainder.isEmpty ? nil : remainder)
+    if let reference = PullRequestReference.parse(token) {
+        return .pin(reference, note: remainder.isEmpty ? nil : remainder)
+    }
+    guard !remainder.isEmpty, let link = WebLink(token) else { return .note(text) }
+    return .linkedNote(link, note: remainder)
 }

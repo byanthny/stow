@@ -23,7 +23,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     /// once a closing profile's final save is done.
     private(set) var isStopped = false
     /// Window titles carry the profile name once names show, so the Window menu, Mission Control, and VoiceOver
-    /// can tell profiles apart. Otherwise they read "Stow", "Stow note", and "Stow settings".
+    /// can tell profiles apart. Otherwise they read "Stow" and "Stow settings", and a note's window its title.
     var showsName = false {
         didSet { if showsName != oldValue { applyTitles() } }
     }
@@ -35,29 +35,33 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     /// The windows `hide()` ordered out, ordered back in by `show()`.
     private var hiddenWindows: [NSWindow] = []
 
-    /// Takes the profile's `.stow.lock`, or returns nil when another holder has it. Callers check their own open
-    /// sessions first, because a second lock on the same file fails even within one process.
-    init?(
-        entry: ProfileEntry, profile: ProfileHandle, isDemo: Bool, githubClient: (any GitHubClient)?,
+    /// Takes the profile's `.stow.lock`. Throws `.inUse` when another holder has it and `.unwritable` when it fails.
+    /// Callers check their own open sessions first, because a second lock on the same file fails even within one
+    /// process.
+    init(
+        entry: ProfileEntry, profile: ProfileHandle, dataFolder: URL, isDemo: Bool, githubClient: (any GitHubClient)?,
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
         accessoryProviders: [any AccessoryProvider]
-    ) {
+    ) throws {
         let stateURL = entry.folder.appendingPathComponent("state.json")
         switch StateLock.acquire(forStateAt: stateURL) {
         case .acquired(let held): lock = held
         // A folder that cannot be locked, such as one on a volume without flock, is written unguarded.
         case .unavailable: break
-        case .heldByAnotherProcess: return nil
+        case .heldByAnotherProcess: throw ProfileError.inUse
+        case .failed: throw ProfileError.unwritable
         }
         self.entry = entry
         self.profile = profile
         store = AppStore(
-            stateURL: stateURL, isDemo: isDemo, githubClient: githubClient, githubClientFactory: githubClientFactory,
-            accessoryProviders: accessoryProviders, arrival: entry.isArrival)
+            stateURL: stateURL, dataFolder: dataFolder, isDemo: isDemo, githubClient: githubClient,
+            githubClientFactory: githubClientFactory, accessoryProviders: accessoryProviders, arrival: entry.isArrival)
         super.init()
         store.onDetach = { [weak self] id in self?.showNote(id) }
-        store.onDelete = { [weak self] id in self?.noteWindows.removeValue(forKey: id)?.orderOut(nil) }
-        store.onShowBoard = { [weak self] in self?.showBoard() }
+        store.onDelete = { [weak self] id in
+            self?.noteWindows.removeValue(forKey: id)?.orderOut(nil)
+            self?.applySettingsLevel()
+        }
         store.onAppearanceChange = { [weak self] in self?.applyWindowAppearance() }
         store.onBoardLevelChange = { [weak self] in self?.applyBoardLevel() }
         store.onRestoreWindows = { [weak self] in self?.restoreWindows() }
@@ -73,7 +77,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         guard !isStopped else { return }
         isRestoring = true
         createBoard()
-        let notes = store.state.notes.filter(\.isDetached).compactMap { notePanel($0.id) }
+        let notes = store.notes.filter(\.isDetached).compactMap { notePanel($0.id) }
         if hidden {
             isHidden = true
             hiddenWindows = ownWindows.filter { !staysWhileHidden($0) }
@@ -135,7 +139,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
 
     /// An always-on-top note stays on screen while its profile hides, when the profile keeps such notes.
     private func staysWhileHidden(_ window: NSWindow) -> Bool {
-        guard store.state.hideKeepsAlwaysOnTopNotes, let id = (window as? StowPanel)?.noteID else { return false }
+        guard store.base.hideKeepsAlwaysOnTopNotes, let id = (window as? StowPanel)?.noteID else { return false }
         return store.note(id)?.isAlwaysOnTop == true
     }
 
@@ -174,16 +178,17 @@ final class ProfileSession: NSObject, NSWindowDelegate {
                 note.frame,
                 fallback: NSRect(x: screen.midX - 170 + offset, y: screen.midY - 190 - offset, width: 340, height: 380),
                 minimum: NSSize(width: 260, height: 180))
-            panel = makePanel(frame: frame, title: title("note"))
+            panel = makePanel(frame: frame, title: note.windowTitle(profileName: showsName ? entry.name : nil))
             panel.noteID = id
             panel.minSize = NSSize(width: 260, height: 208)
             panel.contentView = describedHost(
-                NoteView(store: store, noteID: id, detached: true, profile: profile).themed(by: store.theme)
+                NoteView(store: store, note: note, detached: true, profile: profile).themed(by: store.theme)
                     .environment(\.windowChrome, WindowChrome(window: panel)),
                 label: "Note", fillsTitleBar: true)
             noteWindows[id] = panel
         }
         panel.level = note.isAlwaysOnTop ? .floating : .normal
+        applySettingsLevel()
         return panel
     }
 
@@ -204,6 +209,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
             window.delegate = self
             settingsWindow = window
         }
+        applySettingsLevel()
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -214,6 +220,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         guard let panel = notification.object as? StowPanel, let id = panel.noteID else { return }
         store.closeDetachedNote(id)
         noteWindows[id] = nil
+        applySettingsLevel()
     }
 
     func windowDidMove(_ notification: Notification) { recordFrame(notification) }
@@ -247,7 +254,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         isRestoring = true
         closeBoardAndNotes()
         createBoard()
-        for note in store.state.notes where note.isDetached { showNote(note.id) }
+        for note in store.notes where note.isDetached { showNote(note.id) }
         applyWindowAppearance()
         isRestoring = false
         showBoard()
@@ -267,7 +274,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     private func createBoard() {
         let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
         let frame = restoredFrame(
-            store.state.boardFrame,
+            store.boardFrame,
             fallback: NSRect(x: visible.maxX - 404, y: visible.maxY - 744, width: 380, height: 700),
             minimum: NSSize(width: 320, height: 320))
         board = makePanel(frame: frame, title: title())
@@ -280,7 +287,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
             label: "Board", fillsTitleBar: true)
     }
 
-    /// "Stow", or "Stow note" with a suffix, using the profile's name in place of "Stow" once names show.
+    /// "Stow", or "Stow settings" with a suffix, using the profile's name in place of "Stow" once names show.
     private func title(_ suffix: String? = nil) -> String {
         let name = showsName ? entry.name : "Stow"
         return suffix.map { "\(name) \($0)" } ?? name
@@ -288,7 +295,9 @@ final class ProfileSession: NSObject, NSWindowDelegate {
 
     private func applyTitles() {
         board?.title = title()
-        for panel in noteWindows.values { panel.title = title("note") }
+        for (id, panel) in noteWindows {
+            if let note = store.note(id) { panel.title = note.windowTitle(profileName: showsName ? entry.name : nil) }
+        }
         settingsWindow?.title = title("settings")
     }
 
@@ -327,7 +336,14 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     }
 
     private func applyBoardLevel() {
-        board?.level = store.state.boardAlwaysOnTop ? .floating : .normal
+        board?.level = store.base.boardAlwaysOnTop ? .floating : .normal
+        applySettingsLevel()
+    }
+
+    /// Settings shares the level of the profile's pinned windows, so a pinned board or note never covers it.
+    private func applySettingsLevel() {
+        let pinned = store.base.boardAlwaysOnTop || store.notes.contains { $0.isDetached && $0.isAlwaysOnTop }
+        settingsWindow?.level = pinned ? .floating : .normal
     }
 
     private func applyWindowAppearance() {

@@ -7,7 +7,14 @@ public struct PullRequestReference: Codable, Hashable, Sendable, Identifiable {
     public var repository: String
     public var number: Int
     public var id: String { "\(host.lowercased())/\(owner.lowercased())/\(repository.lowercased())/\(number)" }
-    public var url: URL { URL(string: "https://\(host)/\(owner)/\(repository)/pull/\(number)")! }
+    /// The pull request on github.com, the only host Stow reads, whatever `host` says.
+    public var url: URL {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "github.com"
+        components.path = "/\(owner)/\(repository)/pull/\(number)"
+        return components.url ?? URL(string: "https://github.com")!
+    }
     public var displayName: String { "\(owner)/\(repository) #\(number)" }
     public static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     public func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -36,26 +43,32 @@ public struct WindowFrame: Codable, Equatable, Sendable {
 public struct Note: Codable, Equatable, Sendable, Identifiable {
     public var id: UUID
     public var markdown: String
-    public var pullRequest: PullRequestReference?
+    public var link: NoteLink?
     public var isDetached: Bool
     public var isAlwaysOnTop: Bool
     public var frame: WindowFrame?
     public var createdAt: Date
     public var updatedAt: Date
+    /// A `pullRequest` takes the place of `link`.
     public init(
-        id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil,
+        id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil, link: NoteLink? = nil,
         isDetached: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil,
         createdAt: Date = .now, updatedAt: Date = .now
     ) {
         self.id = id
         self.markdown = markdown
-        self.pullRequest = pullRequest
+        self.link = pullRequest.map(NoteLink.pullRequest) ?? link
         self.isDetached = isDetached
         self.isAlwaysOnTop = isAlwaysOnTop
         self.frame = frame
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
+}
+
+extension Note {
+    /// The note's title: its first line with text outside fenced code, without heading marks.
+    public var title: String? { MarkdownStyle.title(in: markdown) }
 }
 
 public struct CheckSummary: Codable, Equatable, Sendable {
@@ -78,24 +91,39 @@ public struct ReviewSummary: Codable, Equatable, Sendable {
     }
 }
 
+public struct CommitSummary: Codable, Equatable, Sendable {
+    /// The first line of the commit message.
+    public var headline: String
+    public var committedAt: Date?
+    public init(headline: String, committedAt: Date? = nil) {
+        self.headline = headline
+        self.committedAt = committedAt
+    }
+}
+
 public struct PullRequestDetails: Codable, Equatable, Sendable {
     public var checks: [CheckSummary]
     public var reviews: [ReviewSummary]
     public var unresolvedThreadCount: Int?
     public var latestComment: String?
     public var latestCommentAuthor: String?
+    public var latestCommentAt: Date?
+    /// The last few commits, newest first. Nil in details cached before Stow fetched them.
+    public var commits: [CommitSummary]?
     public var fetchedAt: Date
     public var isComplete: Bool
     public init(
         checks: [CheckSummary] = [], reviews: [ReviewSummary] = [], unresolvedThreadCount: Int? = nil,
-        latestComment: String? = nil, latestCommentAuthor: String? = nil, fetchedAt: Date = .now,
-        isComplete: Bool = true
+        latestComment: String? = nil, latestCommentAuthor: String? = nil, latestCommentAt: Date? = nil,
+        commits: [CommitSummary]? = nil, fetchedAt: Date = .now, isComplete: Bool = true
     ) {
         self.checks = checks
         self.reviews = reviews
         self.unresolvedThreadCount = unresolvedThreadCount
         self.latestComment = latestComment
         self.latestCommentAuthor = latestCommentAuthor
+        self.latestCommentAt = latestCommentAt
+        self.commits = commits
         self.fetchedAt = fetchedAt
         self.isComplete = isComplete
     }
@@ -125,6 +153,16 @@ public struct PullRequestSnapshot: Codable, Equatable, Sendable, Identifiable {
     public var isUnavailable: Bool
     public var isStale: Bool
     public var details: PullRequestDetails?
+    /// The review conversations from the last refresh that read them all. Nil when unknown.
+    public var reviewActivity: ReviewActivity?
+    /// States of each reviewer's latest approving or rejecting review. Nil when unknown or cut short.
+    public var latestReviewStates: [String]?
+    /// True when the search for open pull requests you reviewed returned it. Nil otherwise.
+    public var isReviewedByViewer: Bool?
+    /// When you last submitted a review, from that search. Nil when unknown.
+    public var viewerLatestReviewAt: Date?
+    /// When the newest commit was committed, from that search. Nil when unknown.
+    public var newestCommitAt: Date?
     public var id: String { reference.id }
     public init(
         reference: PullRequestReference, title: String, nodeID: String? = nil,
@@ -159,6 +197,9 @@ public struct PullRequestSnapshot: Codable, Equatable, Sendable, Identifiable {
         self.isStale = isStale
         self.details = details
     }
+
+    /// Marks the card as not refreshed, so it shows what GitHub said last time and can't be ready.
+    public mutating func markStale() { isStale = true }
 }
 
 public struct ExtensionInstanceState: Codable, Equatable, Sendable, Identifiable {
@@ -196,8 +237,9 @@ public struct OwnerSelection: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case owners }
 
-    /// Saved state and backups are untrusted: an entry that is not an owner's login, such as an empty string or a
-    /// number, is dropped instead of rejecting the whole state.
+    /// Saved state and backups are untrusted. An entry that isn't text, or that is empty or holds spaces, control or
+    /// invisible characters, is dropped instead of rejecting the whole state. Any other name is kept, even one GitHub
+    /// wouldn't accept today, so a damaged entry narrows the selection instead of widening it to every owner.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let entries = try container.decodeIfPresent([Entry].self, forKey: .owners) ?? []
@@ -210,10 +252,15 @@ public struct OwnerSelection: Codable, Equatable, Sendable {
         init(from decoder: any Decoder) throws { login = try? decoder.singleValueContainer().decode(String.self) }
     }
 
-    /// An owner a profile can keep selected: a GitHub login, or a managed user's login, which adds an underscore
-    /// and a short code and can own cards although Add owner… does not accept it.
+    /// An owner a profile can keep selected. Cards and pasted links can name older logins that end in a hyphen or
+    /// repeat one, and managed users' logins with an underscore, so this is looser than Add owner…, which asks for a
+    /// login GitHub accepts today (`isValidLogin`).
     private static func isSavedOwner(_ owner: String) -> Bool {
-        isValidLogin(owner.replacingOccurrences(of: "_", with: "-"))
+        let scalars = owner.unicodeScalars
+        guard (1...100).contains(scalars.count) else { return false }
+        return !scalars.contains { scalar in
+            scalar.properties.isWhitespace || [.control, .format].contains(scalar.properties.generalCategory)
+        }
     }
 
     public var isAll: Bool { owners.isEmpty }
@@ -258,15 +305,39 @@ public struct AppState: Codable, Equatable, Sendable {
     public var boardLayout = BoardLayout()
     public var ownerSelection = OwnerSelection()
     public var keepsOnlySelectedOwners = false
+    /// How long unpinned merged and closed cards stay. Older versions don't know it and drop it when they save.
+    public var terminalCardKeepTime = TerminalCardKeepTime.default
     public var hideKeepsAlwaysOnTopNotes = false
     /// Switching to another profile hides this one. Read from the profile being left.
     public var hidesWhenSwitchingAway = true
+    /// When each card's review comments were last seen, by pull request ID. Older versions drop it when they save.
+    public var reviewSeenAt: [String: Date] {
+        get { storedReviewSeenAt ?? [:] }
+        set { storedReviewSeenAt = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedReviewSeenAt: [String: Date]?
+    /// Open sections that start collapsed, such as Merged. Older versions drop it when they save.
+    public var expandedSections: [String] {
+        get { storedExpandedSections ?? [] }
+        set { storedExpandedSections = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedExpandedSections: [String]?
+    /// Each refresh also searches for open pull requests you reviewed. Older versions drop it when they save.
+    public var keepsReviewedPullRequests: Bool {
+        get { storedKeepsReviewedPullRequests ?? false }
+        set { storedKeepsReviewedPullRequests = newValue ? true : nil }
+    }
+    private var storedKeepsReviewedPullRequests: Bool?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, notes, pins, dismissedIDs, pullRequests, boardFrame, boardAlwaysOnTop, githubEnabled
         case ghExecutablePath, viewerLogin, lastRefreshAt, extensionInstances, appearance, collapsedSections
         case boardLayout, ownerSelection, keepsOnlySelectedOwners, hideKeepsAlwaysOnTopNotes, hidesWhenSwitchingAway
+        case terminalCardKeepTime
+        case storedReviewSeenAt = "reviewSeenAt"
+        case storedExpandedSections = "expandedSections"
+        case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -289,8 +360,51 @@ public struct AppState: Codable, Equatable, Sendable {
         boardLayout = try container.decodeIfPresent(BoardLayout.self, forKey: .boardLayout) ?? BoardLayout()
         ownerSelection = try container.decodeIfPresent(OwnerSelection.self, forKey: .ownerSelection) ?? OwnerSelection()
         keepsOnlySelectedOwners = try container.decodeIfPresent(Bool.self, forKey: .keepsOnlySelectedOwners) ?? false
+        // A missing or unknown value keeps cards a day, as 0.3.0 did, rather than rejecting the state.
+        let keepTimeName = try? container.decodeIfPresent(String.self, forKey: .terminalCardKeepTime)
+        terminalCardKeepTime = keepTimeName.flatMap(TerminalCardKeepTime.init(rawValue:)) ?? .default
         hideKeepsAlwaysOnTopNotes =
             try container.decodeIfPresent(Bool.self, forKey: .hideKeepsAlwaysOnTopNotes) ?? false
         hidesWhenSwitchingAway = try container.decodeIfPresent(Bool.self, forKey: .hidesWhenSwitchingAway) ?? true
+        // Unreadable seen dates read as none.
+        reviewSeenAt = (try? container.decodeIfPresent([String: Date].self, forKey: .storedReviewSeenAt)) ?? [:]
+        // An unreadable list reads as none open.
+        expandedSections = (try? container.decodeIfPresent([String].self, forKey: .storedExpandedSections)) ?? []
+        // A missing or unreadable value reads as off.
+        keepsReviewedPullRequests =
+            (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
     }
+}
+
+extension AppState {
+    /// Whether a board section is collapsed; Merged starts collapsed until opened.
+    public func sectionIsCollapsed(_ id: String) -> Bool {
+        if BoardLayout.Section(rawValue: id)?.startsCollapsed == true { return !expandedSections.contains(id) }
+        return collapsedSections.contains(id)
+    }
+
+    /// Collapses an open section or opens a collapsed one.
+    public mutating func toggleSection(_ id: String) {
+        if BoardLayout.Section(rawValue: id)?.startsCollapsed == true {
+            if expandedSections.contains(id) {
+                expandedSections.removeAll { $0 == id }
+            } else {
+                expandedSections.append(id)
+            }
+        } else if collapsedSections.contains(id) {
+            collapsedSections.removeAll { $0 == id }
+        } else {
+            collapsedSections.append(id)
+        }
+    }
+}
+
+extension Note {
+    /// A detached note's window title: its title line, with the profile's name once names show.
+    public func windowTitle(profileName: String?) -> String {
+        profileName.map { "\(boardTitle) — \($0)" } ?? boardTitle
+    }
+
+    /// The note's title for one-line rows.
+    public var boardTitle: String { title ?? "Untitled note" }
 }

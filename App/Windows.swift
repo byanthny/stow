@@ -122,11 +122,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     hasIsolatedState = true
                     stateURL = proposed
                     demo = arguments.contains("--stow-demo")
+                    if let load = arguments.firstIndex(of: "--stow-demo-load") {
+                        let counts = arguments.dropFirst(load + 1).first?.split(separator: ",").compactMap { Int($0) }
+                        if let counts, counts.count == 2, counts.allSatisfy({ $0 >= 0 }) {
+                            DemoContent.load = (counts[0], counts[1])
+                            demo = true
+                        } else {
+                            hasIsolatedState = false
+                        }
+                    }
                 }
             }
             let smoke = arguments.contains("--stow-smoke-test")
-            if (arguments.contains("--stow-testing-state") || smoke || arguments.contains("--stow-demo"))
-                && !hasIsolatedState
+            if (arguments.contains("--stow-testing-state") || smoke || arguments.contains("--stow-demo")
+                || arguments.contains("--stow-demo-load")) && !hasIsolatedState
             {
                 NSApp.terminate(nil)
                 return
@@ -137,20 +146,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
         #endif
-        switch StateLock.acquire(named: StateLock.instanceFilename, in: stateURL.deletingLastPathComponent()) {
+        let move = MoveArguments(ProcessInfo.processInfo.arguments)
+        if let movedFrom = move.movedFrom {
+            // A copy just moved to Applications starts once the copy that moved it has quit and let go of its lock.
+            Task {
+                _ = await ProcessExit.wait(for: movedFrom, timeout: 15)
+                start(stateURL: stateURL, demo: demo, move: move)
+            }
+        } else {
+            start(stateURL: stateURL, demo: demo, move: move)
+        }
+    }
+
+    /// Takes the instance lock, offers the move to Applications, and opens the profiles.
+    private func start(stateURL: URL, demo: Bool, move: MoveArguments) {
+        let dataFolder = stateURL.deletingLastPathComponent()
+        switch StateLock.acquire(named: StateLock.instanceFilename, in: dataFolder) {
         case .acquired(let lock): instanceLock = lock
+        // A folder that can't be locked, such as one on a volume without flock, runs unguarded.
         case .unavailable: break
         case .heldByAnotherProcess:
             // Another Stow already runs on this data folder. Hand over to it instead of competing.
             Self.activateRunningCopy()
             NSApp.terminate(nil)
             return
+        case .failed:
+            Self.reportLockFailure(dataFolder)
+            NSApp.terminate(nil)
+            return
         }
         Task {
+            // Release builds only.
+            #if !DEBUG
+                if move.movedFrom == nil, await MoveToApplications.offerIfNeeded() {
+                    NSApp.terminate(nil)
+                    return
+                }
+            #endif
             guard await prepare(stateURL: stateURL, isDemo: demo), let manager else {
                 // Another process, such as an older build, has the profiles open: hand over to it. With no profile
-                // to list, the manager has already said so.
-                if self.manager?.profiles.isEmpty == false { Self.activateRunningCopy() }
+                // to list, or only ones whose locks fail, the manager has already said so.
+                if let manager = self.manager, !manager.profiles.isEmpty, !manager.startReportedLockFailure {
+                    Self.activateRunningCopy()
+                }
                 NSApp.terminate(nil)
                 return
             }
@@ -160,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     return
                 }
             #endif
+            Task { await MoveToApplications.finishMove(move) }
             for session in manager.sessions.values { await session.store.refresh() }
         }
     }
@@ -167,9 +206,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Opens the profiles of the data folder, the folder holding `stateURL`. Returns false when no profile could
     /// open because other processes hold their locks. Tests pass a catalog whose Trash is their own.
     @discardableResult
-    func prepare(stateURL: URL, isDemo: Bool, catalog: ProfileCatalog? = nil) async -> Bool {
+    func prepare(
+        stateURL: URL, isDemo: Bool, catalog: ProfileCatalog? = nil,
+        updateFetch: @escaping UpdateMonitor.Fetch = UpdateMonitor.github
+    ) async -> Bool {
         let manager = ProfileManager(
-            dataFolder: stateURL.deletingLastPathComponent(), isDemo: isDemo, catalog: catalog)
+            dataFolder: stateURL.deletingLastPathComponent(), isDemo: isDemo, catalog: catalog,
+            updateFetch: updateFetch)
         self.manager = manager
         manager.onProfilesChange = { [weak self] in self?.rebuildProfilesMenu() }
         installMenus()
@@ -186,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let store = session.store
             Task {
                 _ = await store.flush()
-                await store.refresh()
+                await store.refreshOnActivation()
             }
         }
     }
@@ -284,12 +327,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let other = others.first(where: { $0.bundleURL == Bundle.main.bundleURL }) ?? others.first {
             other.activate(options: [])
         } else {
-            let alert = NSAlert()
-            alert.messageText = "Stow is already open"
-            alert.informativeText = "Another Stow process is using this data. Quit it, then open Stow again."
-            alert.addButton(withTitle: "OK")
-            alert.runModal()
+            StowAlert.run(
+                "Stow is already open", "Another Stow process is using this data. Quit it, then open Stow again.",
+                buttons: ["OK"])
         }
+    }
+
+    /// Says that the data folder's lock file can't be used, before Stow quits.
+    private static func reportLockFailure(_ dataFolder: URL) {
+        let lockFile = dataFolder.appendingPathComponent(StateLock.instanceFilename).path as NSString
+        StowAlert.run(
+            "Stow can’t lock its data folder",
+            "Stow will quit. Check that \(lockFile.abbreviatingWithTildeInPath) is an ordinary file you own, then open Stow again.",
+            buttons: ["Quit"])
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -306,18 +356,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let failed = Set(results.filter { !$0.value }.keys)
                     guard !failed.isEmpty else { return NSApp.reply(toApplicationShouldTerminate: true) }
                     let failedNames = manager.profiles.filter { failed.contains($0.id) }.map(\.name)
-                    let alert = NSAlert()
                     // A single profile reads as Stow always has; with names showing, it names the failed ones.
-                    alert.messageText = "Some changes could not be saved"
+                    var message = "Some changes could not be saved"
                     if manager.showsProfileNames, !failedNames.isEmpty {
                         let names = ListFormatter.localizedString(byJoining: failedNames)
-                        alert.messageText = "Some changes in \(names) could not be saved"
+                        message = "Some changes in \(names) could not be saved"
                     }
-                    alert.informativeText =
-                        "Keep Stow open to preserve notes currently in memory, or quit without saving those changes."
-                    alert.addButton(withTitle: "Keep open")
-                    alert.addButton(withTitle: "Quit without saving")
-                    let quit = alert.runModal() == .alertSecondButtonReturn
+                    let quit =
+                        StowAlert.run(
+                            message,
+                            "Keep Stow open to preserve notes currently in memory, or quit without saving those changes.",
+                            buttons: ["Keep open", "Quit without saving"]) == 1
                     if !quit { manager.cancelTermination() }
                     NSApp.reply(toApplicationShouldTerminate: quit)
                 }
@@ -344,6 +393,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { await store.refresh() }
     }
     @objc func showSettings() { manager?.activeSession?.showSettings() }
+    /// Asks GitHub now, with Settings → Updates on or off, and says what it found.
+    @objc func checkForUpdates() {
+        guard let updates = manager?.updates else { return }
+        Task { await updates.checkAndReport() }
+    }
 
     private func installMenus() {
         profileTitled = []
@@ -352,6 +406,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.addItem(
             withTitle: "About Stow", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
             keyEquivalent: "")
+        item("Check for updates…", #selector(checkForUpdates), "", in: app)
         app.addItem(.separator())
         item("Settings…", #selector(showSettings), ",", in: app, names: "for")
         app.addItem(.separator())
@@ -404,23 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
 @MainActor
 func restoredFrame(_ stored: WindowFrame?, fallback: NSRect, minimum: NSSize) -> NSRect {
-    let screens = NSScreen.screens.map(\.visibleFrame)
-    let defaultScreen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
-    var candidate = fallback
-    if let stored, [stored.x, stored.y, stored.width, stored.height].allSatisfy(\.isFinite), stored.width > 0,
-        stored.height > 0
-    {
-        candidate = NSRect(x: stored.x, y: stored.y, width: stored.width, height: stored.height)
-    }
-    let screen =
-        screens.max { left, right in
-            let l = left.intersection(candidate)
-            let r = right.intersection(candidate)
-            return (l.isNull ? 0 : l.width * l.height) < (r.isNull ? 0 : r.width * r.height)
-        } ?? defaultScreen
-    candidate.size.width = min(max(candidate.width, minimum.width), screen.width)
-    candidate.size.height = min(max(candidate.height, minimum.height), screen.height)
-    candidate.origin.x = max(screen.minX, min(candidate.minX, screen.maxX - candidate.width))
-    candidate.origin.y = max(screen.minY, min(candidate.minY, screen.maxY - candidate.height))
-    return candidate
+    restoredWindowFrame(
+        stored, fallback: fallback, minimum: minimum, screens: NSScreen.screens.map(\.visibleFrame),
+        defaultScreen: NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800))
 }

@@ -1,6 +1,7 @@
 import AppKit
 import StowCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct BoardView: View {
     @Bindable var store: AppStore
@@ -10,19 +11,34 @@ struct BoardView: View {
     @Environment(\.windowChrome) private var chrome
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Sections showing every card this session; the configured count applies again after relaunch.
-    @State private var expandedSections: Set<AttentionSection> = []
+    @State private var expandedSections: Set<String> = []
+    /// The height of the board's scrolling area. The note being edited grows up to about this tall.
+    @State private var visibleHeight: CGFloat = 0
+    /// The note being dragged to a new place in Notes.
+    @State private var draggedNoteID: UUID?
+    /// Tells one drag from the next, so an earlier drag ending clears nothing.
+    @State private var dragToken: UUID?
 
     var body: some View {
-        let header = BoardHeader(profile: profile, layout: store.state.boardLayout)
+        let header = BoardHeader(profile: profile, layout: store.base.boardLayout)
         let iconStyle = header.tint.map { AnyShapeStyle(Color(stowHex: $0)) } ?? AnyShapeStyle(.stowMuted)
+        // Reads what the lists below show, never a note's text.
+        let notes = store.boardNotes
+        let focusRequestID = store.focusRequestID
+        let _ = (store.expandedNoteIDs, store.draftNoteID, store.expandedPRs, store.loadingDetails)
+        let _ = store.notes.map { ($0.isDetached, $0.link) }
         VStack(spacing: 0) {
             HStack(spacing: 7) {
                 // The icon is decorative; the profile menu button over it carries the profile's name.
                 ProfileIconView(icon: header.icon, placeholder: "tray").font(theme.font(size: 16, weight: .medium))
                     .foregroundStyle(iconStyle).accessibilityHidden(true)
                     .overlay {
-                        ProfileSwitcher(header: header) { profile.manager?.profileMenu(for: profile.id) ?? [] }
-                            .frame(minWidth: 22, minHeight: 22)
+                        // Other profiles to switch to, Hide, Close, New profile…, and Profile settings…, built on open.
+                        PullDownMenu(
+                            provider: { profile.manager?.profileMenu(for: profile.id) ?? [] }, label: header.name,
+                            identifier: "board.profileMenu", toolTip: "Profiles",
+                            help: "Switches profiles and opens profile settings", covers: true
+                        ).frame(minWidth: 22, minHeight: 22)
                     }
                 if let title = header.title {
                     // VoiceOver reads the name from the profile menu button.
@@ -39,10 +55,10 @@ struct BoardView: View {
                     }
                 }
                 QuietIconButton(
-                    symbol: store.state.boardAlwaysOnTop ? "pin.fill" : "pin",
-                    label: store.state.boardAlwaysOnTop ? "Unpin board from top" : "Pin board on top", scale: .small
+                    symbol: store.base.boardAlwaysOnTop ? "pin.fill" : "pin",
+                    label: store.base.boardAlwaysOnTop ? "Unpin board from top" : "Pin board on top", scale: .small
                 ) { store.toggleBoardAlwaysOnTop() }
-                .accessibilityValue(store.state.boardAlwaysOnTop ? "Pinned" : "Unpinned")
+                .accessibilityValue(store.base.boardAlwaysOnTop ? "Pinned" : "Unpinned")
                 .accessibilityIdentifier("board.alwaysOnTop")
                 QuietIconButton(symbol: "plus", label: "New note") { store.addNote() }
                 QuietIconButton(symbol: "slider.horizontal.3", label: "Settings") { showSettings() }
@@ -54,10 +70,10 @@ struct BoardView: View {
                     // Section headers stay pinned so a long list still shows which section it is in.
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                         banners.padding(.horizontal, 14).padding(.top, 14)
-                        ForEach(store.state.boardLayout.order, id: \.self) { section in
-                            boardSection(section)
+                        ForEach(store.base.boardLayout.order, id: \.self) { section in
+                            boardSection(section, notes: notes)
                         }
-                        if store.state.githubEnabled, let message = store.githubMessage {
+                        if store.base.githubEnabled, let message = store.githubMessage {
                             Label(message, systemImage: "wifi.exclamationmark")
                                 .font(theme.font(size: 10)).foregroundStyle(.stowMuted)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -66,32 +82,32 @@ struct BoardView: View {
                         AccessoryViews(store: store)
                     }.accessibilityElement(children: .contain).accessibilityLabel("Board contents").padding(.bottom, 14)
                 }
-                .onChange(of: store.focusRequestID) { _, _ in
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: { height in
+                    visibleHeight = height
+                }
+                .onChange(of: focusRequestID) { _, _ in
                     guard let id = store.focusNoteID else { return }
                     Task { @MainActor in
                         await Task.yield()
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                        withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
                             proxy.scrollTo(id, anchor: .center)
                         }
                     }
                 }
             }
             HStack(spacing: 5) {
-                Circle()
-                    .fill(
-                        store.githubMessage == nil
-                            ? AnyShapeStyle(StowColor(role: .green).opacity(0.75)) : AnyShapeStyle(.stowAmber)
-                    )
-                    .frame(width: 4, height: 4)
-                if !store.state.githubEnabled {
+                Spacer()
+                if !store.base.githubEnabled {
                     Text("Notes only")
-                } else if let refreshed = store.state.lastRefreshAt {
-                    Text("Updated \(refreshed, style: .relative) ago")
+                } else if let refreshed = store.base.lastRefreshAt {
+                    MinuteAge(clock: store.clock) { now in Text("Updated \(refreshed.shortAge(relativeTo: now))") }
                 } else {
                     Text("Notes are saved on this Mac")
                 }
-                Spacer()
-            }.font(theme.font(size: 9)).foregroundStyle(.stowMuted).padding(.horizontal, 15).padding(.bottom, 9)
+            }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).padding(.horizontal, 15).padding(.top, 6)
+                .padding(.bottom, 9)
         }
         .foregroundStyle(.stowText).background(.stowBackground)
         .preferredColorScheme(theme.colorScheme)
@@ -119,11 +135,30 @@ struct BoardView: View {
                 Label(message, systemImage: "doc.on.doc")
                     .font(theme.font(size: 11)).foregroundStyle(.stowAmber)
             }
+            if let release = profile.manager?.updates.notice { updateNotice(release) }
         }
     }
 
+    /// A quiet line offering a newer release, until it is dismissed or this Mac runs that release.
+    private func updateNotice(_ release: StowRelease) -> some View {
+        let title = "Stow \(release.version) is available"
+        let viewLabel = "View the Stow \(release.version) release"
+        return HStack(spacing: 6) {
+            Label(title, systemImage: "arrow.down.circle").font(theme.font(size: 11)).lineLimit(1)
+            Spacer(minLength: 4)
+            Button("View") { AppStore.openLink(release.page) }
+                .buttonStyle(.link).font(theme.font(size: 11))
+                .accessibilityLabel(viewLabel)
+            QuietIconButton(symbol: "xmark", label: "Dismiss update notice", scale: .small) {
+                profile.manager?.updates.dismissNotice()
+            }
+        }
+        .foregroundStyle(.stowMuted)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("updates.notice")
+    }
+
     private func accountMismatchBanner(actual: String) -> some View {
-        let message = "GitHub is signed in as \(actual). This profile uses \(store.state.viewerLogin ?? "another account")."
+        let message = "GitHub is signed in as \(actual). This profile uses \(store.base.viewerLogin ?? "another account")."
         return VStack(alignment: .leading, spacing: 6) {
             Label(message, systemImage: "person.crop.circle.badge.exclamationmark").font(theme.font(size: 11))
             Button("Use \(actual) here") { Task { await store.useCurrentAccount() } }
@@ -134,11 +169,15 @@ struct BoardView: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("github.accountMismatch")
     }
 
-    @ViewBuilder private func boardSection(_ section: BoardLayout.Section) -> some View {
+    @ViewBuilder private func boardSection(_ section: BoardLayout.Section, notes: BoardNotes) -> some View {
         switch section {
-        case .needsYou: if store.state.githubEnabled { prSection("Needs you", section: .needsYou) }
-        case .waiting: if store.state.githubEnabled { prSection("Waiting", section: .waiting) }
-        case .notes: notesSection
+        case .needsYou:
+            if store.base.githubEnabled { prSection("Needs you", section: .needsYou, notes: notes.underCards) }
+        case .waiting:
+            if store.base.githubEnabled { prSection("Waiting", section: .waiting, notes: notes.underCards) }
+        case .watching: if store.base.githubEnabled { watchingSection(notes: notes.underCards) }
+        case .merged: if store.base.githubEnabled { mergedSection(notes: notes.underCards) }
+        case .notes: notesSection(placing: notes)
         }
     }
 
@@ -160,55 +199,124 @@ struct BoardView: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("github.setup")
     }
 
-    private var notesSection: some View {
-        let collapsible = store.state.boardLayout.notesCanCollapse
-        let notes = store.visibleNotes
-        let heading = NotesHeading(store: store)
+    /// The Notes section listing the notes the board shows there now.
+    var notesSection: some View { notesSection(placing: store.boardNotes) }
+
+    private func notesSection(placing placed: BoardNotes) -> some View {
+        let heading = NotesHeading(placed)
+        let notes = placed.listed
         return pinnedSection(
-            "Notes", count: heading.count, detail: heading.detail, id: BoardLayout.Section.notes.rawValue,
-            collapsible: collapsible,
-            summary: notes.first?.markdown.split(separator: "\n").first.map(String.init)
+            "Notes", count: heading.count, detail: heading.detail, id: BoardLayout.Section.notes.rawValue
         ) {
+            if let first = notes.first { NoteSummary(note: first) }
+        } content: {
             // Click and start typing; a started note that stays empty goes away again.
             if store.draftNoteID == nil {
-                NoteComposerRow(isEmpty: store.state.notes.isEmpty) { store.startNote() }
+                NoteComposerRow(isEmpty: store.notes.isEmpty) { store.startNote() }
             }
             ForEach(notes) { note in
-                Group {
-                    if note.isDetached {
-                        DetachedNoteLauncher(note: note) { store.detachNote(note.id) }
-                    } else if store.isNoteExpanded(note.id) {
-                        NoteView(store: store, noteID: note.id) { store.toggleNoteExpanded(note.id) }
-                    } else {
-                        CollapsedNoteRow(store: store, note: note)
-                    }
-                }.id(note.id)
+                // Folded and detached notes drag to a new place; an open note moves from its ⋯ menu.
+                if note.isDetached || !store.isNoteExpanded(note.id) {
+                    noteRow(note)
+                        .onDrag {
+                            let token = UUID()
+                            let (dragged, current) = ($draggedNoteID, $dragToken)
+                            dragged.wrappedValue = note.id
+                            current.wrappedValue = token
+                            // A drag dropped elsewhere or cancelled ends with nothing left dragged.
+                            return NoteDrop.provider(for: note.markdown) {
+                                if current.wrappedValue == token { dragged.wrappedValue = nil }
+                            }
+                        }
+                        .onDrop(
+                            of: [.plainText],
+                            delegate: NoteDrop(
+                                target: note.id, dragged: $draggedNoteID, store: store, reduceMotion: reduceMotion))
+                } else {
+                    noteRow(note)
+                }
             }
         }
     }
 
-    private func prSection(_ title: String, section: AttentionSection) -> some View {
+    /// A note on the board: a launcher for a detached note, the note itself while expanded, or its folded row.
+    private func noteRow(_ note: NoteModel) -> some View {
+        Group {
+            if note.isDetached {
+                DetachedNoteLauncher(note: note, clock: store.clock) { store.detachNote(note.id) }
+            } else if store.isNoteExpanded(note.id) {
+                // Leaves room for the pinned section header and the note's own header.
+                NoteView(store: store, note: note, editorHeightLimit: max(176, visibleHeight - 96)) {
+                    withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                        store.toggleNoteExpanded(note.id)
+                    }
+                }
+            } else {
+                CollapsedNoteRow(store: store, note: note)
+            }
+        }.id(note.id)
+    }
+
+    private func prSection(
+        _ title: String, section: AttentionSection, notes: [String: [NoteModel]]
+    ) -> some View {
         let cards = store.cards(in: section)
-        let expanded = expandedSections.contains(section)
-        let listed = SectionCards(cards, layout: store.state.boardLayout, expanded: expanded)
-        let limited = store.state.boardLayout.shownPullRequests(of: cards.count, expanded: false) < cards.count
+        return cardSection(
+            title, cards: cards, id: section.rawValue, notes: notes,
+            needsAttention: section == .needsYou && !cards.isEmpty,
+            emptyText: section == .needsYou ? "Nothing needs you right now." : "No pull requests waiting.")
+    }
+
+    /// Pinned pull requests from others. It hides while there are none.
+    @ViewBuilder private func watchingSection(notes: [String: [NoteModel]]) -> some View {
+        let cards = store.cards(in: .watching)
+        if !cards.isEmpty {
+            cardSection("Watching", cards: cards, id: BoardLayout.Section.watching.rawValue, notes: notes)
+        }
+    }
+
+    /// Unpinned merged and closed cards, collapsed until opened. It hides while there are none.
+    @ViewBuilder private func mergedSection(notes: [String: [NoteModel]]) -> some View {
+        let cards = store.mergedCards
+        if !cards.isEmpty { cardSection("Merged", cards: cards, id: BoardLayout.Section.merged.rawValue, notes: notes) }
+    }
+
+    /// A section of cards, each followed by its notes. A card with notes always shows, like a pinned one.
+    private func cardSection(
+        _ title: String, cards: [PullRequestSnapshot], id: String, notes: [String: [NoteModel]],
+        needsAttention: Bool = false, emptyText: String? = nil
+    ) -> some View {
+        let expanded = expandedSections.contains(id)
+        let pins = store.base.pins
+        let keeping = Set(notes.keys)
+        let layout = store.base.boardLayout
+        let listed = SectionCards(cards, layout: layout, pins: pins, keeping: keeping, expanded: expanded)
+        let limited = SectionCards(cards, layout: layout, pins: pins, keeping: keeping, expanded: false).moreCount > 0
+        let noteCount = cards.reduce(0) { $0 + (notes[$1.id]?.count ?? 0) }
+        let noteDetail = noteCount > 0 ? "\(noteCount) \(noteCount == 1 ? "note" : "notes")" : nil
         return pinnedSection(
-            title, count: cards.count, id: section.rawValue, collapsible: true,
-            summary: cards.prefix(2).map { "\($0.reference.repository): \($0.title)" }.joined(separator: " · "),
-            needsAttention: section == .needsYou && !cards.isEmpty
+            title, count: cards.count, detail: noteDetail, id: id, needsAttention: needsAttention
         ) {
-            if cards.isEmpty {
-                Text(section == .needsYou ? "Nothing needs you right now." : "No pull requests waiting.")
-                    .font(theme.font(size: 11)).foregroundStyle(.stowMuted).padding(.vertical, 3)
+            SectionSummary(
+                text: cards.prefix(2).map { "\($0.reference.repository): \($0.title)" }.joined(separator: " · "))
+        } content: {
+            if cards.isEmpty, let emptyText {
+                Text(emptyText).font(theme.font(size: 11)).foregroundStyle(.stowMuted).padding(.vertical, 3)
             }
             ForEach(listed.groups) { group in
                 if let owner = group.owner { OwnerSubheading(owner: owner, count: group.count) }
-                ForEach(group.cards) { pr in PRCard(store: store, pr: pr) }
+                ForEach(group.cards) { pr in
+                    let isExpanded = store.expandedPRs.contains(pr.id)
+                    PRCard(
+                        store: store, pr: pr, isPinned: pins.contains(pr.reference), isExpanded: isExpanded,
+                        isLoading: store.loadingDetails.contains(pr.id), reviewBadge: store.reviewBadge(for: pr))
+                    ForEach(notes[pr.id] ?? []) { note in noteRow(note).padding(.leading, 12) }
+                }
             }
             if limited {
                 Button(expanded ? "Show fewer" : "Show \(listed.moreCount) more") {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
-                        if expanded { expandedSections.remove(section) } else { expandedSections.insert(section) }
+                    withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                        if expanded { expandedSections.remove(id) } else { expandedSections.insert(id) }
                     }
                 }
                 .buttonStyle(.plain).font(theme.font(size: 10, weight: .medium)).foregroundStyle(.stowMuted)
@@ -217,18 +325,15 @@ struct BoardView: View {
         }
     }
 
-    private func pinnedSection<Content: View>(
-        _ title: String, count: Int, detail: String? = nil, id: String, collapsible: Bool, summary: String?,
-        needsAttention: Bool = false, @ViewBuilder content: () -> Content
+    private func pinnedSection<Summary: View, Content: View>(
+        _ title: String, count: Int, detail: String? = nil, id: String, needsAttention: Bool = false,
+        @ViewBuilder summary: () -> Summary, @ViewBuilder content: () -> Content
     ) -> some View {
-        let isCollapsed = collapsible && store.sectionIsCollapsed(id)
+        let isCollapsed = store.sectionIsCollapsed(id)
         return Section {
             VStack(alignment: .leading, spacing: 9) {
                 if isCollapsed {
-                    if let summary, !summary.isEmpty {
-                        Text(summary).font(theme.font(size: 10)).foregroundStyle(.stowMuted)
-                            .lineLimit(1).padding(.leading, 15)
-                    }
+                    summary()
                 } else {
                     content()
                 }
@@ -236,8 +341,7 @@ struct BoardView: View {
             .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 18)
         } header: {
             BoardSectionHeader(
-                title: title, count: count, detail: detail, isCollapsed: isCollapsed, collapsible: collapsible,
-                needsAttention: needsAttention
+                title: title, count: count, detail: detail, isCollapsed: isCollapsed, needsAttention: needsAttention
             ) { store.toggleSection(id) }
             .padding(.horizontal, 14).padding(.vertical, 4)
             // A pinned header covers cards scrolling beneath it, even on a translucent board.
@@ -246,13 +350,11 @@ struct BoardView: View {
     }
 
     private func confirmRecovery() {
-        let alert = NSAlert()
-        alert.messageText = "Back up saved data and start recovery?"
-        alert.informativeText =
-            "The existing file will be kept beside state.json as a backup. Notes currently in memory will be saved as the new state."
-        alert.addButton(withTitle: "Back up and recover")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { Task { await store.recoverState() } }
+        let choice = StowAlert.run(
+            "Back up saved data and start recovery?",
+            "The existing file will be kept beside state.json as a backup. Notes currently in memory will be saved as the new state.",
+            buttons: ["Back up and recover", "Cancel"])
+        if choice == 0 { Task { await store.recoverState() } }
     }
 }
 
@@ -262,6 +364,8 @@ extension BoardLayout.Section {
         case .needsYou: "Needs you"
         case .notes: "Notes"
         case .waiting: "Waiting"
+        case .watching: "Watching"
+        case .merged: "Merged"
         }
     }
 }
@@ -272,26 +376,20 @@ private struct BoardSectionHeader: View {
     /// Words after the count, such as how many notes an owner filter hides.
     var detail: String?
     let isCollapsed: Bool
-    let collapsible: Bool
     @Environment(\.stowTheme) private var theme
     var needsAttention = false
     var toggle: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if collapsible {
-            Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { toggle() }
-            } label: {
-                row
-            }.buttonStyle(.plain)
-                .accessibilityLabel(label)
-                .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
-                .help("\(isCollapsed ? "Expand" : "Collapse") \(title)")
-        } else {
-            row.accessibilityElement(children: .ignore).accessibilityLabel(label)
-                .accessibilityAddTraits(.isHeader)
-        }
+        Button {
+            withAnimation(Motion.animation(reduceMotion: reduceMotion)) { toggle() }
+        } label: {
+            row
+        }.buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+            .help("\(isCollapsed ? "Expand" : "Collapse") \(title)")
     }
 
     private var label: String { detail.map { "\(title), \(count), \($0)" } ?? "\(title), \(count)" }
@@ -300,7 +398,6 @@ private struct BoardSectionHeader: View {
         HStack(spacing: 6) {
             Image(systemName: "chevron.right").font(theme.font(size: 8, weight: .semibold))
                 .rotationEffect(.degrees(isCollapsed ? 0 : 90)).frame(width: 9)
-                .opacity(collapsible ? 1 : 0)
             Text(title).font(theme.font(size: 11, weight: .semibold))
             Text(verbatim: "\(count)").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
             if let detail { Text(verbatim: "· \(detail)").font(theme.font(size: 10)).foregroundStyle(.stowMuted) }
@@ -310,7 +407,72 @@ private struct BoardSectionHeader: View {
     }
 }
 
-/// What the Notes header counts: the notes the board lists, and how many linked notes an owner filter hides.
+/// Moves the note dragged from Notes to the place of the note it's dropped on. Other text dropped there does nothing.
+private struct NoteDrop: DropDelegate {
+    let target: UUID
+    @Binding var dragged: UUID?
+    let store: AppStore
+    let reduceMotion: Bool
+
+    func validateDrop(info: DropInfo) -> Bool { dragged != nil && dragged != target }
+
+    /// The note's text to drag, calling `ended` once the drag is over and the provider is released.
+    static func provider(for text: String, ended: @escaping @MainActor () -> Void) -> NSItemProvider {
+        let provider = NSItemProvider(object: text as NSString)
+        objc_setAssociatedObject(provider, &endKey, DragEnd(ended), .OBJC_ASSOCIATION_RETAIN)
+        return provider
+    }
+
+    nonisolated(unsafe) private static var endKey: UInt8 = 0
+
+    /// Calls its action on the main thread when released.
+    private final class DragEnd: NSObject, @unchecked Sendable {
+        private let action: @MainActor () -> Void
+        init(_ action: @escaping @MainActor () -> Void) { self.action = action }
+        deinit {
+            let action = action
+            DispatchQueue.main.async { MainActor.assumeIsolated { action() } }
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard let id = dragged, let provider = info.itemProviders(for: [.plainText]).first else { return false }
+        dragged = nil
+        let target = target
+        let store = store
+        let animation = Motion.animation(reduceMotion: reduceMotion)
+        // A drag that ended elsewhere leaves `dragged` set, so the dropped text must be that note's.
+        _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+            let text = (object as? NSString).map(String.init)
+            Task { @MainActor in
+                guard let text, text == store.note(id)?.markdown else { return }
+                withAnimation(animation) { store.moveNote(id, onto: target) }
+            }
+        }
+        return true
+    }
+}
+
+/// A collapsed section's one-line summary.
+private struct SectionSummary: View {
+    let text: String
+    @Environment(\.stowTheme) private var theme
+
+    var body: some View {
+        if !text.isEmpty {
+            Text(text).font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1).padding(.leading, 15)
+        }
+    }
+}
+
+/// The collapsed Notes section's summary, the first listed note's title, so only this view reads its text.
+private struct NoteSummary: View {
+    let note: NoteModel
+    var body: some View { SectionSummary(text: note.boardTitle) }
+}
+
+/// What the Notes header counts: the notes it lists, not those under cards, and how many linked notes an owner
+/// filter hides.
 struct NotesHeading: Equatable {
     var count: Int
     var hiddenCount: Int
@@ -319,44 +481,8 @@ struct NotesHeading: Equatable {
 }
 
 extension NotesHeading {
-    @MainActor init(store: AppStore) {
-        let listed = store.visibleNotes.count
-        self.init(count: listed, hiddenCount: store.state.notes.count - listed)
-    }
-}
-
-/// A pull-request section's cards as the board lists them: under owner subheadings when Settings → Board groups by
-/// owner, and only as many as show before Show more, which still counts cards per section.
-struct SectionCards {
-    struct Group: Identifiable {
-        /// The subheading, or nil while the board does not group by owner.
-        let owner: String?
-        /// The owner's cards in the section, counting those after Show more.
-        let count: Int
-        /// The cards that show, in the section's order.
-        let cards: [PullRequestSnapshot]
-        var id: String { owner?.lowercased() ?? "" }
-    }
-
-    /// Groups with at least one card showing; an owner whose cards all come after Show more waits for it.
-    let groups: [Group]
-    /// The cards after Show more.
-    let moreCount: Int
-
-    init(_ cards: [PullRequestSnapshot], layout: BoardLayout, expanded: Bool) {
-        var remaining = layout.shownPullRequests(of: cards.count, expanded: expanded)
-        moreCount = cards.count - remaining
-        let owners: [(owner: String?, cards: [PullRequestSnapshot])] =
-            layout.groupByOwner
-            ? groupedByOwner(cards, order: layout.ownerOrder).map { ($0.owner, $0.cards) } : [(nil, cards)]
-        var groups: [Group] = []
-        for (owner, ownerCards) in owners where remaining > 0 {
-            let shown = Array(ownerCards.prefix(remaining))
-            remaining -= shown.count
-            groups.append(Group(owner: owner, count: ownerCards.count, cards: shown))
-        }
-        self.groups = groups
-    }
+    @MainActor init(_ placed: BoardNotes) { self.init(count: placed.listed.count, hiddenCount: placed.hiddenCount) }
+    @MainActor init(store: AppStore) { self.init(store.boardNotes) }
 }
 
 /// An owner's name and card count above its cards while the board groups pull requests by owner.
@@ -396,79 +522,4 @@ struct BoardHeader: Equatable {
         icon = entry?.icon?.displayable
         tint = profile.showsIdentity ? entry?.color : nil
     }
-}
-
-/// The board header's profile menu: other profiles to switch to, Hide, Close, New profile…, and Profile settings….
-/// A transparent AppKit pull-down button over the header's icon, because SwiftUI's `Menu` gives assistive apps no
-/// press action. Its label is the profile's name.
-struct ProfileSwitcher: NSViewRepresentable {
-    let header: BoardHeader
-    let menu: @MainActor () -> [[ProfileMenuItem]]
-
-    func makeNSView(context: Context) -> ProfileSwitcherButton {
-        let button = ProfileSwitcherButton(frame: .zero, pullsDown: true)
-        button.isBordered = false
-        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-        // The first item of a pull-down menu is the button's empty face; the rest are built as the menu opens.
-        let items = NSMenu()
-        items.addItem(NSMenuItem(title: "", action: nil, keyEquivalent: ""))
-        items.delegate = context.coordinator
-        button.menu = items
-        button.toolTip = "Profiles"
-        button.setAccessibilityIdentifier("board.profileMenu")
-        button.setAccessibilityHelp("Switches profiles and opens profile settings")
-        return button
-    }
-
-    /// Changes only what differs: each AppKit setter can post accessibility notifications to assistive apps.
-    func updateNSView(_ button: ProfileSwitcherButton, context: Context) {
-        context.coordinator.provider = menu
-        if button.accessibilityLabel() != header.name { button.setAccessibilityLabel(header.name) }
-        if button.isEnabled != context.environment.isEnabled { button.isEnabled = context.environment.isEnabled }
-    }
-
-    /// Fills the space over the icon that SwiftUI offers.
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView button: ProfileSwitcherButton, context: Context) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 22, height: 22))
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    @MainActor final class Coordinator: NSObject, NSMenuDelegate {
-        var provider: @MainActor () -> [[ProfileMenuItem]] = { [] }
-        private var actions: [@MainActor () -> Void] = []
-
-        /// Rebuilds the menu as it opens, so it lists the profiles and their states as they are now.
-        func menuNeedsUpdate(_ menu: NSMenu) {
-            while menu.items.count > 1 { menu.removeItem(at: 1) }
-            actions = []
-            for (number, section) in provider().enumerated() {
-                if number > 0 { menu.addItem(.separator()) }
-                for item in section {
-                    let entry = NSMenuItem(title: item.title, action: #selector(choose(_:)), keyEquivalent: "")
-                    entry.target = self
-                    entry.tag = actions.count
-                    entry.state = item.state
-                    actions.append(item.action)
-                    menu.addItem(entry)
-                }
-            }
-        }
-
-        /// The menu has no key equivalents, so key presses never need it rebuilt.
-        func menuHasKeyEquivalent(
-            _ menu: NSMenu, for event: NSEvent, target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
-            action: UnsafeMutablePointer<Selector?>
-        ) -> Bool { false }
-
-        @objc func choose(_ sender: NSMenuItem) {
-            guard actions.indices.contains(sender.tag) else { return }
-            actions[sender.tag]()
-        }
-    }
-}
-
-/// The profile menu button, without a pop-up button's usual insets, so it covers exactly the space SwiftUI gives it.
-final class ProfileSwitcherButton: NSPopUpButton {
-    override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
 }

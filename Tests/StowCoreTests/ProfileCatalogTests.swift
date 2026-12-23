@@ -179,10 +179,14 @@ final class ProfileCatalogTests: XCTestCase {
         try write("{}", "state.json")
         try addProfile(name: "Zed")
         try addProfile(name: "Alpha")
-        for bytes in ["not json", "{\"schemaVersion\":99,\"future\":true}"] {
+        let cases: [(String, ProfileIndexStatus)] = [
+            ("not json", .needsReset), ("{\"schemaVersion\":99,\"future\":true}", .newer),
+        ]
+        for (bytes, status) in cases {
             try write(bytes, ProfileIndex.filename)
             let snapshot = try await catalog().load()
-            XCTAssertEqual(snapshot.indexStatus, .needsReset)
+            XCTAssertEqual(snapshot.indexStatus, status)
+            XCTAssertTrue(snapshot.indexStatus.blocksChanges)
             XCTAssertFalse(snapshot.isNewInstallation)
             XCTAssertEqual(snapshot.profiles.map(\.name), ["Alpha", "Stow", "Zed"])
             XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(ProfileIndex.filename)), Data(bytes.utf8))
@@ -426,6 +430,20 @@ final class ProfileCatalogTests: XCTestCase {
         await assertThrows(.unwritable) { try await catalog.recordSession(open: [], lastActiveID: id) }
     }
 
+    func testNewerListWaitsForResetAndKeepsItsBytes() async throws {
+        let id = try addProfile(name: "Work")
+        let newer = "{\"schemaVersion\":99,\"future\":true}"
+        try write(newer, ProfileIndex.filename)
+        let catalog = catalog()
+        await assertThrows(.indexNeedsReset) { try await catalog.rename(id, to: "Home") }
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(ProfileIndex.filename)), Data(newer.utf8))
+        let backup = try await catalog.resetIndex()
+        XCTAssertEqual(try Data(contentsOf: backup), Data(newer.utf8))
+        try await catalog.rename(id, to: "Home")
+        let status = try await catalog.load().indexStatus
+        XCTAssertEqual(status, .loaded)
+    }
+
     func testChangesWaitForResetThenSucceed() async throws {
         let id = try addProfile(name: "Work")
         let corrupt = "not json"
@@ -602,6 +620,32 @@ final class ProfileCatalogTests: XCTestCase {
         XCTAssertEqual(snapshot.index.open, [.init(id: id, isHidden: true)])
         XCTAssertEqual(snapshot.index.lastActiveID, id)
         XCTAssertFalse(try XCTUnwrap(snapshot.profiles.first).isArrival)
+    }
+
+    func testUpdateSettingsPersistAndWaitForReset() async throws {
+        let id = try addProfile(name: "Work")
+        let catalog = catalog()
+        var settings = UpdateSettings()
+        settings.checksForUpdates = true
+        settings.lastCheckAt = Date(timeIntervalSince1970: 1_800_000_000)
+        try await catalog.setUpdateSettings(settings)
+        // Later index writes keep them.
+        try await catalog.recordSession(open: [.init(id: id, isHidden: false)], lastActiveID: id)
+        let saved = try await catalog.load().index
+        XCTAssertEqual(saved.updates, settings)
+        XCTAssertEqual(saved.lastActiveID, id)
+
+        let corrupt = "not json"
+        try write(corrupt, ProfileIndex.filename)
+        await assertThrows(.indexNeedsReset) { try await catalog.setUpdateSettings(UpdateSettings()) }
+        XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(ProfileIndex.filename)), Data(corrupt.utf8))
+    }
+
+    func testUnchangedUpdateSettingsWriteNoIndex() async throws {
+        try write("{}", "state.json")
+        try await catalog().setUpdateSettings(UpdateSettings())
+        XCTAssertFalse(exists(ProfileIndex.filename))
+        XCTAssertFalse(exists(ProfileIdentity.filename))
     }
 
     // MARK: deleting
@@ -813,16 +857,21 @@ final class ProfileCatalogTests: XCTestCase {
         XCTAssertEqual(try trashed(), [])
     }
 
-    func testProfileThatCannotBeLockedIsStillTrashed() async throws {
+    func testProfileWhoseLockFailsIsRefused() async throws {
         try write("{}", "state.json")
         let catalog = catalog()
+        let main = try await catalog.load().profiles[0]
         let work = try await catalog.createProfile(name: "Work", color: "#336699")
-        // A planted link makes the lock unavailable, as on a volume without flock.
-        try FileManager.default.createSymbolicLink(
-            at: work.folder.appendingPathComponent(StateLock.filename),
-            withDestinationURL: root.appendingPathComponent("missing"))
-        try await catalog.trash(work.id)
-        XCTAssertEqual(try trashed(), [work.id.uuidString])
+        for entry in [work, main] {
+            // A folder at the lock path makes locking fail.
+            let lockPath = entry.folder.appendingPathComponent(StateLock.filename)
+            try FileManager.default.createDirectory(at: lockPath, withIntermediateDirectories: false)
+            let before = try tree(root)
+            await assertThrows(.unwritable) { try await catalog.trash(entry.id) }
+            XCTAssertEqual(try tree(root), before)
+            try FileManager.default.removeItem(at: lockPath)
+        }
+        XCTAssertEqual(try trashed(), [])
     }
 
     func testFailedMovePutsEveryFileBack() async throws {
@@ -928,6 +977,24 @@ final class ProfileCatalogTests: XCTestCase {
         XCTAssertFalse(exists(".moving.json"))
         XCTAssertEqual(try names(in: destination), (items + [StateLock.filename]).sorted())
         XCTAssertEqual(try trashed(), [])
+    }
+
+    func testInterruptedMoveWaitsWhileEitherLockFails() async throws {
+        let (id, items) = try seedInterruptedMove()
+        let destination = root.appendingPathComponent("profiles/\(id.uuidString)")
+        let catalog = catalog()
+        for folder in [root!, destination] {
+            let lockPath = folder.appendingPathComponent(StateLock.filename)
+            try FileManager.default.createDirectory(at: lockPath, withIntermediateDirectories: false)
+            let before = try tree(root)
+            _ = try await catalog.load()
+            XCTAssertEqual(try tree(root), before)
+            try FileManager.default.removeItem(at: lockPath)
+            XCTAssertTrue(FileManager.default.createFile(atPath: lockPath.path, contents: nil))
+        }
+        _ = try await catalog.load()
+        XCTAssertFalse(exists(".moving.json"))
+        XCTAssertEqual(try names(in: destination), (items + [StateLock.filename]).sorted())
     }
 
     func testJournalForAFolderAlreadyTrashedIsDropped() async throws {
