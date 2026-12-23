@@ -85,7 +85,7 @@ final class AppStore {
     /// The board window's frame. Nothing observes it, so moving the board redraws nothing.
     @ObservationIgnored var boardFrame: WindowFrame?
     /// Kept out of `base` so note views follow it without redrawing when anything else changes.
-    var showsChecklists = false
+    var showsChecklists = true
     var isLoaded = false
     var isRefreshing = false
     var saveError: String?
@@ -274,7 +274,7 @@ final class AppStore {
         var rest = state
         rest.notes = []
         rest.boardFrame = nil
-        rest.showsChecklists = false
+        rest.showsChecklists = true
         base = rest
     }
 
