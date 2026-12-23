@@ -40,6 +40,7 @@
 		69D5ABCA4F5CB4908E399E55 /* AppStoreCancellationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F08AE2886F6946894A224AA8 /* AppStoreCancellationTests.swift */; };
 		6B6216141D6FD9D0B74423D5 /* AppStore+Persistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7F45DF30E9F4E5A66C7E561 /* AppStore+Persistence.swift */; };
 		6EDEAAB26AA350808FA1FA61 /* AppearanceIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60BB03D3C6E9C1CA520FBF29 /* AppearanceIntegrationTests.swift */; };
+		75CE4C13F752EA7335A731F2 /* SecureNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AA6830856D52C3D683677D0 /* SecureNotes.swift */; };
 		78F81CC38809F80FAD9061B4 /* LaunchMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAD31FFE1EB0783C12611B81 /* LaunchMetrics.swift */; };
 		8716FF98EFD918D92EA6872C /* DataTransferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81E0113F9DC9DAA89FFFBD3 /* DataTransferTests.swift */; };
 		8B8DCE72F26FEF281304A2F2 /* Installer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80950A8F606F9A651AD94658 /* Installer.swift */; };
@@ -113,6 +114,7 @@
 		8DCA4758F822CE8D5E294D8F /* SectionsAndAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionsAndAppearanceTests.swift; sourceTree = "<group>"; };
 		8F85FD678524729F2EAC4880 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9A46EDD7D27ADE7A28DF88B0 /* OwnerViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnerViewTests.swift; sourceTree = "<group>"; };
+		9AA6830856D52C3D683677D0 /* SecureNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecureNotes.swift; sourceTree = "<group>"; };
 		9D697814A7679D4593407DE8 /* AccessoryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessoryViews.swift; sourceTree = "<group>"; };
 		A2504016B8A69BAA7774CCD3 /* ProfileSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileSession.swift; sourceTree = "<group>"; };
 		A6940A51DC1C594B393E6028 /* Stow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Stow.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -230,6 +232,7 @@
 				A2504016B8A69BAA7774CCD3 /* ProfileSession.swift */,
 				67424E6FD595173BC1EC7C20 /* ProfilesSettingsView.swift */,
 				7A23F5051D12BE7F3E8D686F /* PullDownMenu.swift */,
+				9AA6830856D52C3D683677D0 /* SecureNotes.swift */,
 				6648BF0294A445DFDF63BC88 /* SettingsView.swift */,
 				F76A3454156CA963AB6500C3 /* SmokeTest.swift */,
 				05C4506C886EF4B45C916DB6 /* StowAlert.swift */,
@@ -467,6 +470,7 @@
 				1C0BEB775F084C612B0AD961 /* ProfileSession.swift in Sources */,
 				D62D71EDC45E41812C9D74E0 /* ProfilesSettingsView.swift in Sources */,
 				45EFD5F122C8EDDD967B7DAB /* PullDownMenu.swift in Sources */,
+				75CE4C13F752EA7335A731F2 /* SecureNotes.swift in Sources */,
 				4F2CB3CEB19D67B2697FB4BB /* SettingsView.swift in Sources */,
 				F420C40DCE76CA1AA9CD0B6F /* SmokeTest.swift in Sources */,
 				318D0191B36272439F11FD8B /* StowAlert.swift in Sources */,

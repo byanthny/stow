@@ -20,6 +20,36 @@ extension AppStore {
         return note.id
     }
 
+    /// Saves the secret first, so a note is made only once its secret is safe. Returns nil when that fails.
+    @discardableResult func addSecureNote(title: String, secret: String, expiry: SecureNoteExpiry) -> UUID? {
+        let now = Date.now
+        let note = Note(secure: SecureNote(title: title, expiresAt: expiry.expiry(from: now)), createdAt: now, updatedAt: now)
+        do { try secrets.setSecret(secret, for: note.id) } catch {
+            noteFileMessage = "The secure note couldn’t be saved to the Keychain."
+            return nil
+        }
+        discardEmptyDraft()
+        notes.insert(NoteModel(note), at: 0)
+        requestFocus(note.id)
+        changed()
+        return note.id
+    }
+
+    /// A secure note's secret. An expired note is deleted instead of read.
+    func secret(of id: UUID) -> SecretLookup {
+        guard let secure = note(id)?.secure else { return .missing }
+        if secure.isExpired(at: .now) {
+            removeExpiredSecureNotes()
+            return .missing
+        }
+        do { return try secrets.secret(for: id).map(SecretLookup.found) ?? .missing } catch { return .unavailable }
+    }
+
+    /// Deletes secure notes whose time is up, with their secrets.
+    func removeExpiredSecureNotes(now: Date = .now) {
+        for note in notes where note.secure?.isExpired(at: now) == true { deleteNote(note.id) }
+    }
+
     /// Starts an empty note ready for typing. It disappears again if it is left without text.
     @discardableResult func startNote() -> UUID {
         let id = addNote()
@@ -69,7 +99,7 @@ extension AppStore {
 
     /// An edit from a view of `model`; once the store has dropped that model, it changes nothing.
     func edit(_ model: NoteModel, markdown: String) {
-        guard !model.isRemoved else { return }
+        guard !model.isRemoved, model.secure == nil else { return }
         editNote(model.id, markdown: markdown)
     }
 
@@ -136,6 +166,14 @@ extension AppStore {
     }
 
     func deleteNote(_ id: UUID) {
+        if note(id)?.secure != nil {
+            // The note stays until its secret is gone, so no secret is left behind without a note.
+            do { try secrets.removeSecret(for: id) } catch {
+                noteFileMessage = "The secure note’s secret couldn’t be removed from the Keychain, so the note stays."
+                return
+            }
+            SecretClipboard.clear(noteID: id)
+        }
         deletedNoteIDs.insert(id)
         expandedNoteIDs.remove(id)
         for note in notes where note.id == id { note.markRemoved() }
@@ -190,5 +228,18 @@ extension AppStore {
         notes.insert(contentsOf: imported.map(NoteModel.init), at: 0)
         if let first = imported.first { requestFocus(first.id) }
         changed()
+    }
+}
+
+/// What looking up a secure note's secret found.
+enum SecretLookup: Equatable {
+    case found(String)
+    /// Not in this profile's Keychain on this Mac, or the note expired.
+    case missing
+    /// The Keychain refused, as when it is locked or access was denied.
+    case unavailable
+
+    var secret: String? {
+        if case .found(let secret) = self { secret } else { nil }
     }
 }

@@ -24,6 +24,8 @@ final class NoteModel: Identifiable {
     var isDetached: Bool
     var isAlwaysOnTop: Bool
     var color: NoteColor?
+    /// Set for a secure note, whose text stays empty.
+    var secure: SecureNote?
     var updatedAt: Date
     /// Nothing observes the frame, so moving the note's window redraws nothing.
     @ObservationIgnored var frame: WindowFrame?
@@ -33,11 +35,13 @@ final class NoteModel: Identifiable {
     init(_ note: Note) {
         id = note.id
         createdAt = note.createdAt
-        text = note.markdown
+        // A secure note's file never holds its secret, so text found there isn't shown or kept.
+        text = note.secure == nil ? note.markdown : ""
         link = note.link
         isDetached = note.isDetached
         isAlwaysOnTop = note.isAlwaysOnTop
         color = note.color
+        secure = note.secure
         updatedAt = note.updatedAt
         frame = note.frame
     }
@@ -46,7 +50,7 @@ final class NoteModel: Identifiable {
     var value: Note {
         Note(
             id: id, markdown: markdown, link: link, isDetached: isDetached, isAlwaysOnTop: isAlwaysOnTop,
-            frame: frame, color: color, createdAt: createdAt, updatedAt: updatedAt)
+            frame: frame, color: color, secure: secure, createdAt: createdAt, updatedAt: updatedAt)
     }
 
     /// The linked pull request. Setting nil clears only a pull request link.
@@ -136,6 +140,8 @@ final class AppStore {
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
+    /// Where this profile's secure notes keep their secrets.
+    @ObservationIgnored let secrets: any SecretStore
     @ObservationIgnored let githubOverride: (any GitHubClient)?
     @ObservationIgnored let githubClientFactory: (@MainActor (URL) -> any GitHubClient)?
     @ObservationIgnored var coordinator: RefreshCoordinator?
@@ -175,8 +181,9 @@ final class AppStore {
         stateURL: URL, dataFolder: URL? = nil, isDemo: Bool = false, githubClient: (any GitHubClient)? = nil,
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()], arrival: Bool = false,
-        clock: MinuteClock = .shared
+        clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil
     ) {
+        self.secrets = secrets ?? (isDemo ? InMemorySecretStore() : SecretStores.make(stateURL.path))
         self.stateURL = stateURL
         self.clock = clock
         self.dataFolder = dataFolder ?? stateURL.deletingLastPathComponent()
@@ -228,7 +235,10 @@ final class AppStore {
         // A store stopped while it loaded starts no timers.
         guard !isStopped else { return }
         refreshTimer = repeating(every: backgroundInterval, immediately: false) { await $0.refresh() }
-        accessoryTask = repeating(every: backgroundInterval, immediately: true) { await $0.refreshAccessories() }
+        accessoryTask = repeating(every: backgroundInterval, immediately: true) {
+            $0.removeExpiredSecureNotes()
+            await $0.refreshAccessories()
+        }
     }
 
     /// The one value for saves, transfers, and backups. Views never read it.
@@ -243,7 +253,11 @@ final class AppStore {
     /// Replaces the whole state: the notes become new models and the board's frame leaves `base`.
     func adopt(_ state: AppState) {
         for note in notes { note.markRemoved() }
-        notes = state.notes.map(NoteModel.init)
+        // Text another app wrote into a secure note's file is kept as a note of its own.
+        notes = state.notes.flatMap { note -> [NoteModel] in
+            guard note.secure != nil, !note.markdown.isEmpty else { return [NoteModel(note)] }
+            return [NoteModel(Note(markdown: note.markdown)), NoteModel(note)]
+        }
         boardFrame = state.boardFrame
         showsChecklists = state.showsChecklists
         var rest = state

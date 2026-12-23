@@ -92,6 +92,7 @@ extension AppStore {
                 continue
             }
             if notes[index].markdown == original.markdown {
+                if notes[index].secure != nil { try? secrets.removeSecret(for: id) }
                 notes.remove(at: index).markRemoved()
                 base.extensionInstances.removeAll { $0.noteID == id }
                 onDelete?(id)
