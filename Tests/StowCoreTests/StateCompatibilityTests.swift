@@ -255,6 +255,19 @@ final class StateCompatibilityTests: XCTestCase {
             try decode(JSONSerialization.data(withJSONObject: saved)), "A GitHub pin without its pull request")
     }
 
+    func testEveryOptionalValueSurvivesASchemaTwoRoundTrip() throws {
+        var state = fixture()
+        state.showsChecklists = true
+        state.secretScope = UUID()
+        state.keepsReviewedPullRequests = true
+        state.reviewSeenAt = ["github.com/acme/app/1": Date(timeIntervalSinceReferenceDate: 800_000_000)]
+        state.expandedSections = ["merged"]
+        state.moduleInstances = [ModuleInstanceState(moduleID: "org.stow.sample-cards", isEnabled: true)]
+        state.boardFrame = WindowFrame(x: 1, y: 2, width: 300, height: 400)
+        state.ghExecutablePath = "/synthetic/gh"
+        XCTAssertEqual(try decode(encode(state)), state, "The schema 2 writer keeps every saved value")
+    }
+
     func testOwnerSelectionNormalizesAndIgnoresCase() throws {
         let selection = OwnerSelection(["acme", "Acme", "beta"])
         XCTAssertEqual(selection.owners, ["acme", "beta"])

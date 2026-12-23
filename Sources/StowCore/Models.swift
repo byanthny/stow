@@ -552,6 +552,8 @@ public struct AppState: Codable, Equatable, Sendable {
         try container.encodeIfPresent(storedExpandedSections, forKey: .storedExpandedSections)
         try container.encodeIfPresent(storedKeepsReviewedPullRequests, forKey: .storedKeepsReviewedPullRequests)
         try container.encodeIfPresent(storedModuleInstances, forKey: .storedModuleInstances)
+        try container.encodeIfPresent(storedShowsChecklists, forKey: .storedShowsChecklists)
+        try container.encodeIfPresent(secretScope, forKey: .secretScope)
     }
 }
 
