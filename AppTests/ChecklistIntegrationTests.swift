@@ -103,7 +103,20 @@ final class ChecklistIntegrationTests: XCTestCase {
         XCTAssertFalse(editor.validateUserInterfaceItem(checklist))
         editor.setSelectedRange(NSRange(location: 21, length: 0))
         editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        XCTAssertEqual(model.markdown, "- [ ] Milk\n- [ ] Eggs\n", "With the switch off, Return only breaks the line")
+        XCTAssertEqual(
+            model.markdown, "- [ ] Milk\n- [ ] Eggs\n- [ ] ", "With the switch off, Return still continues the list")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        editor.insertText("1. One", replacementRange: editor.selectedRange())
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(model.markdown, "- [ ] Milk\n- [ ] Eggs\n1. One\n2. ", "Numbers count up")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        editor.insertText("- Bread", replacementRange: editor.selectedRange())
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(model.markdown, "- [ ] Milk\n- [ ] Eggs\n1. One\n- Bread\n- ")
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(
+            model.markdown, "- [ ] Milk\n- [ ] Eggs\n1. One\n- Bread\n\n", "Outside a list, Return breaks the line")
     }
 
     func testTheSwitchIsSavedWithTheProfile() {
