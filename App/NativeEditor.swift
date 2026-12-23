@@ -321,11 +321,11 @@ struct NativeEditor: NSViewRepresentable {
             return height
         }
 
-        /// Return on a task-list item starts the next one; Return on an empty one ends the list.
+        /// Return on a list item starts the next one; Return on an empty one ends the list.
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)), parent.showsChecklists,
+            guard selector == #selector(NSResponder.insertNewline(_:)),
                 textView.selectedRange().length == 0, !textView.hasMarkedText(),
-                let action = Checklist.returnAction(in: textView.string, at: textView.selectedRange().location)
+                let action = MarkdownList.returnAction(in: textView.string, at: textView.selectedRange().location)
             else { return false }
             switch action {
             case .insert(let text): textView.insertText(text, replacementRange: textView.selectedRange())

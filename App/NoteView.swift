@@ -215,7 +215,7 @@ private struct NoteActionsMenu: View {
                     store.setColor(id, to: color)
                 }
             }
-        var sections = (links.isEmpty ? [] : [links]) + [[.init(title: "Color", submenu: colors)]]
+        var sections = (links.isEmpty ? [] : [links]) + [[.init(title: "Color", submenu: colors, isPalette: true)]]
         let listed = store.visibleNotes.map(\.id)
         if !detached, let index = listed.firstIndex(of: id), listed.count > 1 {
             var moves: [PullDownMenu.Item] = []

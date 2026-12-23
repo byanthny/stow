@@ -20,6 +20,8 @@ struct PullDownMenu: NSViewRepresentable {
         var swatch: String?
         /// Items shown in a submenu instead of running `action`.
         var submenu: [Item]?
+        /// Shows `submenu` in place as a row of swatches, under a header with the title.
+        var isPalette = false
         var action: @MainActor () -> Void = {}
 
         /// Every action in menu order, submenus included.
@@ -121,14 +123,24 @@ struct PullDownMenu: NSViewRepresentable {
         }
 
         /// Tags each item with its place in `actions`.
-        private func add(_ items: [Item], to menu: NSMenu, index: inout Int) {
+        private func add(_ items: [Item], to menu: NSMenu, index: inout Int, inPalette: Bool = false) {
             for item in items {
                 let entry = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
                 entry.state = item.state
-                entry.image = item.swatch.map(Self.swatchImage)
+                if inPalette {
+                    entry.image = item.swatch.map { Self.swatchImage($0, size: 16) } ?? Self.noSwatchImage(item.title)
+                    entry.toolTip = item.title
+                } else {
+                    entry.image = item.swatch.map { Self.swatchImage($0, size: 12) }
+                }
                 if let submenu = item.submenu {
                     let children = NSMenu(title: item.title)
-                    add(submenu, to: children, index: &index)
+                    if item.isPalette {
+                        children.presentationStyle = .palette
+                        children.selectionMode = .selectOne
+                        menu.addItem(.sectionHeader(title: item.title))
+                    }
+                    add(submenu, to: children, index: &index, inPalette: item.isPalette)
                     entry.submenu = children
                 } else {
                     entry.action = #selector(runItem(_:))
@@ -141,9 +153,9 @@ struct PullDownMenu: NSViewRepresentable {
         }
 
         /// A filled circle in `hex`, outlined so pale colors show on a light menu.
-        private static func swatchImage(_ hex: String) -> NSImage {
+        private static func swatchImage(_ hex: String, size: CGFloat) -> NSImage {
             let color = NSColor(Color(stowHex: hex))
-            let image = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in
+            let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
                 let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
                 color.setFill()
                 circle.fill()
@@ -153,6 +165,12 @@ struct PullDownMenu: NSViewRepresentable {
                 return true
             }
             return image
+        }
+
+        /// A slashed circle for a palette item without a color, in the menu's text color.
+        private static func noSwatchImage(_ title: String) -> NSImage? {
+            NSImage(systemSymbolName: "circle.slash", accessibilityDescription: title)?
+                .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
         }
 
         /// Rebuilds the menu as it opens, so it lists things as they are now.

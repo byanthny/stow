@@ -696,8 +696,11 @@ final class AppearanceIntegrationTests: XCTestCase {
         defer { window.close() }
         let menu = try XCTUnwrap(buttons.first { $0.accessibilityLabel() == "Note actions" }?.menu)
         menu.delegate?.menuNeedsUpdate?(menu)
-        let colors = try XCTUnwrap(menu.items.first { $0.title == "Color" }?.submenu)
+        XCTAssertTrue(menu.items.contains { $0.isSectionHeader && $0.title == "Color" })
+        let colors = try XCTUnwrap(menu.items.first { $0.title == "Color" && $0.submenu != nil }?.submenu)
+        XCTAssertEqual(colors.presentationStyle, .palette, "The colors sit in the menu itself, one click away")
         XCTAssertEqual(colors.items.map(\.title), ["None", "Yellow", "Orange", "Pink", "Purple", "Blue", "Green"])
+        XCTAssertTrue(colors.items.allSatisfy { $0.image != nil }, "Each color shows as a swatch")
         XCTAssertEqual(colors.items.filter { $0.state == .on }.map(\.title), ["None"])
 
         colors.performActionForItem(at: try XCTUnwrap(colors.items.firstIndex { $0.title == "Blue" }))
