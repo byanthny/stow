@@ -331,10 +331,10 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedKeepsReviewedPullRequests = newValue ? true : nil }
     }
     private var storedKeepsReviewedPullRequests: Bool?
-    /// Task-list lines in notes show boxes to tick. Older versions drop it when they save.
+    /// Task-list lines in notes show boxes to tick, until turned off. Older versions drop it when they save.
     public var showsChecklists: Bool {
-        get { storedShowsChecklists ?? false }
-        set { storedShowsChecklists = newValue ? true : nil }
+        get { storedShowsChecklists ?? true }
+        set { storedShowsChecklists = newValue ? nil : false }
     }
     private var storedShowsChecklists: Bool?
     public init() {}
@@ -383,7 +383,8 @@ public struct AppState: Codable, Equatable, Sendable {
         // A missing or unreadable value reads as off.
         keepsReviewedPullRequests =
             (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
-        showsChecklists = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsChecklists)) == true
+        // A missing or unreadable value reads as on; only a saved off stays off.
+        showsChecklists = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsChecklists)) != false
     }
 }
 
