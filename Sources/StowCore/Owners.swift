@@ -78,6 +78,36 @@ public func groupedByOwner(
     }
 }
 
+extension PullRequestReference {
+    /// The repository, ignoring case, so its pull requests group together.
+    public var repositoryKey: String { "\(owner)/\(repository)".lowercased() }
+}
+
+/// Cards grouped by repository, keeping their order within each. With `.mostCards` the busiest repository leads;
+/// otherwise repositories sort by owner, then name. Each group uses its first card's spelling.
+public func groupedByRepository(
+    _ cards: [PullRequestSnapshot], order: BoardLayout.OwnerOrder
+) -> [(reference: PullRequestReference, cards: [PullRequestSnapshot])] {
+    var groups: [(reference: PullRequestReference, cards: [PullRequestSnapshot])] = []
+    var indexes: [String: Int] = [:]
+    for card in cards {
+        let key = card.reference.repositoryKey
+        if let index = indexes[key] {
+            groups[index].cards.append(card)
+        } else {
+            indexes[key] = groups.count
+            groups.append((card.reference, [card]))
+        }
+    }
+    return groups.sorted { lhs, rhs in
+        if order == .mostCards, lhs.cards.count != rhs.cards.count { return lhs.cards.count > rhs.cards.count }
+        if ownerKey(lhs.reference.owner) != ownerKey(rhs.reference.owner) {
+            return ownerPrecedes(lhs.reference.owner, rhs.reference.owner)
+        }
+        return ownerPrecedes(lhs.reference.repository, rhs.reference.repository)
+    }
+}
+
 /// What a profile that keeps only its selected owners on disk retains: those owners' cards, plus pins.
 public func retainingSelectedOwners(
     _ snapshots: [PullRequestSnapshot], selection: OwnerSelection, pins: [PullRequestReference]

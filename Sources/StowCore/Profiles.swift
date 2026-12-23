@@ -239,11 +239,13 @@ public struct ProfileIndex: Codable, Equatable, Sendable {
     public var alwaysShowProfileName = false
     /// Settings → Updates, which applies to every profile.
     public var updates = UpdateSettings()
+    /// Settings → Desktop, which applies to every profile.
+    public var desktop = DesktopSettings()
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, order, open, lastActiveID, seenIDs, alwaysShowProfileName, updates
+        case schemaVersion, order, open, lastActiveID, seenIDs, alwaysShowProfileName, updates, desktop
     }
 
     public init(from decoder: Decoder) throws {
@@ -257,6 +259,8 @@ public struct ProfileIndex: Codable, Equatable, Sendable {
             try container.decodeIfPresent(Bool.self, forKey: .alwaysShowProfileName) ?? false
         // Damaged update settings read as defaults.
         updates = (try? container.decodeIfPresent(UpdateSettings.self, forKey: .updates)) ?? UpdateSettings()
+        // Damaged desktop settings read as off.
+        desktop = (try? container.decodeIfPresent(DesktopSettings.self, forKey: .desktop)) ?? DesktopSettings()
     }
 
     /// Decodes untrusted bytes. A newer version is reported before its fields are read,

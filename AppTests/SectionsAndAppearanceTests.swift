@@ -156,6 +156,19 @@ final class SectionsAndAppearanceTests: XCTestCase {
         XCTAssertNil(Motion.animation(reduceMotion: true))
     }
 
+    func testSwitchingMotionOffLeavesViewsWithoutAnimation() throws {
+        func animates(disabled: Bool) throws -> Bool {
+            let probe = MotionProbe()
+            let host = NSHostingView(rootView: probe.environment(\.motionDisabled, disabled))
+            host.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
+            host.layoutSubtreeIfNeeded()
+            return try XCTUnwrap(probe.seen.animates, "The probe was drawn")
+        }
+        XCTAssertFalse(try animates(disabled: true), "Hosted tests can turn motion off")
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        XCTAssertEqual(try animates(disabled: false), !reduced, "Otherwise motion follows Reduce Motion")
+    }
+
     func testAppearancePersistsAndRestoresThemeControllerAndWindowScheme() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -306,5 +319,17 @@ final class SectionsAndAppearanceTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(20))
         }
         return predicate()
+    }
+}
+
+/// Records whether a view's motion property gives an animation when its body is drawn.
+private struct MotionProbe: View {
+    final class Seen { var animates: Bool? }
+    let seen = Seen()
+    @StowMotion private var motion
+
+    var body: some View {
+        seen.animates = motion != nil
+        return Color.clear
     }
 }

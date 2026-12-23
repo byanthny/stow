@@ -94,6 +94,10 @@ struct SettingsView: View {
                 Divider()
                 UpdateSettingsView(profile: profile)
                 Divider()
+                if let manager = profile.manager, !manager.isDemo {
+                    DesktopSettingsView(desktop: manager.desktop, showsEveryProfile: manager.profiles.count > 1)
+                    Divider()
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Local data").font(theme.font(size: 14, weight: .semibold))
                     Text("Notes, cached pull requests, and settings are stored on this Mac. No analytics or sync.")
@@ -178,12 +182,20 @@ private struct BoardSettingsView: View {
             SettingsToggle(
                 "Notes start collapsed",
                 isOn: Binding(get: { layout.notesStartCollapsed }, set: { store.setNotesStartCollapsed($0) }))
+            SettingsToggle(
+                "Checklists in notes", identifier: "board.showsChecklists",
+                isOn: Binding(get: { store.showsChecklists }, set: { store.setShowsChecklists($0) }))
+            Text("Lines like - [ ] show a box to click. ⇧⌘L makes lines into items; ⇧⌘U ticks them.")
+                .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("Organizations").font(theme.font(size: 11)).foregroundStyle(.secondary)
             Text("The GitHub organization or user each repository belongs to.")
                 .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SettingsToggle(
                 "Group by organization", identifier: "board.groupByOwner",
                 isOn: Binding(get: { layout.groupByOwner }, set: { store.setGroupByOwner($0) }))
+            SettingsToggle(
+                "Group by repository", identifier: "board.groupByRepository",
+                isOn: Binding(get: { layout.groupByRepository }, set: { store.setGroupByRepository($0) }))
             HStack {
                 Text("Organization order")
                 Spacer()

@@ -74,7 +74,7 @@ final class StowPanel: NSPanel {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
             event.charactersIgnoringModifiers?.lowercased() == "v", !(firstResponder is NSTextView),
-            let value = NSPasteboard.general.string(forType: .string)
+            let value = SecretClipboard.pastableText()
         {
             onPaste?(value)
             return true
@@ -83,7 +83,7 @@ final class StowPanel: NSPanel {
     }
 
     @objc func paste(_ sender: Any?) {
-        if let value = NSPasteboard.general.string(forType: .string) { onPaste?(value) }
+        if let value = SecretClipboard.pastableText() { onPaste?(value) }
     }
 }
 
@@ -97,6 +97,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var profilesMenuItem: NSMenuItem?
     /// Menu items whose titles name the active profile once several exist: base title, then the item.
     private var profileTitled: [(base: String, join: String, item: NSMenuItem)] = []
+    /// Edit → Checklist and Mark as checked, with the divider before them.
+    private var checklistItems: [NSMenuItem] = []
 
     /// The active profile's store and windows.
     var store: AppStore! { manager?.activeSession?.store }
@@ -121,6 +123,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 {
                     hasIsolatedState = true
                     stateURL = proposed
+                    // A run with synthetic state keeps secure notes' secrets out of the Keychain.
+                    SecretStores.make = { _ in InMemorySecretStore() }
                     demo = arguments.contains("--stow-demo")
                     if let load = arguments.firstIndex(of: "--stow-demo-load") {
                         let counts = arguments.dropFirst(load + 1).first?.split(separator: ",").compactMap { Int($0) }
@@ -222,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        manager?.desktop.refreshLoginItem()
         // A profile put back from the Trash, or moved in Finder, appears or goes from the menus. A list that
         // cannot be read now stays as it was.
         if let manager { Task { try? await manager.reloadProfiles() } }
@@ -252,6 +257,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshTitles()
+        let showsChecklists = store?.showsChecklists == true
+        for item in checklistItems { item.isHidden = !showsChecklists }
         if menu === profilesMenu { rebuildProfilesMenu() }
     }
 
@@ -345,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        SecretClipboard.clear()
         // With every profile closed there is nothing to save, but the quit still records that none is open.
         guard let manager, let quitting = manager.prepareToQuit() else { return .terminateNow }
         Task.detached {
@@ -388,6 +396,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         session.showBoard()
         session.store.addNote()
     }
+    @objc func newSecureNote() {
+        guard let session = manager?.activeSession else { return }
+        session.showBoard()
+        // A profile still loading or needing recovery shows its board, which says why.
+        guard session.store.isLoaded, !session.store.storageNeedsRecovery, !session.store.isRestoringBackup else {
+            return
+        }
+        let appearance = session.store.theme.snapshot.appKitAppearance
+        guard let answer = SecureNotePrompt.run(appearance: appearance) else { return }
+        session.store.addSecureNote(title: answer.title, secret: answer.secret, expiry: answer.expiry)
+    }
     @objc func refresh() {
         guard let store = manager?.activeSession?.store else { return }
         Task { await store.refresh() }
@@ -418,6 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         main.addItem(appItem)
         let file = NSMenu(title: "File")
         item("New note", #selector(newNote), "n", in: file, names: "in")
+        item("New secure note…", #selector(newSecureNote), "N", in: file, names: "in")
         item("New profile…", #selector(newProfile), "", in: file)
         item("Refresh GitHub", #selector(refresh), "r", in: file, names: "in")
         file.addItem(withTitle: "Close window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -429,6 +449,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ] {
             edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
         }
+        // Shown while the active profile has checklists on.
+        checklistItems = [.separator()]
+        for (title, selector, key) in [
+            ("Checklist", #selector(NoteTextView.toggleChecklist(_:)), "L"),
+            ("Mark as checked", #selector(NoteTextView.toggleChecked(_:)), "U"),
+        ] {
+            checklistItems.append(NSMenuItem(title: title, action: selector, keyEquivalent: key))
+        }
+        for item in checklistItems { edit.addItem(item) }
         main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         let windows = NSMenu(title: "Window")
         item("Show board", #selector(showBoard), "0", in: windows, names: "in")
@@ -440,7 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: "Profiles", action: nil, keyEquivalent: "", at: main.items.count - 1)
         profilesItem.submenu = profilesMenu
         profilesMenuItem = profilesItem
-        for menu in [app, file, profilesMenu, windows] { menu.delegate = self }
+        for menu in [app, file, edit, profilesMenu, windows] { menu.delegate = self }
         rebuildProfilesMenu()
         NSApp.mainMenu = main
         NSApp.windowsMenu = windows

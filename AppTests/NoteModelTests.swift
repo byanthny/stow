@@ -193,8 +193,8 @@ final class NoteModelTests: XCTestCase {
         let host = NSHostingView(rootView: board.themed(by: store.theme))
         window.contentView = host
         window.orderFront(nil)
-        await settle(host)
-        XCTAssertEqual(clock.viewers, 4, "Two folded notes, a card, and the last refresh show ages")
+        let shown = await waitUntil(laying: host) { clock.viewers == 4 }
+        XCTAssertTrue(shown, "Two folded notes, a card, and the last refresh show ages")
 
         let views = Flag()
         let collapsedCard = PRCard(
@@ -220,17 +220,17 @@ final class NoteModelTests: XCTestCase {
         store.toggleNoteExpanded(first.id)
         store.toggleNoteExpanded(second.id)
         store.base.githubEnabled = false
-        await settle(host)
-        XCTAssertEqual(clock.viewers, 0)
+        let hidden = await waitUntil(laying: host) { clock.viewers == 0 }
+        XCTAssertTrue(hidden, "No age shows")
         let stopped = clock.now
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(clock.now, stopped, "No age shows, yet the clock still runs")
-        var shown: Date?
+        var shownDate: Date?
         _ = MinuteAge(clock: clock) { date in
-            shown = date
+            shownDate = date
             return Text(date, style: .time)
         }.body
-        XCTAssertGreaterThan(try XCTUnwrap(shown), stopped, "A newly shown age counts from the last tick")
+        XCTAssertGreaterThan(try XCTUnwrap(shownDate), stopped, "A newly shown age counts from the last tick")
     }
 
     func testAPoppedOutNotesRowShowsWhenItWasEditedLikeAFoldedRow() async throws {
@@ -249,8 +249,8 @@ final class NoteModelTests: XCTestCase {
             rootView: DetachedNoteLauncher(note: note, clock: store.clock) {}.themed(by: store.theme))
         window.contentView = host
         window.orderFront(nil)
-        await settle(host)
-        XCTAssertEqual(clock.viewers, 1, "The row shows the note's edited age")
+        let shown = await waitUntil(laying: host) { clock.viewers == 1 }
+        XCTAssertTrue(shown, "The row shows the note's edited age")
     }
 
     func testAMinuteAgeCountsOnceHoweverOftenItAppearsOrDisappears() {
@@ -309,25 +309,24 @@ final class NoteModelTests: XCTestCase {
         defer { for session in app.manager?.sessions.values.map({ $0 }) ?? [] { session.stop() } }
         let store = try XCTUnwrap(app.store)
         let board = try XCTUnwrap(app.board.contentView)
-        func editors() async -> Int {
-            await settle(board)
-            return textViews(in: board).count
+        func shows(_ count: Int) async -> Bool {
+            await waitUntil(laying: board) { self.textViews(in: board).count == count }
         }
         let notes = store.notes
-        var count = await editors()
-        XCTAssertEqual(count, 3)
+        var shown = await shows(3)
+        XCTAssertTrue(shown, "The board shows three open notes")
         store.detachNote(notes[0].id)
-        count = await editors()
-        XCTAssertEqual(count, 2, "A detached note leaves the board for its window")
+        shown = await shows(2)
+        XCTAssertTrue(shown, "A detached note leaves the board for its window")
         store.toggleNoteExpanded(notes[1].id)
-        count = await editors()
-        XCTAssertEqual(count, 1, "A folded note shows as a row")
+        shown = await shows(1)
+        XCTAssertTrue(shown, "A folded note shows as a row")
         let added = store.addNote("# Added")
-        count = await editors()
-        XCTAssertEqual(count, 2, "A new note opens on the board")
+        shown = await shows(2)
+        XCTAssertTrue(shown, "A new note opens on the board")
         store.deleteNote(added)
-        count = await editors()
-        XCTAssertEqual(count, 1, "A deleted note leaves the board")
+        shown = await shows(1)
+        XCTAssertTrue(shown, "A deleted note leaves the board")
     }
 
     func testANewNoteScrollsIntoViewOnTheBoard() async throws {
@@ -343,15 +342,16 @@ final class NoteModelTests: XCTestCase {
         defer { for session in app.manager?.sessions.values.map({ $0 }) ?? [] { session.stop() } }
         let store = try XCTUnwrap(app.store)
         let board = try XCTUnwrap(app.board.contentView)
-        await settle(board)
+        let laidOut = await waitUntil(laying: board) { self.textViews(in: board).count == 8 }
+        XCTAssertTrue(laidOut, "The board shows every note")
         let boardScroll = try XCTUnwrap(textViews(in: board).first?.enclosingScrollView?.enclosingScrollView)
         let clip = boardScroll.contentView
         let bottom = (boardScroll.documentView?.frame.height ?? 0) - clip.bounds.height
         XCTAssertGreaterThan(bottom, 200, "The notes overflow the board")
         clip.scroll(to: NSPoint(x: 0, y: bottom))
         boardScroll.reflectScrolledClipView(clip)
-        await settle(board)
-        XCTAssertGreaterThan(clip.bounds.minY, 200)
+        let scrolled = await waitUntil(laying: board) { clip.bounds.minY > 200 }
+        XCTAssertTrue(scrolled, "The board scrolled to its end")
 
         // The board's + button adds a note this way, and the focus request scrolls the board to it.
         let text = "# Added from the plus button"
@@ -380,10 +380,11 @@ final class NoteModelTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         let host = NSHostingView(
-            rootView: NoteView(store: store, note: note, editorHeightLimit: 300) {}.themed(by: store.theme))
+            rootView: NoteView(store: store, note: note, editorHeightLimit: 300) {}.themed(by: store.theme)
+                .environment(\.motionDisabled, true))
         window.contentView = host
         window.orderFront(nil)
-        await settle(host)
+        _ = await waitUntil(laying: host) { !self.textViews(in: host).isEmpty }
         let editor = try XCTUnwrap(textViews(in: host).first)
         XCTAssertEqual(editor.string, note.markdown)
 
@@ -392,9 +393,9 @@ final class NoteModelTests: XCTestCase {
             to: store.notesDirectory.appendingPathComponent("\(note.id.uuidString).md"), options: .atomic)
         let saved = await store.flush()
         XCTAssertTrue(saved)
-        await settle(host)
         XCTAssertEqual(note.markdown, external)
-        XCTAssertEqual(editor.string, external)
+        let reached = await waitUntil(laying: host) { editor.string == external }
+        XCTAssertTrue(reached, "The external edit reaches the editor")
     }
 
     func testScriptedEditsGiveTheSameSnapshotAndSavedState() async throws {
@@ -491,15 +492,10 @@ final class NoteModelTests: XCTestCase {
 
     private func model(_ store: AppStore, _ id: UUID) throws -> NoteModel { try XCTUnwrap(store.note(id)) }
 
-    private func settle(_ host: NSView) async {
-        for _ in 0..<8 {
-            host.layoutSubtreeIfNeeded()
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
-    private func waitUntil(_ predicate: @MainActor () -> Bool) async -> Bool {
-        for _ in 0..<50 {
+    /// Checks `predicate` every 20 ms for up to five seconds, laying out `host` first when given.
+    private func waitUntil(laying host: NSView? = nil, _ predicate: @MainActor () -> Bool) async -> Bool {
+        for _ in 0..<250 {
+            host?.layoutSubtreeIfNeeded()
             if predicate() { return true }
             try? await Task.sleep(for: .milliseconds(20))
         }

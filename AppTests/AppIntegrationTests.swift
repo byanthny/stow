@@ -11,6 +11,173 @@ import XCTest
 /// These do not drive the user's desktop, general clipboard, or real GitHub account.
 @MainActor
 final class AppIntegrationTests: XCTestCase {
+    func testASecureNotesSecretReachesNoFileOrBackup() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        let secret = "synthetic-secret-\(UUID().uuidString)"
+        let id = try XCTUnwrap(store.addSecureNote(title: "Synthetic router", secret: secret, expiry: .never))
+        store.edit(try XCTUnwrap(store.note(id)), markdown: "Typed into a secure note")
+        let saved = await store.flush()
+        XCTAssertTrue(saved)
+
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil))
+            .allObjects.compactMap { $0 as? URL }
+        var scanned = 0
+        for file in files where !file.hasDirectoryPath {
+            scanned += 1
+            XCTAssertNil(try Data(contentsOf: file).range(of: Data(secret.utf8)), file.lastPathComponent)
+        }
+        XCTAssertGreaterThan(scanned, 1, "The state file and the note's file were checked")
+        XCTAssertNil(try StowBackup.encode(store.snapshot()).range(of: Data(secret.utf8)))
+        let note = try XCTUnwrap(store.snapshot().notes.first { $0.id == id })
+        XCTAssertEqual(note.markdown, "", "Typing never reaches a secure note")
+        XCTAssertEqual(note.secure?.title, "Synthetic router")
+        XCTAssertEqual(note.boardTitle, "Synthetic router")
+        XCTAssertEqual(store.secret(of: id), .found(secret))
+
+        store.deleteNote(id)
+        XCTAssertTrue(secrets.ids.isEmpty, "Deleting the note deletes its secret")
+    }
+
+    func testASecureNoteStillReadsItsSecretAfterTheProfileReopens() async throws {
+        final class Keychains: @unchecked Sendable {
+            var stores: [String: InMemorySecretStore] = [:]
+            func store(_ scope: String) -> InMemorySecretStore {
+                if let store = stores[scope] { return store }
+                let store = InMemorySecretStore()
+                stores[scope] = store
+                return store
+            }
+        }
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("state.json")
+        let keychains = Keychains()
+        let first = AppStore(stateURL: url, accessoryProviders: [], makeSecrets: keychains.store)
+        await first.start()
+        let id = try XCTUnwrap(first.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        let saved = await first.flush()
+        XCTAssertTrue(saved)
+        first.stop()
+        XCTAssertEqual(keychains.stores.count, 1)
+
+        let reopened = AppStore(stateURL: url, accessoryProviders: [], makeSecrets: keychains.store)
+        await reopened.start()
+        defer { reopened.stop() }
+        XCTAssertEqual(reopened.secret(of: id), .found("kept"), "The saved scope finds the same secrets")
+        XCTAssertEqual(keychains.stores.count, 1)
+    }
+
+    func testExpiredSecureNotesGoWithTheirSecrets() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        let soon = try XCTUnwrap(store.addSecureNote(title: "Soon", secret: "first", expiry: .hour))
+        let kept = try XCTUnwrap(store.addSecureNote(title: "Kept", secret: "second", expiry: .never))
+        store.removeExpiredSecureNotes(now: .now.addingTimeInterval(30 * 60))
+        XCTAssertNotNil(store.note(soon), "Not yet expired")
+        store.removeExpiredSecureNotes(now: .now.addingTimeInterval(3_601))
+        XCTAssertNil(store.note(soon))
+        XCTAssertNotNil(store.note(kept))
+        XCTAssertEqual(secrets.ids, [kept])
+    }
+
+    func testAnExpiredSecretCantBeReadAndASecretThatWontGoKeepsItsNote() throws {
+        struct Stuck: SecretStore {
+            struct Refused: Error {}
+            let inner = InMemorySecretStore()
+            func secret(for id: UUID) throws -> String? { try inner.secret(for: id) }
+            func setSecret(_ secret: String, for id: UUID) throws { try inner.setSecret(secret, for: id) }
+            func removeSecret(for id: UUID) throws { throw Refused() }
+        }
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        let expired = try XCTUnwrap(store.addSecureNote(title: "Synthetic", secret: "old", expiry: .hour))
+        try XCTUnwrap(store.note(expired)).secure?.expiresAt = .now.addingTimeInterval(-1)
+        XCTAssertEqual(store.secret(of: expired), .missing, "Past its expiry, a secret isn't read")
+        XCTAssertNil(store.note(expired), "Reading it deletes the note")
+        XCTAssertTrue(secrets.ids.isEmpty)
+
+        let stuck = AppStore(
+            stateURL: directory.appendingPathComponent("stuck.json"), accessoryProviders: [], secrets: Stuck())
+        let id = try XCTUnwrap(stuck.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        stuck.deleteNote(id)
+        XCTAssertNotNil(stuck.note(id), "A note whose secret can't be removed stays")
+        XCTAssertEqual(stuck.secret(of: id), .found("kept"))
+        XCTAssertNotNil(stuck.noteFileMessage)
+    }
+
+    func testTextFoundInASecureNoteBecomesANoteOfItsOwn() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [],
+            secrets: InMemorySecretStore())
+        var state = AppState()
+        let secure = Note(markdown: "Typed by another app", secure: SecureNote(title: "Synthetic"))
+        state.notes = [secure]
+        store.adopt(state)
+        XCTAssertEqual(store.notes.count, 2)
+        XCTAssertEqual(store.note(secure.id)?.markdown, "")
+        XCTAssertEqual(store.notes.first { $0.id != secure.id }?.markdown, "Typed by another app")
+        XCTAssertNil(store.notes.first { $0.id != secure.id }?.secure)
+    }
+
+    func testPastingNeverTurnsACopiedSecretIntoANote() {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("StowTests-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString("Plain text", forType: .string)
+        XCTAssertEqual(SecretClipboard.pastableText(from: pasteboard), "Plain text")
+        SecretClipboard.copy("synthetic secret", to: pasteboard, clearingAfter: .seconds(60))
+        XCTAssertNil(SecretClipboard.pastableText(from: pasteboard))
+        SecretClipboard.clear(pasteboard: pasteboard)
+        XCTAssertNil(pasteboard.string(forType: .string), "Clearing removes the secret")
+    }
+
+    func testASecretThatCantBeSavedMakesNoNote() throws {
+        struct Refusing: SecretStore {
+            struct Refused: Error {}
+            func secret(for id: UUID) throws -> String? { nil }
+            func setSecret(_ secret: String, for id: UUID) throws { throw Refused() }
+            func removeSecret(for id: UUID) throws {}
+        }
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: Refusing())
+        let count = store.notes.count
+        XCTAssertNil(store.addSecureNote(title: "Synthetic", secret: "refused", expiry: .never))
+        XCTAssertEqual(store.notes.count, count)
+        XCTAssertNotNil(store.noteFileMessage)
+    }
+
+    func testCopyingASecretMarksItConcealedAndClearsItUnlessReplaced() async {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("StowTests-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let clearing = SecretClipboard.copy("synthetic secret", to: pasteboard, clearingAfter: .milliseconds(50))
+        XCTAssertEqual(pasteboard.string(forType: .string), "synthetic secret")
+        XCTAssertNotNil(pasteboard.data(forType: SecretClipboard.concealedType))
+        await clearing.value
+        XCTAssertNil(pasteboard.string(forType: .string), "The secret is cleared")
+
+        let replaced = SecretClipboard.copy("synthetic secret", to: pasteboard, clearingAfter: .milliseconds(50))
+        pasteboard.clearContents()
+        pasteboard.setString("Copied since", forType: .string)
+        await replaced.value
+        XCTAssertEqual(pasteboard.string(forType: .string), "Copied since", "Something copied since stays")
+    }
+
     func testSampleCardsShowOnlyWhileTheyAreOn() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

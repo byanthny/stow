@@ -27,20 +27,22 @@ extension BoardLayout {
     }
 }
 
-/// A pull-request section's cards as the board lists them: under owner subheadings when Settings → Board groups by
-/// owner, and only as many as show before Show more, which still counts cards per section.
+/// A pull-request section's cards as the board lists them: under organization or repository subheadings when
+/// Settings → Board groups them, and only as many as show before Show more, which still counts cards per section.
 public struct SectionCards: Sendable {
     public struct Group: Identifiable, Sendable {
-        /// The subheading, or nil while the board does not group by owner.
+        /// The subheading's organization, or nil while the board does not group cards.
         public let owner: String?
-        /// The owner's cards in the section, counting those after Show more.
+        /// The subheading's repository while the board groups by repository.
+        public let repository: PullRequestReference?
+        /// The group's cards in the section, counting those after Show more.
         public let count: Int
         /// The cards that show, in the section's order.
         public let cards: [PullRequestSnapshot]
-        public var id: String { owner?.lowercased() ?? "" }
+        public var id: String { repository?.repositoryKey ?? owner?.lowercased() ?? "" }
     }
 
-    /// Groups with at least one card showing; an owner whose cards all come after Show more waits for it.
+    /// Groups with at least one card showing; a group whose cards all come after Show more waits for it.
     public let groups: [Group]
     /// The cards after Show more.
     public let moreCount: Int
@@ -50,15 +52,21 @@ public struct SectionCards: Sendable {
         _ cards: [PullRequestSnapshot], layout: BoardLayout, pins: [PullRequestReference], keeping: Set<String> = [],
         expanded: Bool
     ) {
-        let owners: [(owner: String?, cards: [PullRequestSnapshot])] =
-            layout.groupByOwner
-            ? groupedByOwner(cards, order: layout.ownerOrder).map { ($0.owner, $0.cards) } : [(nil, cards)]
-        let visible = layout.visibleCards(owners.flatMap { $0.cards }, pins: pins, keeping: keeping, expanded: expanded)
+        let grouped: [(owner: String?, repository: PullRequestReference?, cards: [PullRequestSnapshot])] =
+            if layout.groupByRepository {
+                groupedByRepository(cards, order: layout.ownerOrder).map { ($0.reference.owner, $0.reference, $0.cards) }
+            } else if layout.groupByOwner {
+                groupedByOwner(cards, order: layout.ownerOrder).map { ($0.owner, nil, $0.cards) }
+            } else {
+                [(nil, nil, cards)]
+            }
+        let visible = layout.visibleCards(grouped.flatMap { $0.cards }, pins: pins, keeping: keeping, expanded: expanded)
         let shownIDs = Set(visible.shown.map(\.id))
         moreCount = visible.hidden
-        groups = owners.compactMap { owner, ownerCards in
-            let shown = ownerCards.filter { shownIDs.contains($0.id) }
-            return shown.isEmpty ? nil : Group(owner: owner, count: ownerCards.count, cards: shown)
+        groups = grouped.compactMap { owner, repository, groupCards in
+            let shown = groupCards.filter { shownIDs.contains($0.id) }
+            return shown.isEmpty
+                ? nil : Group(owner: owner, repository: repository, count: groupCards.count, cards: shown)
         }
     }
 }
