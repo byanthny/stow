@@ -1,0 +1,94 @@
+import Foundation
+import XCTest
+
+@testable import StowCore
+
+final class SecureNoteTests: XCTestCase {
+    private let made = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func encoded(_ note: Note) throws -> [String: Any] {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(note)) as? [String: Any])
+    }
+
+    private func decoded(_ object: [String: Any]) throws -> Note {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(Note.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    func testASecureNoteSavesOnlyItsTitleAndExpiry() throws {
+        let note = Note(secure: SecureNote(title: "Synthetic router", expiresAt: made), createdAt: made, updatedAt: made)
+        let object = try encoded(note)
+        XCTAssertEqual(object["markdown"] as? String, "")
+        XCTAssertEqual((object["secure"] as? [String: Any])?["title"] as? String, "Synthetic router")
+        XCTAssertEqual(try decoded(object), note)
+        XCTAssertNil(try encoded(Note(markdown: "Plain")).keys.first { $0 == "secure" }, "Other notes write no key")
+    }
+
+    func testAnUnreadableSecureValueKeepsTheNote() throws {
+        var object = try encoded(Note(secure: SecureNote(title: "Synthetic"), createdAt: made, updatedAt: made))
+        object["secure"] = "not secure details"
+        let note = try decoded(object)
+        XCTAssertNil(note.secure)
+        XCTAssertEqual(note.markdown, "")
+    }
+
+    func testRowsAndWindowsShowOnlyTheTitle() {
+        let note = Note(secure: SecureNote(title: "Synthetic Wi-Fi"))
+        XCTAssertEqual(note.boardTitle, "Synthetic Wi-Fi")
+        XCTAssertEqual(note.windowTitle(profileName: "Work"), "Synthetic Wi-Fi — Work")
+        XCTAssertEqual(Note(secure: SecureNote(title: "")).boardTitle, "Secure note")
+        XCTAssertEqual(SecureNote(title: String(repeating: "t", count: 500)).title.count, 200)
+    }
+
+    func testExpiryTimes() {
+        XCTAssertEqual(SecureNoteExpiry.hour.expiry(from: made), made.addingTimeInterval(3_600))
+        XCTAssertEqual(SecureNoteExpiry.day.expiry(from: made), made.addingTimeInterval(86_400))
+        XCTAssertEqual(SecureNoteExpiry.week.expiry(from: made), made.addingTimeInterval(604_800))
+        XCTAssertNil(SecureNoteExpiry.never.expiry(from: made))
+        let expiring = SecureNote(title: "Synthetic", expiresAt: made)
+        XCTAssertFalse(expiring.isExpired(at: made.addingTimeInterval(-1)))
+        XCTAssertTrue(expiring.isExpired(at: made))
+        XCTAssertFalse(SecureNote(title: "Synthetic").isExpired(at: .distantFuture))
+    }
+
+    func testMarkdownExportLeavesSecureNotesOut() {
+        let files = MarkdownTransfer.files(for: [Note(markdown: "# Plain"), Note(secure: SecureNote(title: "Hidden"))])
+        XCTAssertEqual(files.count, 1)
+        XCTAssertEqual(files.map(\.source), ["# Plain"])
+    }
+
+    func testTextAnotherAppWritesIntoASecureNotesFileIsKeptAsAPlainNote() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("StowSecureNoteTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = StateRepository(url: root.appendingPathComponent("state.json"))
+        var state = try await repository.load()
+        let secure = Note(secure: SecureNote(title: "Synthetic"))
+        state.notes = [secure]
+        try await repository.save(state)
+        let file = await repository.noteFileURL(id: secure.id)
+        XCTAssertEqual(try Data(contentsOf: file), Data(), "A secure note's file is empty")
+        try Data("Typed by another app".utf8).write(to: file, options: .atomic)
+
+        let result = try await repository.saveMerging(state)
+        let kept = try XCTUnwrap(result.state.notes.first { $0.id == secure.id })
+        XCTAssertEqual(kept.markdown, "")
+        XCTAssertEqual(kept.secure, secure.secure)
+        let copy = try XCTUnwrap(result.state.notes.first { $0.id != secure.id })
+        XCTAssertEqual(copy.markdown, "Typed by another app")
+        XCTAssertNil(copy.secure, "The outside text becomes a plain note")
+    }
+
+    func testTheMemoryStoreKeepsSecretsByNote() throws {
+        let store = InMemorySecretStore()
+        let id = UUID()
+        try store.setSecret("synthetic-secret", for: id)
+        XCTAssertEqual(try store.secret(for: id), "synthetic-secret")
+        try store.removeSecret(for: id)
+        XCTAssertNil(try store.secret(for: id))
+        XCTAssertNoThrow(try store.removeSecret(for: id), "Removing a missing secret succeeds")
+    }
+}

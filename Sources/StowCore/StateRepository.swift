@@ -123,6 +123,7 @@ public actor StateRepository {
                         copy.markdown = externalSource
                         copy.isDetached = false
                         copy.frame = nil
+                        copy.secure = nil
                         loaded.append(copy)
                         newBaselines[copy.id] = bytes
                         migrationIDs.insert(copy.id)
@@ -281,7 +282,8 @@ public actor StateRepository {
                     // The external file was deleted while this note had unsaved edits. Keep those edits.
                     conflictIDs.append(note.id)
                 } else if disk != baseline, let disk {
-                    if local == baseline {
+                    // Text another app wrote into a secure note's file is kept as a plain note of its own.
+                    if local == baseline, note.secure == nil {
                         note.markdown = try LiveNoteIO.source(disk)
                         note.updatedAt = now
                         let caller = priorAdoption?.caller == originalLocal ? priorAdoption!.caller : originalLocal
@@ -294,6 +296,7 @@ public actor StateRepository {
                         copy.updatedAt = now
                         copy.isDetached = false
                         copy.frame = nil
+                        copy.secure = nil
                         merged.append(copy)
                         pendingRetained[copy.id] = copy
                         conflictIDs.append(copy.id)
@@ -307,6 +310,7 @@ public actor StateRepository {
                 copy.updatedAt = now
                 copy.isDetached = false
                 copy.frame = nil
+                copy.secure = nil
                 merged.append(copy)
                 pendingRetained[copy.id] = copy
                 conflictIDs.append(copy.id)

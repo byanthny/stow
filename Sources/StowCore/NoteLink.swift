@@ -112,7 +112,7 @@ public struct WebLink: Codable, Hashable, Sendable {
 extension Note {
     private enum CodingKeys: String, CodingKey {
         case id, markdown, pullRequest, moduleItem, webLink, isDetached, isAlwaysOnTop, frame, color, createdAt
-        case updatedAt
+        case updatedAt, secure
     }
 
     /// The linked pull request. Setting nil clears only a pull request link.
@@ -136,6 +136,8 @@ extension Note {
         frame = try container.decodeIfPresent(WindowFrame.self, forKey: .frame)
         // An unknown color reads as the theme's.
         color = try? container.decodeIfPresent(NoteColor.self, forKey: .color)
+        // An unreadable secure note's details read as none; its text stays empty.
+        secure = try? container.decodeIfPresent(SecureNote.self, forKey: .secure)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         // A malformed pull request rejects the note; a bad module item or web link drops only the link.
@@ -158,6 +160,7 @@ extension Note {
         try container.encode(isAlwaysOnTop, forKey: .isAlwaysOnTop)
         try container.encodeIfPresent(frame, forKey: .frame)
         try container.encodeIfPresent(color, forKey: .color)
+        try container.encodeIfPresent(secure, forKey: .secure)
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(updatedAt, forKey: .updatedAt)
         switch link {

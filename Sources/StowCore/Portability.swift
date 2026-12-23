@@ -138,10 +138,11 @@ public struct MarkdownFile: Equatable, Sendable {
 public enum MarkdownTransfer {
     public static let maximumNoteByteCount = 8 * 1024 * 1024
 
-    /// Exports source only. No metadata, frontmatter, normalization, or newline conversion is inserted.
+    /// Exports source only. No metadata, frontmatter, normalization, or newline conversion is inserted. Secure notes
+    /// are left out: their secrets never leave the secret store.
     public static func files(for notes: [Note]) -> [MarkdownFile] {
         var usedNames = Set<String>()
-        return notes.map { note in
+        return notes.filter { !$0.isSecure }.map { note in
             let title = safeTitle(note.title ?? "")
             let identifier = note.id.uuidString.lowercased()
             var filename = "\(title)-\(identifier).md"

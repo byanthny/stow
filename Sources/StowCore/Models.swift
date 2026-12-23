@@ -49,13 +49,15 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
     public var frame: WindowFrame?
     /// Nil uses the theme's note color.
     public var color: NoteColor?
+    /// Set for a secure note, whose text is always empty; its secret is in a `SecretStore`.
+    public var secure: SecureNote?
     public var createdAt: Date
     public var updatedAt: Date
     /// A `pullRequest` takes the place of `link`.
     public init(
         id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil, link: NoteLink? = nil,
         isDetached: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil, color: NoteColor? = nil,
-        createdAt: Date = .now, updatedAt: Date = .now
+        secure: SecureNote? = nil, createdAt: Date = .now, updatedAt: Date = .now
     ) {
         self.id = id
         self.markdown = markdown
@@ -64,6 +66,7 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
         self.isAlwaysOnTop = isAlwaysOnTop
         self.frame = frame
         self.color = color
+        self.secure = secure
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -416,6 +419,9 @@ extension Note {
         profileName.map { "\(boardTitle) — \($0)" } ?? boardTitle
     }
 
-    /// The note's title for one-line rows.
-    public var boardTitle: String { title ?? "Untitled note" }
+    /// The note's title for one-line rows. A secure note shows only the title it was given.
+    public var boardTitle: String {
+        if let secure { return secure.title.isEmpty ? "Secure note" : secure.title }
+        return title ?? "Untitled note"
+    }
 }
