@@ -138,6 +138,24 @@ final class ChecklistIntegrationTests: XCTestCase {
         XCTAssertEqual(model.markdown, "- Milk\n- [ ] Eggs\n* Tea\n* ", "Return ends a list on an empty item")
     }
 
+    func testReturnOnABulletTypedOnItsOwnStartsTheNextOne() async throws {
+        let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
+        let id = store.addNote("Groceries\n")
+        let model = try XCTUnwrap(store.note(id))
+        let (window, editor) = try await hostedNote(store: store, model: model)
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(editor)
+        editor.setSelectedRange(NSRange(location: 10, length: 0))
+
+        try type("- \r", into: editor)
+        XCTAssertEqual(model.markdown, "Groceries\n- \n- ", "The typed bullet stays and the next one starts")
+        try type("\r", into: editor)
+        XCTAssertEqual(model.markdown, "Groceries\n- \n", "A second empty bullet ends the list")
+        try type("\r[]\r", into: editor)
+        XCTAssertEqual(model.markdown, "Groceries\n- \n\n- [ ] \n- [ ] ", "The same goes for boxes")
+    }
+
     func testReturnDropsAnInlinePredictionAndContinuesTheList() async throws {
         let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
         let id = store.addNote("- Milk")

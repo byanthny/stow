@@ -58,11 +58,16 @@ public enum Checklist {
         if item.isEmpty {
             return .end(NSRange(location: item.lead.location, length: item.textStart - item.lead.location))
         }
+        return .insert(nextItem(after: item, in: text))
+    }
+
+    /// A line break and the empty item that follows `item`.
+    static func nextItem(after item: Item, in text: NSString) -> String {
         let indent = text.substring(
             with: NSRange(location: item.line.location, length: item.marker.location - item.line.location))
         let spacingStart = NSMaxRange(item.marker)
         let spacing = text.substring(with: NSRange(location: spacingStart, length: item.box.location - spacingStart))
-        return .insert("\n" + indent + nextMarker(text.substring(with: item.marker)) + spacing + "[ ] ")
+        return "\n" + indent + nextMarker(text.substring(with: item.marker)) + spacing + "[ ] "
     }
 
     /// The item on the line holding `location`, or nil.

@@ -20,6 +20,18 @@ final class MarkdownListTests: XCTestCase {
         XCTAssertEqual(MarkdownList.returnAction(in: "1. One\n  2.  ", at: 13), .end(NSRange(location: 7, length: 6)))
     }
 
+    func testReturnOnAnEmptyItemOfItsOwnStartsTheNextOne() {
+        XCTAssertEqual(MarkdownList.returnAction(in: "- ", at: 2), .insert("\n- "))
+        XCTAssertEqual(MarkdownList.returnAction(in: "Groceries\n* ", at: 12), .insert("\n* "))
+        XCTAssertEqual(MarkdownList.returnAction(in: "Steps\n\n1. ", at: 10), .insert("\n2. "))
+        XCTAssertEqual(MarkdownList.returnAction(in: "- [ ] ", at: 6), .insert("\n- [ ] "))
+        XCTAssertEqual(
+            MarkdownList.returnAction(in: "- \n- ", at: 5), .end(NSRange(location: 3, length: 2)),
+            "A second empty item in a row ends the list")
+        XCTAssertEqual(
+            MarkdownList.returnAction(in: "---\n- ", at: 6), .insert("\n- "), "A thematic break above isn't a list")
+    }
+
     func testTaskItemsContinueWithAnEmptyBox() {
         XCTAssertEqual(MarkdownList.returnAction(in: "- [x] Milk", at: 10), .insert("\n- [ ] "))
         XCTAssertEqual(
