@@ -24,11 +24,11 @@ final class GitHubModuleStateTests: XCTestCase {
 
     func testAPinCarriesItsReferenceWithItsSpelling() throws {
         let reference = PullRequestReference(owner: "Example", repository: "Desktop", number: 27)
-        let pin = try reference.modulePin
+        let pin = reference.modulePin
         XCTAssertEqual(pin.itemID, "github.com/example/desktop/27")
         XCTAssertEqual(PullRequestReference(pin: pin)?.owner, "Example")
         XCTAssertNil(PullRequestReference(pin: ModulePin(itemID: pin.itemID)), "A pin without its reference")
-        let other = try PullRequestReference(owner: "acme", repository: "lib", number: 11).modulePin
+        let other = PullRequestReference(owner: "acme", repository: "lib", number: 11).modulePin
         XCTAssertNil(PullRequestReference(pin: ModulePin(itemID: pin.itemID, data: other.data)), "Another item's data")
     }
 

@@ -516,7 +516,7 @@ public struct AppState: Codable, Equatable, Sendable {
                 identity: viewerLogin.map(ModuleIdentity.init), lastRefreshAt: lastRefreshAt),
             forKey: ModuleKey(stringValue: github))
         for (id, saved) in otherModules { try modules.encode(saved, forKey: ModuleKey(stringValue: id)) }
-        let githubPins = try pins.map { try $0.modulePin }.map { ItemPin(moduleID: github, itemID: $0.itemID, data: $0.data) }
+        let githubPins = pins.map(\.modulePin).map { ItemPin(moduleID: github, itemID: $0.itemID, data: $0.data) }
         try container.encode(otherItemPins + githubPins, forKey: .itemPins)
         try container.encode(
             otherItemDismissals + dismissedIDs.map { ItemDismissal(moduleID: github, itemID: $0) }, forKey: .itemDismissals)

@@ -29,8 +29,7 @@ public struct ModuleSlot: Equatable, Sendable {
     public func isPinned(_ itemID: String) -> Bool { pins.contains { $0.itemID == itemID } }
 }
 
-/// Maps the saved GitHub keys to the module's slot and state and back, so state files keep the shape other versions
-/// read.
+/// Maps GitHub's values in the app state to the module's slot and state and back.
 extension AppState {
     /// The saved values GitHub's board is drawn from, to tell when to draw it again.
     public struct GitHubInputs: Equatable, Sendable {
