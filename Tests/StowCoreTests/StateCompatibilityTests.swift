@@ -257,7 +257,7 @@ final class StateCompatibilityTests: XCTestCase {
 
     func testEveryOptionalValueSurvivesASchemaTwoRoundTrip() throws {
         var state = fixture()
-        state.showsChecklists = true
+        state.showsChecklists = false
         state.secretScope = UUID()
         state.keepsReviewedPullRequests = true
         state.reviewSeenAt = ["github.com/acme/app/1": Date(timeIntervalSinceReferenceDate: 800_000_000)]
