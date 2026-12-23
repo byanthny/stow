@@ -23,6 +23,9 @@ final class NoteModel: Identifiable {
     var link: NoteLink?
     var isDetached: Bool
     var isAlwaysOnTop: Bool
+    var color: NoteColor?
+    /// Set for a secure note, whose text stays empty.
+    var secure: SecureNote?
     var updatedAt: Date
     /// Nothing observes the frame, so moving the note's window redraws nothing.
     @ObservationIgnored var frame: WindowFrame?
@@ -32,10 +35,13 @@ final class NoteModel: Identifiable {
     init(_ note: Note) {
         id = note.id
         createdAt = note.createdAt
-        text = note.markdown
+        // A secure note's file never holds its secret, so text found there isn't shown or kept.
+        text = note.secure == nil ? note.markdown : ""
         link = note.link
         isDetached = note.isDetached
         isAlwaysOnTop = note.isAlwaysOnTop
+        color = note.color
+        secure = note.secure
         updatedAt = note.updatedAt
         frame = note.frame
     }
@@ -44,7 +50,7 @@ final class NoteModel: Identifiable {
     var value: Note {
         Note(
             id: id, markdown: markdown, link: link, isDetached: isDetached, isAlwaysOnTop: isAlwaysOnTop,
-            frame: frame, createdAt: createdAt, updatedAt: updatedAt)
+            frame: frame, color: color, secure: secure, createdAt: createdAt, updatedAt: updatedAt)
     }
 
     /// The linked pull request. Setting nil clears only a pull request link.
@@ -78,6 +84,8 @@ final class AppStore {
     var notes: [NoteModel] = []
     /// The board window's frame. Nothing observes it, so moving the board redraws nothing.
     @ObservationIgnored var boardFrame: WindowFrame?
+    /// Kept out of `base` so note views follow it without redrawing when anything else changes.
+    var showsChecklists = false
     var isLoaded = false
     var isRefreshing = false
     var saveError: String?
@@ -136,6 +144,17 @@ final class AppStore {
     @ObservationIgnored let modules = ModuleHost(modules: [SyntheticModule()])
     /// The cards each enabled module last showed, by module ID.
     var moduleCards: [String: [ModuleCard]] = [:]
+    /// Makes the store for a profile's secret scope.
+    @ObservationIgnored private let makeSecrets: (String) -> any SecretStore
+    @ObservationIgnored private var madeSecrets: (scope: String, store: any SecretStore)?
+    /// Where this profile's secure notes keep their secrets, named by the scope saved in its state.
+    var secrets: any SecretStore {
+        let scope = base.secretScope?.uuidString ?? "unscoped"
+        if let madeSecrets, madeSecrets.scope == scope { return madeSecrets.store }
+        let store = makeSecrets(scope)
+        madeSecrets = (scope, store)
+        return store
+    }
     @ObservationIgnored let githubOverride: (any GitHubClient)?
     @ObservationIgnored let githubClientFactory: (@MainActor (URL) -> any GitHubClient)?
     /// Runs the GitHub module's refreshes.
@@ -180,8 +199,11 @@ final class AppStore {
         stateURL: URL, dataFolder: URL? = nil, isDemo: Bool = false, githubClient: (any GitHubClient)? = nil,
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()], arrival: Bool = false,
-        clock: MinuteClock = .shared
+        clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil,
+        makeSecrets: ((String) -> any SecretStore)? = nil
     ) {
+        let fixed = secrets ?? (isDemo ? InMemorySecretStore() : nil)
+        self.makeSecrets = fixed.map { store in { _ in store } } ?? makeSecrets ?? SecretStores.make
         self.stateURL = stateURL
         self.clock = clock
         self.dataFolder = dataFolder ?? stateURL.deletingLastPathComponent()
@@ -234,6 +256,7 @@ final class AppStore {
         guard !isStopped else { return }
         refreshTimer = repeating(every: backgroundInterval, immediately: false) { await $0.refresh() }
         accessoryTask = repeating(every: backgroundInterval, immediately: true) {
+            $0.removeExpiredSecureNotes()
             await $0.refreshAccessories()
             await $0.refreshModules()
         }
@@ -244,17 +267,24 @@ final class AppStore {
         var state = base
         state.notes = notes.map(\.value)
         state.boardFrame = boardFrame
+        state.showsChecklists = showsChecklists
         return state
     }
 
     /// Replaces the whole state: the notes become new models and the board's frame leaves `base`.
     func adopt(_ state: AppState) {
         for note in notes { note.markRemoved() }
-        notes = state.notes.map(NoteModel.init)
+        // Text another app wrote into a secure note's file is kept as a note of its own.
+        notes = state.notes.flatMap { note -> [NoteModel] in
+            guard note.secure != nil, !note.markdown.isEmpty else { return [NoteModel(note)] }
+            return [NoteModel(Note(markdown: note.markdown)), NoteModel(note)]
+        }
         boardFrame = state.boardFrame
+        showsChecklists = state.showsChecklists
         var rest = state
         rest.notes = []
         rest.boardFrame = nil
+        rest.showsChecklists = false
         base = rest
     }
 

@@ -28,7 +28,7 @@ struct DataTransferView: View {
             HStack {
                 Button("Save backup…") { saveBackup() }.accessibilityIdentifier("data.saveBackup")
                 Button("Restore backup…") { restoreBackup() }.accessibilityIdentifier("data.restoreBackup")
-                if isRestoring { ProgressView().controlSize(.small) }
+                if isRestoring { ProgressView().controlSize(.small).accessibilityLabel("Restoring backup") }
             }
             Text(
                 "Backups include note text, settings, and cached pull requests. Keep them private. GitHub credentials are not included."

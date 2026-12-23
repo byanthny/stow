@@ -18,6 +18,7 @@ struct NoteView: View {
     var onCollapse: (() -> Void)?
     /// A board note shows a few lines, and its whole text only while it is being edited.
     @State private var isEditing = false
+    @StowMotion private var motion
     /// Only a detached note's header shares its window's title bar row.
     private var headerChrome: WindowChrome { detached ? chrome : WindowChrome() }
 
@@ -47,11 +48,14 @@ struct NoteView: View {
                     .font(theme.font(size: 10, weight: .medium)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                headerButton("folder", "Show Markdown file", "note.showFile") {
-                    DataTransferActions.showNoteFile(note.value, store: store)
-                }
-                headerButton("square.and.arrow.up", "Export Markdown…", "note.export") {
-                    DataTransferActions.exportNote(note.value, store: store)
+                // A secure note has no Markdown worth showing or exporting.
+                if note.secure == nil {
+                    headerButton("folder", "Show Markdown file", "note.showFile") {
+                        DataTransferActions.showNoteFile(note.value, store: store)
+                    }
+                    headerButton("square.and.arrow.up", "Export Markdown…", "note.export") {
+                        DataTransferActions.exportNote(note.value, store: store)
+                    }
                 }
                 headerButton("trash", "Delete note…", "note.delete") { confirmDelete() }
                 if detached {
@@ -101,27 +105,17 @@ struct NoteView: View {
                     .accessibilityIdentifier("note.webLink")
             }
 
-            // This view redraws when the note's text changes, external edits included.
-            let _ = note.markdown
-            // Board notes grow to their whole text while edited; detached notes fill their window.
-            NativeEditor(
-                text: Binding(
-                    get: { note.markdown },
-                    set: { store.edit(note, markdown: $0) }), shouldFocus: store.focusNoteID == note.id,
-                focusRequestID: store.focusRequestID, appearance: theme.settings,
-                fitsText: detached ? nil : 104...(isEditing ? max(176, editorHeightLimit) : 176),
-                onEditingChange: { editing in
-                    isEditing = editing
-                    if editing { store.focusTaken(by: note.id) }
-                }
-            )
-            .frame(minHeight: detached ? 120 : nil, maxHeight: detached ? .infinity : nil)
-            .padding(.horizontal, 8)
+            if note.secure != nil {
+                SecureNoteBody(store: store, note: note)
+                    .frame(maxHeight: detached ? .infinity : nil, alignment: .top)
+            } else {
+                editor
+            }
             AccessoryViews(store: store, noteID: note.id)
         }
         // Detached notes take the board's background.
         .background(
-            detached ? StowColor.stowBackground : .stowNote, in: RoundedRectangle(cornerRadius: detached ? 0 : 9)
+            theme.noteBackground(note.color, detached: detached), in: RoundedRectangle(cornerRadius: detached ? 0 : 9)
         )
         .overlay { if !detached { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) } }
         .preferredColorScheme(theme.colorScheme)
@@ -129,6 +123,27 @@ struct NoteView: View {
         .background {
             if detached { WindowTitle(title: note.windowTitle(profileName: identity?.name)) }
         }
+    }
+
+    @ViewBuilder private var editor: some View {
+        // This view redraws when the note's text changes, external edits included.
+        let _ = note.markdown
+        // Board notes grow to their whole text while edited; detached notes fill their window.
+        NativeEditor(
+            text: Binding(
+                get: { note.markdown },
+                set: { store.edit(note, markdown: $0) }), shouldFocus: store.focusNoteID == note.id,
+            focusRequestID: store.focusRequestID, appearance: theme.settings,
+            showsChecklists: store.showsChecklists,
+            fitsText: detached ? nil : 104...(isEditing ? max(176, editorHeightLimit) : 176),
+            onEditingChange: { editing in
+                // Growing to the whole text and folding back animate; growth while typing doesn't.
+                withAnimation(motion) { isEditing = editing }
+                if editing { store.focusTaken(by: note.id) }
+            }
+        )
+        .frame(minHeight: detached ? 120 : nil, maxHeight: detached ? .infinity : nil)
+        .padding(.horizontal, 8)
     }
 
     /// Board notes use the card icon size; a detached note's header matches the board's window header.
@@ -145,10 +160,14 @@ struct NoteView: View {
 
     /// Deleting a note also deletes its Markdown file, so a note with text asks first.
     private func confirmDelete() {
-        if !note.markdown.allSatisfy(\.isWhitespace) {
+        if note.secure != nil || !note.markdown.allSatisfy(\.isWhitespace) {
+            let detail =
+                note.secure != nil
+                ? "Its secret is removed from the Keychain too. This can’t be undone."
+                : "Its Markdown file is deleted too. This can’t be undone."
             let choice = StowAlert.run(
-                "Delete “\(note.boardTitle)”?", "Its Markdown file is deleted too. This can’t be undone.",
-                buttons: ["Delete", "Cancel"], firstIsDestructive: true, appearance: theme.appKitAppearance)
+                "Delete “\(note.boardTitle)”?", detail, buttons: ["Delete", "Cancel"], firstIsDestructive: true,
+                appearance: theme.appKitAppearance)
             guard choice == 0 else { return }
         }
         store.deleteNote(note.id)
@@ -175,17 +194,28 @@ private struct NoteActionsMenu: View {
     private func actions(appearance: NSAppearance?) -> [[PullDownMenu.Item]] {
         let id = note.id
         var links: [PullDownMenu.Item] = []
-        switch note.link {
-        case nil:
-            links.append(
-                .init(title: "Add link…") {
-                    if let link = AddLinkPrompt.run(appearance: appearance) { store.setLink(id, to: link) }
-                })
-        case .pullRequest: links.append(.init(title: "Remove pull request link") { store.unlinkPullRequest(id) })
-        case .web, .moduleItem: links.append(.init(title: "Remove link") { store.setLink(id, to: nil) })
+        // A secure note takes no links, so nothing copies its secret beside one.
+        if note.secure == nil {
+            switch note.link {
+            case nil:
+                links.append(
+                    .init(title: "Add link…") {
+                        if let link = AddLinkPrompt.run(appearance: appearance) { store.setLink(id, to: link) }
+                    })
+            case .pullRequest: links.append(.init(title: "Remove pull request link") { store.unlinkPullRequest(id) })
+            case .web, .moduleItem: links.append(.init(title: "Remove link") { store.setLink(id, to: nil) })
+            }
+            if note.link?.url != nil { links.append(.init(title: "Copy with link") { store.copyWithLink(id) }) }
         }
-        if note.link?.url != nil { links.append(.init(title: "Copy with link") { store.copyWithLink(id) }) }
-        var sections = [links]
+        let current = note.color
+        let colors: [PullDownMenu.Item] =
+            [.init(title: "None", state: current == nil ? .on : .off) { store.setColor(id, to: nil) }]
+            + NoteColor.allCases.map { color in
+                PullDownMenu.Item(title: color.title, state: current == color ? .on : .off, swatch: color.swatch) {
+                    store.setColor(id, to: color)
+                }
+            }
+        var sections = (links.isEmpty ? [] : [links]) + [[.init(title: "Color", submenu: colors)]]
         let listed = store.visibleNotes.map(\.id)
         if !detached, let index = listed.firstIndex(of: id), listed.count > 1 {
             var moves: [PullDownMenu.Item] = []
@@ -250,10 +280,10 @@ struct DetachedNoteLauncher: View {
                 Text("Open").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(.stowNote, in: RoundedRectangle(cornerRadius: 9))
+            .background(theme.noteBackground(note.color), in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("Open detached note")
+        }.buttonStyle(.plain).accessibilityLabel(note.boardTitle).accessibilityHint("Shows the note's window")
     }
 }
 
@@ -290,12 +320,14 @@ struct CollapsedNoteRow: View {
     @Bindable var store: AppStore
     let note: NoteModel
     @Environment(\.stowTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StowMotion private var motion
 
     var body: some View {
+        // Ticked and total task-list items, while checklists are on.
+        let progress = store.showsChecklists ? Checklist.progress(in: note.markdown) : nil
         HStack(spacing: 8) {
             Button {
-                withAnimation(Motion.animation(reduceMotion: reduceMotion)) { store.toggleNoteExpanded(note.id) }
+                withAnimation(motion) { store.toggleNoteExpanded(note.id) }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "chevron.right").font(theme.font(size: 8, weight: .semibold)).frame(width: 9)
@@ -303,6 +335,7 @@ struct CollapsedNoteRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
                         HStack(spacing: 6) {
+                            if let progress { Text("\(progress.done) of \(progress.total)") }
                             if let link = note.link { Text(verbatim: link.label) }
                             MinuteAge(clock: store.clock) { now in
                                 Text("Edited \(note.updatedAt.shortAge(relativeTo: now))")
@@ -319,7 +352,7 @@ struct CollapsedNoteRow: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(.stowNote, in: RoundedRectangle(cornerRadius: 9))
+        .background(theme.noteBackground(note.color), in: RoundedRectangle(cornerRadius: 9))
         .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
     }
 }

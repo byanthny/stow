@@ -8,11 +8,13 @@ struct AccessoryViews: View {
         ForEach(store.base.extensionInstances.filter { $0.isEnabled && $0.noteID == noteID }) { instance in
             HStack(spacing: 6) {
                 if let result = store.accessoryResults[instance.id], let snapshot = result.snapshot {
-                    if let symbol = snapshot.systemImage { Image(systemName: symbol) }
+                    if let symbol = snapshot.systemImage { Image(systemName: symbol).accessibilityHidden(true) }
                     Text(snapshot.primaryText).lineLimit(1)
-                    if result.isCached { Image(systemName: "clock").help("Cached accessory") }
+                    if result.isCached {
+                        Image(systemName: "clock").help("Cached accessory").accessibilityLabel("Cached")
+                    }
                 } else {
-                    Image(systemName: "puzzlepiece.extension")
+                    Image(systemName: "puzzlepiece.extension").accessibilityHidden(true)
                     Text(store.accessoryResults[instance.id]?.error?.message ?? "Loading accessory…").lineLimit(2)
                 }
                 Spacer(minLength: 0)

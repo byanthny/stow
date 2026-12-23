@@ -140,16 +140,29 @@
     }
   });
 
-  // Typing keeps the note's one-line title and the Notes summary current.
-  notesList.addEventListener('input', (event) => {
+  // Ticked and total task-list items, such as "- [x] Coffee", as the app counts them.
+  const progressOf = (text) => {
+    const items = text.match(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\](?=\s|$)/gm) ?? [];
+    const done = items.filter((item) => /\[[xX]\]$/.test(item)).length;
+    return items.length ? `${done} of ${items.length}` : '';
+  };
+
+  // Typing keeps the note's one-line title, its checklist count, and the Notes summary current, for notes under cards too.
+  board.addEventListener('input', (event) => {
     if (event.target.matches('.note-input')) {
-      event.target.closest('.note').querySelector('.note-title').textContent = titleOf(event.target.value);
+      const note = event.target.closest('.note');
+      note.querySelector('.note-title').textContent = titleOf(event.target.value);
+      const progress = note.querySelector('[data-progress]');
+      if (progress) {
+        progress.textContent = progressOf(event.target.value);
+        progress.hidden = !progress.textContent;
+      }
       updateNotesSummary();
     }
   });
 
   // Escape closes the open note and returns focus to its row.
-  notesList.addEventListener('keydown', (event) => {
+  board.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.isComposing || !event.target.matches('.note-input')) {
       return;
     }

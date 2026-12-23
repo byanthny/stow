@@ -14,6 +14,10 @@ public enum MarkdownStyle {
         case quote
         /// Markdown syntax, shown dimmed but kept.
         case marker
+        /// A task-list item's `[ ]` or `[x]`, shown as a box when checklists are on.
+        case checkbox(checked: Bool)
+        /// A ticked item's text.
+        case checked
     }
 
     public struct Span: Hashable, Sendable {
@@ -26,7 +30,8 @@ public enum MarkdownStyle {
         }
     }
 
-    public static func spans(in source: String) -> [Span] {
+    /// With `checklists`, task-list items also get their boxes and ticked text.
+    public static func spans(in source: String, checklists: Bool = false) -> [Span] {
         let text = source as NSString
         let codeSpans = MarkdownCode.spans(in: source)
         let blocks = codeSpans.filter { $0.kind == .block }.map(\.range)
@@ -48,6 +53,10 @@ public enum MarkdownStyle {
                 spans.append(Span(kind: .marker, range: match.range(at: 1)))
             } else if let match = listPattern.firstMatch(in: source, range: line) {
                 spans.append(Span(kind: .marker, range: match.range(at: 1)))
+                guard checklists, let item = Checklist.item(in: text, line: line) else { return }
+                spans.append(Span(kind: .checkbox(checked: item.isChecked), range: item.box))
+                let rest = NSRange(location: item.textStart, length: NSMaxRange(line) - item.textStart)
+                if item.isChecked, rest.length > 0 { spans.append(Span(kind: .checked, range: rest)) }
             }
         }
 

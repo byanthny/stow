@@ -4,6 +4,17 @@ Work through this queue in order. These are future tasks, not authorization to p
 
 ## Next
 
+- [ ] Group pull requests by repository in each section, as the board already can by organization: Settings → Board → Group by repository, off by default.
+- [ ] Secure notes: a title on the board, the secret in the login Keychain and masked until shown, Copy that clears the clipboard after a minute, and an optional expiry. The secret never reaches the note's file, the state file, a backup, or an export.
+- [x] Give a note one of six colors from its ⋯ menu. The color mixes into the theme only as far as the text stays readable, on the board and in the note's own window (0.7.0, 2026-12-14).
+- [x] Checklists in notes, off by default: task-list lines show as boxes to click, Return continues the list, **Edit → Checklist** and **Mark as checked** work from the keyboard, and a folded note shows how many items are done (0.7.0, 2026-12-14).
+- [x] Settings → Desktop, each off by default: open at login, a menu bar item with New note, Show board, and recent notes, and a quick-note shortcut that opens a note in its own window from any app (0.7.0, 2026-12-14).
+- [x] Notes about a pull request sit under its card, move to Notes when the card leaves, and are counted in the section header (0.6.0, 2026-12-14).
+- [x] Notes link to any web page through Add link… or a pasted address followed by text, and Copy with link copies the text with the address (0.6.0, 2026-12-14).
+- [x] Notes keep the order you put them in: drag a folded note, or use Move Up, Move Down, and Move to Top (0.6.0, 2026-12-14).
+- [x] A Watching section for pinned pull requests from others, and Merged becomes a saved section you can move (0.6.0, 2026-12-14).
+- [x] Keep pull requests you've reviewed, off by default, with "Updated since your review" on cards with newer commits (0.6.0, 2026-12-14).
+- [x] A green Approved outline in repositories without required reviews, counting only approvals of the head commit (0.6.0, 2026-12-14).
 - [x] Show review comments on cards: unresolved conversations and new comments, from the data the refresh already fetches (0.5.0, 2026-12-03).
 - [x] Smooth expanding and collapsing that respects Reduce Motion (0.5.0, 2026-12-03).
 - [x] Offer to move Stow to Applications, then eject the DMG and move the downloaded DMG to the Trash when asked (0.5.0, 2026-12-03).
@@ -72,7 +83,7 @@ Work through this queue in order. These are future tasks, not authorization to p
 Ideas taken from Zed, Ghostty, and Zen, queued until profiles land because they touch the theme, menus, and board code that profiles restructure. Each is opt-in or a setting with a default.
 
 - [ ] Light and dark themes that follow macOS, with a live theme preview. For example, `preset = dark:graphite,light:paper` in the config, as Ghostty does. Arrowing through themes previews them, and Escape restores the previous one, as in Zed.
-- [ ] A quick-note shortcut that works from any app, like Ghostty's quick terminal. Off by default. Use the standard global hot-key API, which needs no Accessibility permission, never a monitor of every key press.
+- [x] A quick-note shortcut that works from any app, like Ghostty's quick terminal. Off by default. Use the standard global hot-key API, which needs no Accessibility permission, never a monitor of every key press (0.7.0, 2026-12-14).
 - [ ] Compact mode that hides the board header until the pointer reaches it, as in Zen.
 - [ ] A command palette listing every action, as in Zed.
 - [ ] One text config for all settings with the defaults shown, as in Ghostty and Zed. It never contains notes, pull requests, account data, or machine paths, so it stays safe to share.
