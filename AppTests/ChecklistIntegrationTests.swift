@@ -119,6 +119,26 @@ final class ChecklistIntegrationTests: XCTestCase {
             model.markdown, "- [ ] Milk\n- [ ] Eggs\n1. One\n- Bread\n\n", "Outside a list, Return breaks the line")
     }
 
+    func testReturnDropsAnInlinePredictionAndContinuesTheList() async throws {
+        let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
+        let id = store.addNote("- Milk")
+        let model = try XCTUnwrap(store.note(id))
+        let (window, editor) = try await hostedNote(store: store, model: model)
+        defer { window.close() }
+        window.makeFirstResponder(editor)
+        editor.setSelectedRange(NSRange(location: 6, length: 0))
+
+        // Inline predictions arrive as marked text after the caret.
+        editor.setMarkedText(
+            " and eggs", selectedRange: NSRange(location: 0, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        XCTAssertTrue(editor.hasMarkedText())
+        editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        XCTAssertFalse(editor.hasMarkedText())
+        XCTAssertEqual(editor.string, "- Milk\n- ")
+        XCTAssertEqual(model.markdown, "- Milk\n- ")
+    }
+
     func testTheSwitchIsSavedWithTheProfile() {
         let store = AppStore(stateURL: root.appendingPathComponent("state.json"))
         XCTAssertTrue(store.snapshot().showsChecklists)

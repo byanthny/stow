@@ -323,9 +323,16 @@ struct NativeEditor: NSViewRepresentable {
 
         /// Return on a list item starts the next one; Return on an empty one ends the list.
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)),
-                textView.selectedRange().length == 0, !textView.hasMarkedText(),
-                let action = MarkdownList.returnAction(in: textView.string, at: textView.selectedRange().location)
+            guard selector == #selector(NSResponder.insertNewline(_:)), textView.selectedRange().length == 0
+            else { return false }
+            if textView.hasMarkedText() {
+                // Marked text after the caret is an inline prediction, which Return drops; any other is being typed.
+                let marked = textView.markedRange()
+                guard marked.location == textView.selectedRange().location else { return false }
+                textView.inputContext?.discardMarkedText()
+                if textView.hasMarkedText() { textView.insertText("", replacementRange: textView.markedRange()) }
+            }
+            guard let action = MarkdownList.returnAction(in: textView.string, at: textView.selectedRange().location)
             else { return false }
             switch action {
             case .insert(let text): textView.insertText(text, replacementRange: textView.selectedRange())
