@@ -1,4 +1,6 @@
 import Foundation
+import StowCore
+import StowExtensionSDK
 
 public enum AttentionSection: String, Codable, Equatable, Sendable {
     case needsYou
@@ -25,7 +27,7 @@ public enum AttentionReason: String, CaseIterable, Sendable {
     case readinessUnknown = "Readiness unknown"
 
     /// How the status reads at a glance, close to GitHub's colors.
-    public var tone: AttentionTone {
+    public var tone: ModuleTone {
         switch self {
         case .readyToMerge: .success
         case .checksFailing, .resolveConflicts, .changesRequested, .closed: .failure
@@ -55,12 +57,7 @@ public struct AttentionClassification: Equatable, Sendable {
     }
 
     /// How the status reads at a glance, close to GitHub's colors.
-    public var tone: AttentionTone { reason.tone }
-}
-
-/// A status color: green success, red failure, amber pending, and muted for everything else.
-public enum AttentionTone: String, Equatable, Sendable {
-    case success, failure, pending, neutral
+    public var tone: ModuleTone { reason.tone }
 }
 
 /// A pull request's review decision, from GitHub's value.
@@ -82,7 +79,7 @@ public enum ReviewDecision: Equatable, Sendable {
 public struct ChecksStatus: Equatable, Sendable {
     public var label: String
     /// Nil when there are no checks or they're unknown, so no icon shows.
-    public var tone: AttentionTone?
+    public var tone: ModuleTone?
 }
 
 extension PullRequestSnapshot {
@@ -128,7 +125,7 @@ extension PullRequestSnapshot {
 public struct CardStatus: Equatable, Sendable {
     /// The state that matters most, in its tone's color. Nil when only the checks have something to say.
     public var headline: String?
-    public var tone: AttentionTone
+    public var tone: ModuleTone
     /// Further facts beside the headline, never repeating it.
     public var notes: [String]
     public var checks: ChecksStatus
@@ -139,7 +136,7 @@ extension PullRequestSnapshot {
     /// state line shows the review instead.
     public func cardStatus(under classification: AttentionClassification) -> CardStatus {
         let reason = classification.reason
-        var review: (text: String, tone: AttentionTone)? = reviewDecision.map { decision in
+        var review: (text: String, tone: ModuleTone)? = reviewDecision.map { decision in
             switch ReviewDecision(githubValue: decision) {
             case .approved: ("Approved", .success)
             case .changesRequested: ("Changes requested", .failure)
@@ -178,23 +175,13 @@ public enum CheckOutcome: Equatable, Sendable {
         }
     }
 
-    public var tone: AttentionTone {
+    public var mark: DetailMark {
         switch self {
         case .success: .success
         case .failure: .failure
         case .pending: .pending
-        case .neutral, .unknown: .neutral
-        }
-    }
-
-    /// The SF Symbol name shown beside the check.
-    public var symbol: String {
-        switch self {
-        case .success: "checkmark.circle"
-        case .failure: "xmark.circle"
-        case .pending: "clock"
-        case .neutral: "minus.circle"
-        case .unknown: "questionmark.circle"
+        case .neutral: .neutral
+        case .unknown: .unknown
         }
     }
 

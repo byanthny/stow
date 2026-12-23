@@ -7,7 +7,7 @@ public struct GitHubModule: StowModule {
     public let descriptor = AccessoryDescriptor(
         id: GitHubModuleID.module, name: "GitHub", apiVersion: 2, supportedSlots: [])
     public let manifest = ModuleManifest(
-        stateVersion: GitHubModuleState.version, enableTitle: "Show pull requests",
+        stateVersion: GitHubModuleState.version, enableTitle: "Show pull requests", itemNoun: "pull request",
         refresh: RefreshPolicy(intervalSeconds: 120, timeoutSeconds: 300, onActivation: true),
         sections: [
             ModuleSectionSpec(
@@ -16,7 +16,10 @@ public struct GitHubModule: StowModule {
             ModuleSectionSpec(id: GitHubModuleID.waiting, title: "Waiting", emptyText: "No pull requests waiting."),
             ModuleSectionSpec(id: GitHubModuleID.merged, title: "Merged"),
         ],
-        facets: [ModuleFacetSpec(id: GitHubModuleID.owner, title: "Organizations", noun: "organization")],
+        facets: [
+            ModuleFacetSpec(id: BoardFacet.owner, title: "Organizations", noun: "organization"),
+            ModuleFacetSpec(id: BoardFacet.repository, title: "Repositories", noun: "repository"),
+        ],
         settings: [
             ModuleSettingSpec(id: "path", title: "GitHub CLI", kind: .path, isMachineLocal: true),
             ModuleSettingSpec(
@@ -26,18 +29,23 @@ public struct GitHubModule: StowModule {
                 kind: .choice(
                     options: TerminalCardKeepTime.allCases.map(\.rawValue),
                     default: TerminalCardKeepTime.default.rawValue)),
+            ModuleSettingSpec(
+                id: "keepsOnlySelectedOwners", title: "Keep only selected organizations on disk",
+                kind: .toggle(default: false)),
         ],
         linkPatterns: [ModuleLinkPattern(host: "github.com", pathPattern: "^/[^/]+/[^/]+/pull/[0-9]+/?$")],
         reportsIdentity: true, hasDetails: true)
 
-    private let client: any GitHubClient
+    private let client: (any GitHubClient)?
 
-    public init(client: any GitHubClient) { self.client = client }
+    /// Without a client it still draws saved cards, but can't refresh them.
+    public init(client: (any GitHubClient)? = nil) { self.client = client }
 
     public func refresh(_ request: ModuleRequest) async throws -> ModuleRefreshResult {
+        guard let client else { throw ModuleError.failed(GitHubError.unavailable.localizedDescription) }
         let configuration = GitHubModuleConfiguration(request.configuration)
-        let pins = request.pins.compactMap(PullRequestReference.init(pin:))
-        let known = try GitHubModuleState(request.state).pullRequests
+        let pins = Self.pins(request)
+        let known = try KnownCards(request).asLastSeen
         // Without the reviewed search, a refresh starts from none of the cards only it kept.
         let start = configuration.keepsReviewed ? known : droppingReviewedOnlyCards(known, pins: pins)
         let result: GitHubRefreshResult
@@ -55,58 +63,111 @@ public struct GitHubModule: StowModule {
             keepTime: configuration.keepTime)
         let cards = configuration.keepsReviewed ? reconciled : droppingReviewedOnlyCards(reconciled, pins: pins)
         return ModuleRefreshResult(
-            revision: request.revision, state: try GitHubModuleState(pullRequests: cards).moduleState,
-            identity: ModuleIdentity(account: result.viewerLogin), board: Self.board(cards, pins: pins),
-            isComplete: result.isComplete, warning: result.warning, refreshedAt: result.fetchedAt)
+            revision: request.revision, data: try KnownCards(cards, keptFor: request).data,
+            identity: ModuleIdentity(account: result.viewerLogin), isComplete: result.isComplete,
+            warning: result.warning, refreshedAt: result.fetchedAt)
     }
 
-    public func render(_ request: ModuleRequest) async throws -> ModuleBoard {
-        let pins = request.pins.compactMap(PullRequestReference.init(pin:))
-        return Self.board(try GitHubModuleState(request.state).pullRequests, pins: pins)
+    public func render(_ request: ModuleRequest) throws -> ModuleBoard {
+        let pinned = Set(request.pins.map(\.itemID))
+        let viewer = request.expectedIdentity?.account
+        // An ID longer than the host takes can't be a pull request on GitHub.
+        let cards = try KnownCards(request).asLastSeen.filter { $0.id.utf8.count <= 256 }
+        return ModuleBoard(cards: cards.map { $0.moduleCard(isPinned: pinned.contains($0.id), viewer: viewer) })
     }
 
-    public func details(_ request: ModuleDetailsRequest) async throws -> ModuleDetails {
-        guard
-            let card = try GitHubModuleState(request.state).pullRequests.first(where: { $0.id == request.itemID })
+    public func apply(_ change: ModuleChange, to request: ModuleRequest) throws -> ModuleData {
+        let configuration = GitHubModuleConfiguration(request.configuration)
+        let pins = Self.pins(request)
+        let known = try KnownCards(request)
+        var cards = known.all
+        switch change {
+        case .configuration:
+            cards = droppingExpiredTerminalCards(
+                cards, pins: pins, keepTime: configuration.keepTime, now: request.requestedAt)
+            if !configuration.keepsReviewed { cards = droppingReviewedOnlyCards(cards, pins: pins) }
+        case .pins:
+            // A pin Stow hasn't fetched yet shows a card with only its name.
+            let ids = Set(cards.map(\.id))
+            cards += pins.filter { !ids.contains($0.id) }
+                .map { PullRequestSnapshot(reference: $0, title: $0.displayName, isStale: true) }
+        case .facetSelections: break
+        case .details(let fetched):
+            for index in cards.indices {
+                guard let value = fetched[cards[index].id] else { continue }
+                let details = try ModuleJSON.decode(PullRequestDetails.self, from: value)
+                if let old = cards[index].details, old.fetchedAt > details.fetchedAt { continue }
+                cards[index].details = details
+            }
+        }
+        let kept = KnownCards(cards, keptFor: request)
+        return kept.saved == known.saved && kept.unsaved == known.unsaved ? request.data : try kept.data
+    }
+
+    public func details(_ request: ModuleDetailsRequest) async throws -> JSONValue {
+        guard let client, let card = try KnownCards(request.data).all.first(where: { $0.id == request.itemID })
         else { throw ModuleError.failed(GitHubError.unavailable.localizedDescription) }
         do {
-            return try await client.details(for: card.reference).moduleDetails
+            return try ModuleJSON.value(of: try await client.details(for: card.reference))
         } catch let error as GitHubError {
             throw ModuleError.failed(error.localizedDescription)
         }
     }
 
-    static func board(_ cards: [PullRequestSnapshot], pins: [PullRequestReference]) -> ModuleBoard {
-        ModuleBoard(cards: cards.map { $0.moduleCard(isPinned: pins.contains($0.reference)) })
+    private static func pins(_ request: ModuleRequest) -> [PullRequestReference] {
+        request.pins.compactMap(PullRequestReference.init(pin:))
     }
 }
 
-extension PullRequestDetails {
-    /// The checks, reviews and recent commits as detail blocks.
-    public var moduleDetails: ModuleDetails {
-        var blocks: [DetailBlock] = []
-        if !checks.isEmpty {
-            blocks.append(
-                DetailBlock(
-                    title: "Checks",
-                    rows: checks.map {
-                        let outcome = CheckOutcome(githubState: $0.state)
-                        return DetailRow(
-                            label: $0.name, value: $0.state.lowercased().replacingOccurrences(of: "_", with: " "),
-                            url: $0.url?.absoluteString, tone: ModuleTone(outcome.tone))
-                    }))
+/// Every card the profile knows: the saved ones, and other owners' while the profile saves only its selected owners'.
+private struct KnownCards {
+    var saved: [PullRequestSnapshot]
+    var unsaved: [PullRequestSnapshot] = []
+    private var isStale = false
+
+    init(_ data: ModuleData) throws {
+        saved = try GitHubModuleState(data.state).pullRequests
+        unsaved = try GitHubModuleState(ModuleState(data: data.memory)).pullRequests
+    }
+
+    init(_ request: ModuleRequest) throws {
+        try self.init(request.data)
+        isStale = request.isStale
+    }
+
+    /// Splits the cards by what the request's settings, selection and pins let the profile save.
+    init(_ cards: [PullRequestSnapshot], keptFor request: ModuleRequest) {
+        let selection = OwnerSelection(request.facetSelections[BoardFacet.owner] ?? [])
+        guard GitHubModuleConfiguration(request.configuration).keepsOnlySelectedOwners, !selection.isAll else {
+            saved = cards
+            return
         }
-        if !reviews.isEmpty {
-            blocks.append(
-                DetailBlock(
-                    title: "Reviews",
-                    rows: reviews.map {
-                        DetailRow(label: $0.author, value: $0.state.lowercased().replacingOccurrences(of: "_", with: " "))
-                    }))
+        let pinned = Set(request.pins.map(\.itemID))
+        func isSaved(_ card: PullRequestSnapshot) -> Bool {
+            selection.contains(card.reference.owner) || pinned.contains(card.id)
         }
-        if let commits, !commits.isEmpty {
-            blocks.append(DetailBlock(title: "Commits", rows: commits.map { DetailRow(label: $0.headline) }))
+        saved = cards.filter(isSaved)
+        unsaved = cards.filter { !isSaved($0) }
+    }
+
+    var all: [PullRequestSnapshot] { saved + unsaved }
+
+    /// Until a refresh confirms them, no card says that it's ready.
+    var asLastSeen: [PullRequestSnapshot] {
+        guard isStale else { return all }
+        return all.map { card in
+            var card = card
+            card.markStale()
+            card.readinessIsComplete = false
+            return card
         }
-        return ModuleDetails(blocks: blocks, isComplete: isComplete, fetchedAt: fetchedAt)
+    }
+
+    var data: ModuleData {
+        get throws {
+            ModuleData(
+                state: try GitHubModuleState(pullRequests: saved).moduleState,
+                memory: unsaved.isEmpty ? .object([:]) : try GitHubModuleState(pullRequests: unsaved).moduleState.data)
+        }
     }
 }

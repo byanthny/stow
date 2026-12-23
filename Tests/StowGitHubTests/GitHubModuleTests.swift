@@ -1,6 +1,7 @@
 import Foundation
 import StowCore
 import StowExtensionSDK
+import StowExtensions
 import StowGitHub
 import XCTest
 
@@ -20,14 +21,18 @@ private actor FakeClient: GitHubClient {
     func refresh(pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String?)
         async throws -> GitHubRefreshResult
     {
-        try await refresh(pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin, includeReviewed: false)
+        try await refresh(
+            pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin, includeReviewed: false)
     }
 
     func refresh(
         pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String?,
         includeReviewed: Bool
     ) async throws -> GitHubRefreshResult {
-        calls.append(.init(pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin, includeReviewed: includeReviewed))
+        calls.append(
+            .init(
+                pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin,
+                includeReviewed: includeReviewed))
         return try answers.removeFirst().get()
     }
 
@@ -54,18 +59,32 @@ final class GitHubModuleTests: XCTestCase {
 
     private func request(
         state: [PullRequestSnapshot] = [], pins: [PullRequestReference] = [], expected: String? = nil,
-        configuration: GitHubModuleConfiguration = .init()
+        configuration: GitHubModuleConfiguration = .init(), selected: [String] = [], isStale: Bool = false
     ) throws -> ModuleRequest {
         ModuleRequest(
-            instanceID: UUID(), revision: 7, configuration: configuration.json,
-            state: try GitHubModuleState(pullRequests: state).moduleState, pins: try pins.map { try $0.modulePin },
-            expectedIdentity: expected.map(ModuleIdentity.init))
+            instanceID: UUID(), revision: 7, requestedAt: Date(timeIntervalSince1970: 1_000),
+            configuration: configuration.json,
+            data: ModuleData(state: try GitHubModuleState(pullRequests: state).moduleState),
+            pins: pins.map(\.modulePin),
+            facetSelections: [BoardFacet.owner: selected], expectedIdentity: expected.map(ModuleIdentity.init),
+            isStale: isStale)
+    }
+
+    private func saved(_ data: ModuleData) throws -> [PullRequestSnapshot] {
+        try GitHubModuleState(data.state).pullRequests
+    }
+
+    private func memoryOnly(_ data: ModuleData) throws -> [PullRequestSnapshot] {
+        try GitHubModuleState(ModuleState(data: data.memory)).pullRequests
     }
 
     func testARefreshReconcilesCardsAndReportsTheAccount() async throws {
         let fetched = Date(timeIntervalSince1970: 200)
         let client = FakeClient([
-            .success(GitHubRefreshResult(viewerLogin: "synthetic", snapshots: [card(mine)], warning: "Synthetic warning", fetchedAt: fetched))
+            .success(
+                GitHubRefreshResult(
+                    viewerLogin: "synthetic", snapshots: [card(mine)], warning: "Synthetic warning", fetchedAt: fetched)
+            )
         ])
         let module = GitHubModule(client: client)
         let result = try await module.refresh(try request(state: [card(theirs)], pins: [theirs], expected: "synthetic"))
@@ -76,10 +95,15 @@ final class GitHubModuleTests: XCTestCase {
         let calls = await client.calls
         XCTAssertEqual(calls.first?.pins, [theirs], "Pins reach the client with their spelling")
         XCTAssertEqual(calls.first?.expectedViewerLogin, "synthetic")
-        let expected = reconcileSnapshots(previous: [card(theirs)], incoming: [card(mine)], pins: [theirs], now: fetched)
-        XCTAssertEqual(try GitHubModuleState(result.state).pullRequests, expected)
-        XCTAssertEqual(result.board.cards.map(\.id), expected.map(\.id))
-        XCTAssertEqual(result.board.cards.first { $0.id == theirs.id }, expected.first { $0.id == theirs.id }?.moduleCard(isPinned: true))
+        let expected = reconcileSnapshots(
+            previous: [card(theirs)], incoming: [card(mine)], pins: [theirs], now: fetched)
+        XCTAssertEqual(try saved(result.data), expected)
+        XCTAssertEqual(try memoryOnly(result.data), [])
+        var drawn = try request(pins: [theirs], expected: "synthetic")
+        drawn.data = result.data
+        XCTAssertEqual(
+            try module.render(drawn).cards,
+            expected.map { $0.moduleCard(isPinned: $0.id == theirs.id, viewer: "synthetic") })
     }
 
     func testAnotherAccountIsAnIdentityMismatch() async throws {
@@ -111,31 +135,136 @@ final class GitHubModuleTests: XCTestCase {
         ])
         let module = GitHubModule(client: client)
         let off = try await module.refresh(try request(state: [reviewed]))
-        XCTAssertEqual(try GitHubModuleState(off.state).pullRequests, [], "Off, cards only the search kept go")
+        XCTAssertEqual(try saved(off.data), [], "Off, cards only the search kept go")
         _ = try await module.refresh(try request(state: [reviewed], configuration: .init(keepsReviewed: true)))
         let calls = await client.calls
         XCTAssertEqual(calls.map(\.includeReviewed), [false, true])
         XCTAssertEqual(calls.map(\.previous.count), [0, 1])
     }
 
-    func testRenderingNeedsNoNetwork() async throws {
-        let module = GitHubModule(client: FakeClient([]))
-        let board = try await module.render(try request(state: [card(mine), card(theirs, state: "MERGED")]))
+    func testSavedCardsDrawWithoutAClient() throws {
+        let board = try GitHubModule().render(try request(state: [card(mine), card(theirs, state: "MERGED")]))
         XCTAssertEqual(board.cards.map(\.sectionID), ["waiting", "merged"])
     }
 
-    func testDetailsBecomeBlocks() async throws {
+    func testWithoutAClientARefreshSaysGitHubIsUnavailable() async throws {
+        do {
+            _ = try await GitHubModule().refresh(try request(state: [card(mine)]))
+            XCTFail("Nothing can refresh")
+        } catch let error as ModuleError {
+            XCTAssertEqual(error, .failed(GitHubError.unavailable.localizedDescription))
+        }
+    }
+
+    func testCardsNoRefreshHasConfirmedNeverSayReady() throws {
+        let ready = PullRequestSnapshot(
+            reference: mine, title: "Synthetic", isViewerAuthor: true, isDraft: false, mergeable: "MERGEABLE",
+            mergeStateStatus: "CLEAN", reviewDecision: "APPROVED", checksState: "SUCCESS", checksKnown: true,
+            readinessIsComplete: true)
+        let module = GitHubModule()
+        let fresh = try XCTUnwrap(module.render(try request(state: [ready])).cards.first)
+        XCTAssertEqual(fresh.status?.headline, "Ready to merge")
+        XCTAssertEqual(fresh.outline, .success)
+        let old = try XCTUnwrap(module.render(try request(state: [ready], isStale: true)).cards.first)
+        XCTAssertTrue(old.isStale)
+        XCTAssertNotEqual(old.status?.headline, "Ready to merge")
+        XCTAssertNotEqual(old.status?.tone, .success)
+        XCTAssertNil(old.outline)
+    }
+
+    func testARefreshStartsFromUnconfirmedCardsAsUnconfirmed() async throws {
+        let client = FakeClient([.success(GitHubRefreshResult(viewerLogin: "synthetic", snapshots: []))])
+        _ = try await GitHubModule(client: client).refresh(try request(state: [card(mine)], isStale: true))
+        let calls = await client.calls
+        XCTAssertEqual(calls.first?.previous.map(\.isStale), [true])
+    }
+
+    func testOtherOwnersCardsStayInMemoryWhenOnlySelectedOnesAreSaved() async throws {
+        let pinned = PullRequestReference(owner: "Pinned", repository: "Lib", number: 3)
+        let configuration = GitHubModuleConfiguration(keepsOnlySelectedOwners: true)
+        let everyCard = [card(mine), card(theirs), card(pinned)]
+        let client = FakeClient([
+            .success(GitHubRefreshResult(viewerLogin: "synthetic", snapshots: everyCard)),
+            .success(GitHubRefreshResult(viewerLogin: "synthetic", snapshots: everyCard)),
+        ])
+        let module = GitHubModule(client: client)
+        var request = try request(
+            pins: [pinned], expected: "synthetic", configuration: configuration, selected: ["EXAMPLE"])
+        request.data = try await module.refresh(request).data
+        XCTAssertEqual(Set(try saved(request.data).map(\.id)), [mine.id, pinned.id])
+        XCTAssertEqual(try memoryOnly(request.data).map(\.id), [theirs.id])
+        XCTAssertEqual(try module.render(request).cards.count, 3, "Cards kept in memory are on the board too")
+
+        request.data = try await module.refresh(request).data
+        let calls = await client.calls
+        XCTAssertEqual(calls.last?.previous.count, 3, "A refresh starts from every known card")
+
+        request.pins.append(theirs.modulePin)
+        request.data = try module.apply(.pins, to: request)
+        XCTAssertEqual(try memoryOnly(request.data), [], "A pinned card is saved")
+        request.pins = []
+        request.facetSelections = [BoardFacet.owner: ["other"]]
+        request.data = try module.apply(.facetSelections, to: request)
+        XCTAssertEqual(try saved(request.data).map(\.id), [theirs.id])
+        XCTAssertEqual(try memoryOnly(request.data).count, 2)
+        request.facetSelections = [BoardFacet.owner: []]
+        request.data = try module.apply(.facetSelections, to: request)
+        XCTAssertEqual(try saved(request.data).count, 3, "All organizations saves every card")
+    }
+
+    func testAPinNobodyFetchedShowsItsName() throws {
+        let module = GitHubModule()
+        var request = try request(state: [card(mine)], pins: [theirs])
+        request.data = try module.apply(.pins, to: request)
+        let drawn = try XCTUnwrap(module.render(request).cards.first { $0.id == theirs.id })
+        XCTAssertEqual(drawn.title, theirs.displayName)
+        XCTAssertTrue(drawn.isStale)
+        let again = try module.apply(.pins, to: request)
+        XCTAssertEqual(again, request.data, "A pin with a card adds nothing")
+    }
+
+    func testChangedSettingsDropWhatTheyNoLongerKeep() throws {
+        var reviewed = card(theirs, author: false)
+        reviewed.isReviewedByViewer = true
+        let module = GitHubModule()
+        var request = try request(state: [card(mine), reviewed], configuration: .init(keepsReviewed: true))
+        XCTAssertEqual(try module.apply(.configuration, to: request), request.data)
+        request.configuration = GitHubModuleConfiguration().json
+        XCTAssertEqual(try saved(try module.apply(.configuration, to: request)).map(\.id), [mine.id])
+    }
+
+    func testDetailsJoinTheCardTheyWereFetchedFor() async throws {
         let module = GitHubModule(client: FakeClient([]))
-        let state = try GitHubModuleState(pullRequests: [card(mine)]).moduleState
-        let details = try await module.details(ModuleDetailsRequest(instanceID: UUID(), itemID: mine.id, state: state))
-        XCTAssertEqual(details.blocks.map(\.title), ["Checks", "Reviews", "Commits"])
-        XCTAssertEqual(details.blocks[0].rows, [DetailRow(label: "build", value: "success", url: "https://example.com/build", tone: .success)])
-        XCTAssertEqual(details.fetchedAt, Date(timeIntervalSince1970: 9))
+        var request = try request(state: [card(mine), card(theirs)])
+        let fetched = try await module.details(
+            ModuleDetailsRequest(instanceID: UUID(), itemID: mine.id, data: request.data))
+        request.data = try module.apply(.details([mine.id: fetched]), to: request)
+        let cards = try module.render(request).cards
+        XCTAssertEqual(cards.first?.details?.blocks.map(\.title), [nil, nil, "Recent commits"])
+        XCTAssertEqual(cards.first?.details?.fetchedAt, Date(timeIntervalSince1970: 9))
+        XCTAssertNil(cards.last?.details)
+
+        let older = PullRequestDetails(checks: [], fetchedAt: Date(timeIntervalSince1970: 8))
+        let change = ModuleChange.details([mine.id: try ModuleJSON.value(of: older)])
+        XCTAssertEqual(try module.apply(change, to: request), request.data, "Newer details stay")
+    }
+
+    func testDetailsNeedACardAndAClient() async throws {
+        let data = try request(state: [card(mine)]).data
+        for (module, id) in [(GitHubModule(), mine.id), (GitHubModule(client: FakeClient([])), theirs.id)] {
+            do {
+                _ = try await module.details(ModuleDetailsRequest(instanceID: UUID(), itemID: id, data: data))
+                XCTFail("There is nothing to fetch")
+            } catch let error as ModuleError {
+                XCTAssertEqual(error, .failed(GitHubError.unavailable.localizedDescription))
+            }
+        }
     }
 
     func testTheManifestPassesTheHostsChecks() {
         let module = GitHubModule(client: FakeClient([]))
         XCTAssertEqual(module.descriptor.apiVersion, 2)
+        XCTAssertEqual(ModuleRegistry(modules: [module]).failures, [:])
         XCTAssertEqual(module.manifest.sections.map(\.id), ["needsYou", "waiting", "merged"])
         XCTAssertTrue(module.manifest.refresh.intervalSeconds >= 60)
     }

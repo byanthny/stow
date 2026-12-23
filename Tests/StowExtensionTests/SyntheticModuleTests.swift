@@ -18,26 +18,27 @@ private final class NetworkRecorder: URLProtocol, @unchecked Sendable {
         ModuleRequest(instanceID: UUID(), revision: 1, configuration: configuration)
     }
 
-    @Test func itShowsAsManyCardsAsItsSettingAsks() async throws {
+    @Test func itShowsAsManyCardsAsItsSettingAsks() throws {
         let module = SyntheticModule()
-        #expect(try await module.render(request(.object([:]))).cards.count == 3)
-        #expect(try await module.render(request(.object(["itemCount": .number(5)]))).cards.map(\.id).last == "sample-5")
-        #expect(try await module.render(request(.object(["itemCount": .number(500)]))).cards.count == 20)
-        #expect(try await module.render(request(.object(["itemCount": .number(-1)]))).cards.isEmpty)
-        #expect(try await module.render(request(.object(["itemCount": .number(1e300)]))).cards.count == 20)
-        #expect(try await module.render(request(.object(["itemCount": .number(-1e300)]))).cards.isEmpty)
-        #expect(try await module.render(request(.object(["itemCount": .string("many")]))).cards.count == 3)
+        #expect(try module.render(request(.object([:]))).cards.count == 3)
+        #expect(try module.render(request(.object(["itemCount": .number(5)]))).cards.map(\.id).last == "sample-5")
+        #expect(try module.render(request(.object(["itemCount": .number(500)]))).cards.count == 20)
+        #expect(try module.render(request(.object(["itemCount": .number(-1)]))).cards.isEmpty)
+        #expect(try module.render(request(.object(["itemCount": .number(1e300)]))).cards.count == 20)
+        #expect(try module.render(request(.object(["itemCount": .number(-1e300)]))).cards.isEmpty)
+        #expect(try module.render(request(.object(["itemCount": .string("many")]))).cards.count == 3)
     }
 
     @Test func theHostAcceptsItsCards() async {
         let host = ModuleHost(modules: [SyntheticModule()])
-        let outcome = await host.refresh(
-            request(.object(["itemCount": .number(4)])), moduleID: SyntheticModule.id, enabled: true)
-        guard case .success(let result) = outcome else {
-            Issue.record("The sample module's result passes the host's checks")
+        let four = request(.object(["itemCount": .number(4)]))
+        guard case .success = await host.refresh(four, moduleID: SyntheticModule.id, enabled: true),
+            case .success(let board) = host.render(four, moduleID: SyntheticModule.id)
+        else {
+            Issue.record("The sample module's cards pass the host's checks")
             return
         }
-        #expect(result.board.cards.count == 4)
+        #expect(board.cards.count == 4)
         #expect(await host.refresh(request(.null), moduleID: SyntheticModule.id, enabled: false) == .failure(.disabled))
     }
 

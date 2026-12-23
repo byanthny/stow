@@ -16,14 +16,16 @@ final class OwnerViewTests: XCTestCase {
         let pinned = card("beta", "kit", 3, "Synthetic pinned beta card")
         let (store, client) = try await startStore(cards: [review, waiting, pinned]) { $0.pins = [pinned.reference] }
         await store.refresh()
-        XCTAssertEqual(store.cards(in: .needsYou).map(\.id), [review.id])
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [waiting.id])
-        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id], "A pinned card from someone else is watched")
+        XCTAssertEqual(store.cards(in: .needsYou).map(\.card.id), [review.id])
+        XCTAssertEqual(store.cards(in: .waiting).map(\.card.id), [waiting.id])
+        XCTAssertEqual(
+            store.cards(in: .watching).map(\.card.id), [pinned.id], "A pinned card from someone else is watched")
 
         store.setOwnerSelection(OwnerSelection(["acme"]))
-        XCTAssertEqual(store.cards(in: .needsYou).map(\.id), [review.id], "Owners match ignoring case")
+        XCTAssertEqual(store.cards(in: .needsYou).map(\.card.id), [review.id], "Owners match ignoring case")
         XCTAssertTrue(store.cards(in: .waiting).isEmpty)
-        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id], "A pinned card shows whatever the selection")
+        XCTAssertEqual(
+            store.cards(in: .watching).map(\.card.id), [pinned.id], "A pinned card shows whatever the selection")
         XCTAssertTrue(store.showsOwnerControl)
         XCTAssertEqual(
             store.ownerSummaries,
@@ -39,9 +41,9 @@ final class OwnerViewTests: XCTestCase {
         // Refreshes still reach every owner's cards, and their warnings show whatever the selection.
         await client.answer(isComplete: false, warning: "Synthetic incomplete-data warning")
         await store.refresh()
-        XCTAssertEqual(store.githubMessage, "Synthetic incomplete-data warning")
+        XCTAssertEqual(store.github.message, "Synthetic incomplete-data warning")
         XCTAssertEqual(Set(store.base.pullRequests.map(\.id)), [review.id, waiting.id, pinned.id])
-        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id])
+        XCTAssertEqual(store.cards(in: .watching).map(\.card.id), [pinned.id])
         // Dismissing still applies to every card, shown or not.
         store.dismiss(waiting.reference)
         XCTAssertEqual(store.ownerSummaries.map(\.cardCount), [1, 1])
@@ -49,7 +51,7 @@ final class OwnerViewTests: XCTestCase {
         await client.answer(as: "synthetic-other-account")
         await store.refresh()
         XCTAssertEqual(store.accountMismatch, "synthetic-other-account")
-        XCTAssertEqual(store.cards(in: .needsYou).map(\.id), [review.id])
+        XCTAssertEqual(store.cards(in: .needsYou).map(\.card.id), [review.id])
     }
 
     func testClassificationIsUnchangedUnderSelection() async throws {
@@ -85,29 +87,17 @@ final class OwnerViewTests: XCTestCase {
             $0.pullRequests = [whileOpen(cards[7])]
         }
         await store.refresh()
-        let sections: [AttentionSection] = [.needsYou, .waiting, .watching]
-        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id], "A pinned card from someone else is watched")
-        var everything: [AttentionSection: [PullRequestSnapshot]] = [:]
-        var reasons: [String: AttentionReason] = [:]
-        for section in sections {
-            everything[section] = store.cards(in: section)
-            for card in store.cards(in: section) {
-                reasons[card.id] = classify(card, isPinned: store.base.pins.contains(card.reference)).reason
-            }
-        }
-        // The merged card sits in the Merged section, still classified as Merged.
-        let merged = store.mergedCards
-        XCTAssertEqual(merged.map(\.reference.number), [8])
-        for card in merged { reasons[card.id] = classify(card).reason }
-        XCTAssertEqual(reasons.count, cards.count)
-        let listed = sections.flatMap { store.cards(in: $0) } + merged
-        XCTAssertEqual(listed.count, cards.count, "Each card is in exactly one section")
+        let sections: [BoardLayout.Section] = [.needsYou, .waiting, .watching, .merged]
         XCTAssertEqual(
-            Set(reasons.values),
-            [
-                .readyToMerge, .changesRequested, .checksFailing, .draft, .reviewRequested, .waitingForReview,
-                .watching, .merged,
-            ])
+            store.cards(in: .watching).map(\.card.id), [pinned.id], "A pinned card from someone else is watched")
+        XCTAssertEqual(store.cards(in: .merged).map(\.number), [8])
+        var everything: [BoardLayout.Section: [BoardCard]] = [:]
+        for section in sections { everything[section] = store.cards(in: section) }
+        let listed = sections.flatMap { everything[$0] ?? [] }
+        XCTAssertEqual(listed.count, cards.count, "Each card is in exactly one section")
+        XCTAssertEqual(Set(listed.map(\.id)).count, cards.count)
+        let numbers = everything.mapValues { $0.compactMap(\.number) }
+        XCTAssertEqual(numbers, [.needsYou: [1, 2, 3, 5], .waiting: [4, 6], .watching: [7], .merged: [8]])
         let cached = store.base.pullRequests
 
         for owners in [["acme"], ["BETA"], ["acme", "beta"], ["synthetic-gamma"]] {
@@ -116,17 +106,10 @@ final class OwnerViewTests: XCTestCase {
             for section in sections {
                 // The same cards in the same order, less other owners' unpinned cards.
                 let expected = (everything[section] ?? []).filter {
-                    selection.contains($0.reference.owner) || $0.id == pinned.id
+                    selection.contains($0.owner ?? "") || $0.id == pinned.reference.item
                 }
                 XCTAssertEqual(store.cards(in: section), expected, "\(owners) in \(section)")
-                for card in store.cards(in: section) {
-                    let classification = classify(card, isPinned: store.base.pins.contains(card.reference))
-                    XCTAssertEqual(classification.section, section)
-                    XCTAssertEqual(classification.reason, reasons[card.id])
-                }
             }
-            XCTAssertEqual(
-                store.mergedCards, merged.filter { selection.contains($0.reference.owner) }, "\(owners) in Merged")
             XCTAssertEqual(store.base.pullRequests, cached, "A selection never changes the cached cards")
         }
     }
@@ -140,12 +123,12 @@ final class OwnerViewTests: XCTestCase {
             state.ownerSelection = OwnerSelection(["acme"])
             state.pullRequests = [acme, beta, pinned]
         }
-        let shownBefore = store.cards(in: .waiting).map(\.id)
+        let shownBefore = store.cards(in: .waiting).map(\.card.id)
 
         store.setKeepsOnlySelectedOwners(true)
         XCTAssertEqual(Set(store.base.pullRequests.map(\.id)), [acme.id, pinned.id])
         XCTAssertEqual(
-            store.cards(in: .waiting).map(\.id), shownBefore, "Pruning changes what is saved, not what shows")
+            store.cards(in: .waiting).map(\.card.id), shownBefore, "Pruning changes what is saved, not what shows")
         // The owner control still counts the other owner's cards, from memory.
         XCTAssertEqual(store.ownerSummaries.map(\.owner), ["acme", "beta"])
         XCTAssertEqual(store.ownerSummaries.map(\.cardCount), [1, 2])
@@ -182,8 +165,8 @@ final class OwnerViewTests: XCTestCase {
         // Adding an owner shows its cards at once and refreshes; so does taking one out.
         refreshes = await client.refreshes
         store.setOwnerSelection(OwnerSelection(["acme", "beta"]))
-        XCTAssertEqual(Set(store.cards(in: .waiting).map(\.id)), [acme.id, beta.id])
-        XCTAssertEqual(store.cards(in: .watching).map(\.id), [pinned.id])
+        XCTAssertEqual(Set(store.cards(in: .waiting).map(\.card.id)), [acme.id, beta.id])
+        XCTAssertEqual(store.cards(in: .watching).map(\.card.id), [pinned.id])
         refreshed = await waitUntil { await client.refreshes > refreshes && !store.isRefreshing }
         XCTAssertTrue(refreshed)
         refreshes = await client.refreshes
@@ -232,8 +215,8 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertEqual(session.noteWindows[detached.id]?.isVisible, true)
 
         // Notes on listed cards sit under them; the beta card is filtered out, so its notes are in Notes.
-        XCTAssertEqual(store.boardNotes.underCards[acme.id]?.map(\.id), [acmeNote.id])
-        XCTAssertEqual(store.boardNotes.underCards[pinned.id]?.map(\.id), [pinnedNote.id])
+        XCTAssertEqual(store.boardNotes.underCards[acme.reference.item]?.map(\.id), [acmeNote.id])
+        XCTAssertEqual(store.boardNotes.underCards[pinned.reference.item]?.map(\.id), [pinnedNote.id])
         // Off by default: the selection never hides notes.
         XCTAssertEqual(store.visibleNotes.map(\.id), [standalone.id, betaNote.id, detached.id])
         XCTAssertEqual(NotesHeading(store: store), NotesHeading(count: 3, hiddenCount: 0))
@@ -244,7 +227,7 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertEqual(store.visibleNotes.map(\.id), [standalone.id])
         XCTAssertEqual(NotesHeading(store: store), NotesHeading(count: 1, hiddenCount: 2))
         XCTAssertEqual(NotesHeading(store: store).detail, "2 hidden")
-        XCTAssertEqual(store.boardNotes.underCards[pinned.id]?.map(\.id), [pinnedNote.id])
+        XCTAssertEqual(store.boardNotes.underCards[pinned.reference.item]?.map(\.id), [pinnedNote.id])
         // Hiding a board note keeps the note, and a detached note's window stays open.
         XCTAssertEqual(store.snapshot().notes.map(\.id), notes.map(\.id))
         XCTAssertEqual(session.noteWindows[detached.id]?.isVisible, true)
@@ -256,7 +239,7 @@ final class OwnerViewTests: XCTestCase {
 
         // All organizations hides nothing, and the beta card lists its notes under it.
         store.setOwnerSelection(OwnerSelection())
-        XCTAssertEqual(store.boardNotes.underCards[beta.id]?.map(\.id), [betaNote.id, detached.id])
+        XCTAssertEqual(store.boardNotes.underCards[beta.reference.item]?.map(\.id), [betaNote.id, detached.id])
         XCTAssertEqual(store.visibleNotes.map(\.id), [standalone.id])
         XCTAssertNil(NotesHeading(store: store).detail)
         // Without GitHub there are no cards and no owner control, so every note is in Notes.
@@ -275,7 +258,7 @@ final class OwnerViewTests: XCTestCase {
             state.boardLayout.visiblePullRequests = 1
         }
         let id = store.addNote(reference: older.reference)
-        XCTAssertEqual(store.boardNotes.underCards[older.id]?.map(\.id), [id])
+        XCTAssertEqual(store.boardNotes.underCards[older.reference.item]?.map(\.id), [id])
         XCTAssertTrue(store.visibleNotes.isEmpty)
         XCTAssertEqual(store.sectionID(holding: id), "waiting")
         XCTAssertFalse(store.sectionIsCollapsed("waiting"), "Adding the note opens the section with its card")
@@ -283,17 +266,17 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertEqual(store.focusNoteID, id)
 
         // A card with notes always shows and, like a pinned one, takes the room before Show more.
-        func listed(keeping: Set<String>) -> [String] {
+        func listed(keeping: Set<ModuleItemKey>) -> [String] {
             SectionCards(
-                store.cards(in: .waiting), layout: store.base.boardLayout, pins: [], keeping: keeping, expanded: false
-            ).groups.flatMap { $0.cards.map(\.id) }
+                store.cards(in: .waiting), layout: store.base.boardLayout, keeping: keeping, expanded: false
+            ).groups.flatMap { $0.cards.map(\.card.id) }
         }
         XCTAssertEqual(listed(keeping: []), [newer.id])
         XCTAssertEqual(listed(keeping: Set(store.boardNotes.underCards.keys)), [older.id])
 
         // Once the card leaves the board, the note moves to Notes and focusing it opens Notes.
         store.dismiss(older.reference)
-        XCTAssertNil(store.boardNotes.underCards[older.id])
+        XCTAssertNil(store.boardNotes.underCards[older.reference.item])
         XCTAssertEqual(store.visibleNotes.map(\.id), [id])
         store.requestFocus(id)
         XCTAssertFalse(store.sectionIsCollapsed("notes"))
@@ -310,11 +293,11 @@ final class OwnerViewTests: XCTestCase {
         }
         await store.refresh()
         let onWatched = store.addNote(reference: watched.reference)
-        XCTAssertEqual(store.boardNotes.underCards[watched.id]?.map(\.id), [onWatched])
+        XCTAssertEqual(store.boardNotes.underCards[watched.reference.item]?.map(\.id), [onWatched])
         XCTAssertEqual(store.sectionID(holding: onWatched), "watching")
         XCTAssertFalse(store.sectionIsCollapsed("watching"), "Adding the note opens Watching")
         let onMerged = store.addNote(reference: merged.reference)
-        XCTAssertEqual(store.boardNotes.underCards[merged.id]?.map(\.id), [onMerged])
+        XCTAssertEqual(store.boardNotes.underCards[merged.reference.item]?.map(\.id), [onMerged])
         XCTAssertEqual(store.sectionID(holding: onMerged), "merged")
         XCTAssertFalse(store.sectionIsCollapsed("merged"), "Adding the note opens Merged")
         XCTAssertEqual(store.base.expandedSections, ["merged"])
@@ -403,9 +386,10 @@ final class OwnerViewTests: XCTestCase {
             $0.pullRequests = [whileOpen(merged), whileOpen(closed)]
         }
         await store.refresh()
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [pinnedMerged.id, open.id], "Pinned cards stay in Waiting")
-        XCTAssertEqual(store.mergedCards.map(\.id), [merged.id, closed.id])
-        XCTAssertEqual(store.mergedCards.map { classify($0).reason }, [.merged, .closed])
+        XCTAssertEqual(
+            store.cards(in: .waiting).map(\.card.id), [pinnedMerged.id, open.id], "Pinned cards stay in Waiting")
+        XCTAssertEqual(store.cards(in: .merged).map(\.card.id), [merged.id, closed.id])
+        XCTAssertEqual(store.cards(in: .merged).map(\.card.status?.headline), ["Merged", "Closed"])
         XCTAssertTrue(store.cards(in: .needsYou).isEmpty)
 
         // Collapsed at first; opening it is saved.
@@ -422,10 +406,10 @@ final class OwnerViewTests: XCTestCase {
 
         // Dismissing takes a card out at once; with none left, the section hides.
         store.dismiss(merged.reference)
-        XCTAssertEqual(store.mergedCards.map(\.id), [closed.id])
+        XCTAssertEqual(store.cards(in: .merged).map(\.card.id), [closed.id])
         store.dismiss(closed.reference)
-        XCTAssertTrue(store.mergedCards.isEmpty)
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [pinnedMerged.id, open.id])
+        XCTAssertTrue(store.cards(in: .merged).isEmpty)
+        XCTAssertEqual(store.cards(in: .waiting).map(\.card.id), [pinnedMerged.id, open.id])
     }
 
     func testAShorterKeepTimeTakesMergedCardsOffAtOnce() async throws {
@@ -440,21 +424,21 @@ final class OwnerViewTests: XCTestCase {
         }
         XCTAssertEqual(store.base.terminalCardKeepTime, .day)
         await store.refresh()
-        XCTAssertEqual(store.mergedCards.map(\.id), [merged.id])
+        XCTAssertEqual(store.cards(in: .merged).map(\.card.id), [merged.id])
         store.setTerminalCardKeepTime(.week)
         store.setTerminalCardKeepTime(.hour)
-        XCTAssertEqual(store.mergedCards.map(\.id), [merged.id], "Seen moments ago")
+        XCTAssertEqual(store.cards(in: .merged).map(\.card.id), [merged.id], "Seen moments ago")
         store.setTerminalCardKeepTime(.dontKeep)
-        XCTAssertTrue(store.mergedCards.isEmpty)
+        XCTAssertTrue(store.cards(in: .merged).isEmpty)
         XCTAssertEqual(Set(store.base.pullRequests.map(\.id)), [pinned.id, open.id])
 
         // Refreshes now drop merged cards, and a longer time chosen again brings none back; pins stay in Waiting.
         await store.refresh()
-        XCTAssertTrue(store.mergedCards.isEmpty)
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [pinned.id, open.id])
+        XCTAssertTrue(store.cards(in: .merged).isEmpty)
+        XCTAssertEqual(store.cards(in: .waiting).map(\.card.id), [pinned.id, open.id])
         store.setTerminalCardKeepTime(.week)
         await store.refresh()
-        XCTAssertTrue(store.mergedCards.isEmpty)
+        XCTAssertTrue(store.cards(in: .merged).isEmpty)
         store.setTerminalCardKeepTime(.dontKeep)
         let saved = await store.flush()
         XCTAssertTrue(saved)
@@ -486,7 +470,7 @@ final class OwnerViewTests: XCTestCase {
 
         perform("beta (1)", in: button)
         XCTAssertEqual(store.base.ownerSelection.owners, ["beta"])
-        XCTAssertEqual(store.cards(in: .waiting).map(\.id), [beta.id])
+        XCTAssertEqual(store.cards(in: .waiting).map(\.card.id), [beta.id])
         XCTAssertEqual(menuStates(button), [.off, .off, .on, .off])
         let described = await waitUntil {
             session.board.contentView?.layoutSubtreeIfNeeded()
@@ -519,7 +503,7 @@ final class OwnerViewTests: XCTestCase {
         let (store, _) = try await startStore(cards: cards)
         await store.refresh()
         let waiting = store.cards(in: .waiting)
-        XCTAssertEqual(waiting.map(\.reference.number), [1, 2, 3, 4, 5])
+        XCTAssertEqual(waiting.map(\.number), [1, 2, 3, 4, 5])
         store.setGroupByOwner(true)
         store.setOwnerOrder(.mostCards)
         let saved = await store.flush()
@@ -537,12 +521,12 @@ final class OwnerViewTests: XCTestCase {
         }
         let (store, _) = try await startStore(cards: cards)
         await store.refresh()
-        XCTAssertEqual(store.cards(in: .waiting).map(\.reference.number), [1, 2, 3, 4, 5])
+        XCTAssertEqual(store.cards(in: .waiting).map(\.number), [1, 2, 3, 4, 5])
 
         store.togglePin(cards[4].reference)
 
         let waiting = store.cards(in: .waiting)
-        XCTAssertEqual(waiting.map(\.reference.number), [5, 1, 2, 3, 4], "A pinned card moves to the top")
+        XCTAssertEqual(waiting.map(\.number), [5, 1, 2, 3, 4], "A pinned card moves to the top")
     }
 
     func testAddingAnOwnerRefreshesWhenKeepingOnlySelectedOwners() async throws {
@@ -607,9 +591,9 @@ final class OwnerViewTests: XCTestCase {
         let (store, client) = try await startStore(cards: [acme])
         await store.refresh()
         let seen = try XCTUnwrap(store.base.reviewSeenAt[acme.id], "A card seen for the first time starts as seen")
-        var badge = try XCTUnwrap(store.reviewBadge(for: try XCTUnwrap(store.base.pullRequests.first)))
-        XCTAssertEqual(badge.unresolved, 1)
-        XCTAssertEqual(badge.newComments, 0)
+        var badge = try XCTUnwrap(store.badge(for: acme.reference))
+        XCTAssertEqual(badge.count, 1)
+        XCTAssertEqual(badge.newCount, 0)
 
         let mine = ReviewThreadSummary(
             isResolved: false, lastCommentAuthor: "synthetic-viewer", lastCommentAt: seen.addingTimeInterval(60))
@@ -619,9 +603,9 @@ final class OwnerViewTests: XCTestCase {
         await client.answer(with: [acme])
         await store.refresh()
         XCTAssertEqual(store.base.reviewSeenAt[acme.id], seen, "A refresh never marks a card seen")
-        badge = try XCTUnwrap(store.reviewBadge(for: try XCTUnwrap(store.base.pullRequests.first)))
-        XCTAssertEqual(badge.unresolved, 2)
-        XCTAssertEqual(badge.newComments, 1, "Only someone else's comment is new")
+        badge = try XCTUnwrap(store.badge(for: acme.reference))
+        XCTAssertEqual(badge.count, 2)
+        XCTAssertEqual(badge.newCount, 1, "Only someone else's comment is new")
         XCTAssertEqual(badge.accessibilityLabel, "2 unresolved conversations, 1 new comment")
 
         store.toggleDetails(acme.reference)
@@ -634,7 +618,7 @@ final class OwnerViewTests: XCTestCase {
         ])
         await client.answer(with: [acme])
         await store.refresh()
-        XCTAssertEqual(store.reviewBadge(for: try XCTUnwrap(store.base.pullRequests.first))?.newComments, 0)
+        XCTAssertEqual(store.badge(for: acme.reference)?.newCount, 0)
         let saved = await store.flush()
         XCTAssertTrue(saved)
         let persisted = try await StateRepository(url: store.stateURL).load()
@@ -663,7 +647,7 @@ final class OwnerViewTests: XCTestCase {
         ])
         let (store, client) = try await startStore(cards: [acme])
         await store.refresh()
-        XCTAssertNotNil(store.reviewBadge(for: try XCTUnwrap(store.base.pullRequests.first)))
+        XCTAssertNotNil(store.badge(for: acme.reference))
         var failed = acme
         failed.reviewActivity = nil
         failed.markStale()
@@ -671,7 +655,7 @@ final class OwnerViewTests: XCTestCase {
         await store.refresh()
         let card = try XCTUnwrap(store.base.pullRequests.first)
         XCTAssertEqual(card.reviewActivity, acme.reviewActivity, "The last good activity is kept")
-        XCTAssertNil(store.reviewBadge(for: card), "but not shown while the card is stale")
+        XCTAssertNil(store.badge(for: acme.reference), "but not shown while the card is stale")
     }
 
     /// A started profile with its board, GitHub on, answered by a client that holds `cards`.

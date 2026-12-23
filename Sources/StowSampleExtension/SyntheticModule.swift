@@ -22,11 +22,10 @@ public struct SyntheticModule: StowModule {
 
     public func refresh(_ request: ModuleRequest) async throws -> ModuleRefreshResult {
         ModuleRefreshResult(
-            revision: request.revision, state: request.state, board: try await render(request),
-            refreshedAt: request.requestedAt)
+            revision: request.revision, data: request.data, refreshedAt: request.requestedAt)
     }
 
-    public func render(_ request: ModuleRequest) async throws -> ModuleBoard {
+    public func render(_ request: ModuleRequest) throws -> ModuleBoard {
         let tones: [ModuleTone] = [.success, .pending, .neutral, .failure]
         let cards = (0..<Self.itemCount(in: request.configuration)).map { index in
             let number = index + 1

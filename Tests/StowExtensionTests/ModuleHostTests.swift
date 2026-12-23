@@ -3,10 +3,11 @@ import StowExtensionSDK
 import StowExtensions
 import Testing
 
-/// A scripted module: each refresh waits for its gate when one is set, then answers as told.
+/// A scripted module: each refresh waits for its gate when one is set, then answers as told. Its data is its board.
 private actor ScriptedModule: StowModule {
     enum Answer: Sendable {
         case board(ModuleBoard, identity: String?)
+        case data(JSONValue)
         case throwing(ModuleError)
         case hang
     }
@@ -38,8 +39,9 @@ private actor ScriptedModule: StowModule {
         switch answer {
         case .board(let board, let identity):
             return ModuleRefreshResult(
-                revision: request.revision, state: request.state, identity: identity.map(ModuleIdentity.init),
-                board: board)
+                revision: request.revision, data: try Self.data(of: board), identity: identity.map(ModuleIdentity.init))
+        case .data(let data):
+            return ModuleRefreshResult(revision: request.revision, data: ModuleData(state: ModuleState(data: data)))
         case .throwing(let error): throw error
         case .hang:
             try await Task.sleep(for: .seconds(30))
@@ -47,7 +49,17 @@ private actor ScriptedModule: StowModule {
         }
     }
 
-    func render(_ request: ModuleRequest) async throws -> ModuleBoard { .init() }
+    nonisolated func render(_ request: ModuleRequest) throws -> ModuleBoard {
+        switch request.data.state.data {
+        case .object([:]): return ModuleBoard()
+        case let data: return try JSONDecoder().decode(ModuleBoard.self, from: JSONEncoder().encode(data))
+        }
+    }
+
+    static func data(of board: ModuleBoard) throws -> ModuleData {
+        ModuleData(
+            state: ModuleState(data: try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(board))))
+    }
 }
 
 /// Waits up to five seconds for the module to have been called `count` times.
@@ -167,7 +179,7 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
             ModuleBoard(cards: [card("a"), card("a")]),
             ModuleBoard(cards: [card(String(repeating: "x", count: 257))]),
             ModuleBoard(cards: [card("a", section: "elsewhere")]),
-            ModuleBoard(cards: [card("a", title: String(repeating: "t", count: 513))]),
+            ModuleBoard(cards: [card("a", title: String(repeating: "t", count: 1_025))]),
             ModuleBoard(cards: [card("a", link: "file:///etc/hosts")]),
             ModuleBoard(cards: [card("a", link: "https://user:secret@example.com")]),
             ModuleBoard(banners: (0..<4).map { ModuleBanner("b\($0)") }),
@@ -185,6 +197,86 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
             Issue.record("Cards may join the shared Watching section")
             return
         }
+    }
+
+    @Test func aResultThatCannotBeDrawnIsRejected() async {
+        let module = ScriptedModule(answer: .data(.string("not a board")))
+        let host = ModuleHost(modules: [module])
+        let id = module.descriptor.id
+        guard case .failure(.failed) = await host.refresh(request(2), moduleID: id, enabled: true) else {
+            Issue.record("Data the module can't draw is refused")
+            return
+        }
+        await module.set(.board(.init(), identity: nil))
+        guard case .success = await host.refresh(request(1), moduleID: id, enabled: true) else {
+            Issue.record("A refused result commits no revision")
+            return
+        }
+    }
+
+    @Test func aResultWithoutTheExpectedAccountIsRejected() async {
+        let module = ScriptedModule(answer: .board(.init(), identity: nil))
+        let host = ModuleHost(modules: [module])
+        let outcome = await host.refresh(
+            request(1, expected: "synthetic"), moduleID: module.descriptor.id, enabled: true)
+        guard case .failure(.invalidResult) = outcome else {
+            Issue.record("A result that doesn't say whose it is can't be used")
+            return
+        }
+    }
+
+    @Test func drawingHoldsABoardToTheSameLimits() throws {
+        let module = ScriptedModule()
+        let host = ModuleHost(modules: [module])
+        let id = module.descriptor.id
+        var drawn = request(1)
+        let board = ModuleBoard(cards: [card("a")])
+        drawn.data = try ScriptedModule.data(of: board)
+        #expect(host.render(drawn, moduleID: id) == .success(board))
+        #expect(host.render(drawn, moduleID: "org.stow.missing") == .failure(.unavailable))
+        #expect(
+            host.apply(.configuration, to: drawn, moduleID: id) == .success(drawn.data), "By default nothing changes")
+
+        func details(_ block: DetailBlock) -> ModuleBoard {
+            var card = card("a")
+            card.details = ModuleDetails(blocks: [block])
+            return ModuleBoard(cards: [card])
+        }
+        var badged = card("a")
+        badged.badge = CardBadge(count: -1, label: "")
+        let broken = [
+            ModuleBoard(cards: [card("a", section: "elsewhere")]), ModuleBoard(cards: [badged]),
+            details(DetailBlock(rows: [DetailRow(label: "x", url: "file:///etc/hosts")])),
+            details(DetailBlock(rows: [DetailRow(label: String(repeating: "x", count: 1_025))])),
+            details(DetailBlock(rows: (0...500).map { DetailRow(label: "\($0)") })),
+            details(DetailBlock(quote: DetailQuote(String(repeating: "x", count: 8_193)))),
+        ]
+        for (index, board) in broken.enumerated() {
+            drawn.data = try ScriptedModule.data(of: board)
+            guard case .failure(.invalidResult) = host.render(drawn, moduleID: id) else {
+                Issue.record("Board \(index) should be refused")
+                continue
+            }
+        }
+    }
+
+    @Test func aModuleWithoutDetailsSaysSo() async {
+        let module = ScriptedModule()
+        let host = ModuleHost(modules: [module])
+        let outcome = await host.details(
+            ModuleDetailsRequest(instanceID: instance, itemID: "a"), moduleID: module.descriptor.id)
+        #expect(outcome == .failure(.failed("This module can't do that.")))
+    }
+
+    @Test func aBoardKeptAsLastSeenSaysNothingAboutNow() {
+        var ready = card("a")
+        ready.status = StatusLine(headline: "Ready", tone: .success)
+        ready.indicator = Indicator(label: "Checks passed", tone: .success)
+        ready.outline = .success
+        ready.badge = CardBadge(count: 1, label: "1 open")
+        var expected = card("a")
+        expected.isStale = true
+        #expect(ModuleBoard(cards: [ready]).unconfirmed == ModuleBoard(cards: [expected]))
     }
 
     @Test func aFailedRefreshSaysWhy() async {

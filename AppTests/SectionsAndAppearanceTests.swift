@@ -117,7 +117,7 @@ final class SectionsAndAppearanceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let app = try await prepare(directory)
         defer { dispose(app) }
-        let sectionIDs = [AttentionSection.needsYou.rawValue, AttentionSection.waiting.rawValue, "notes"]
+        let sectionIDs = [BoardLayout.Section.needsYou.rawValue, BoardLayout.Section.waiting.rawValue, "notes"]
         XCTAssertTrue(app.store.base.collapsedSections.isEmpty)
         for section in sectionIDs { XCTAssertFalse(app.store.sectionIsCollapsed(section)) }
         let originalNotes = app.store.snapshot().notes
@@ -136,7 +136,7 @@ final class SectionsAndAppearanceTests: XCTestCase {
         let newID = restored.store.addNote("New synthetic note opens the notes section")
         XCTAssertFalse(restored.store.sectionIsCollapsed("notes"))
         XCTAssertEqual(restored.store.focusNoteID, newID)
-        XCTAssertTrue(restored.store.sectionIsCollapsed(AttentionSection.waiting.rawValue))
+        XCTAssertTrue(restored.store.sectionIsCollapsed(BoardLayout.Section.waiting.rawValue))
         restored.store.toggleSection("notes")
         XCTAssertTrue(restored.store.sectionIsCollapsed("notes"))
         let notesBeforeFocus = restored.store.snapshot().notes
@@ -147,7 +147,7 @@ final class SectionsAndAppearanceTests: XCTestCase {
         XCTAssertTrue(savedExpanded)
         let persisted = try await StateRepository(url: stateURL(directory)).load()
         XCTAssertFalse(persisted.collapsedSections.contains("notes"))
-        XCTAssertTrue(persisted.collapsedSections.contains(AttentionSection.waiting.rawValue))
+        XCTAssertTrue(persisted.collapsedSections.contains(BoardLayout.Section.waiting.rawValue))
         XCTAssertEqual(persisted.notes.first { $0.id == newID }?.markdown, "New synthetic note opens the notes section")
     }
 

@@ -30,10 +30,10 @@ final class AppStoreCancellationTests: XCTestCase {
             store.toggleDetails(reference)
             let started = await waitUntil { await client.didStart }
             XCTAssertTrue(started)
-            XCTAssertTrue(store.loadingDetails.contains(reference.id))
+            XCTAssertTrue(store.loadingDetails.contains(reference.item))
 
             store.setGitHubEnabled(false)
-            store.githubMessage = "Current session message"
+            store.github.message = "Current session message"
             let saved = await store.flush()
             XCTAssertTrue(saved)
             let savedBeforeCompletion = try Data(contentsOf: stateURL(directory))
@@ -44,9 +44,9 @@ final class AppStoreCancellationTests: XCTestCase {
             // Allow any incorrectly scheduled debounced write from a late callback to run.
             try await Task.sleep(for: .milliseconds(350))
             XCTAssertFalse(store.base.githubEnabled)
-            XCTAssertFalse(store.loadingDetails.contains(reference.id))
+            XCTAssertFalse(store.loadingDetails.contains(reference.item))
             XCTAssertNil(store.base.pullRequests.first?.details)
-            XCTAssertEqual(store.githubMessage, "Current session message")
+            XCTAssertEqual(store.github.message, "Current session message")
             XCTAssertEqual(try Data(contentsOf: stateURL(directory)), savedBeforeCompletion)
             let persisted = try await StateRepository(url: stateURL(directory)).load()
             XCTAssertNil(persisted.pullRequests.first?.details)

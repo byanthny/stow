@@ -37,8 +37,9 @@ final class NoteModelTests: XCTestCase {
         XCTAssertFalse(
             typingNotifies { _ = DetachedNoteLauncher(note: launcher, clock: store.clock) {}.body },
             "A detached note's row")
-        let linkedCard = PRCard(
-            store: store, pr: card, isPinned: false, isExpanded: true, isLoading: false, reviewBadge: nil)
+        let linkedCard = ModuleCardView(
+            store: store, item: BoardCard(moduleID: GitHubModuleID.module, card: card.moduleCard(isPinned: false)),
+            isExpanded: true, isLoading: false, badge: nil, noun: "pull request", source: "GitHub")
         XCTAssertFalse(typingNotifies { _ = linkedCard.body }, "A card with another note under it")
         XCTAssertFalse(typingNotifies { _ = board.body }, "The board")
         XCTAssertFalse(typingNotifies { _ = board.notesSection }, "The board's note list")
@@ -197,8 +198,9 @@ final class NoteModelTests: XCTestCase {
         XCTAssertTrue(shown, "Two folded notes, a card, and the last refresh show ages")
 
         let views = Flag()
-        let collapsedCard = PRCard(
-            store: store, pr: card, isPinned: false, isExpanded: false, isLoading: false, reviewBadge: nil)
+        let collapsedCard = ModuleCardView(
+            store: store, item: BoardCard(moduleID: GitHubModuleID.module, card: card.moduleCard(isPinned: false)),
+            isExpanded: false, isLoading: false, badge: nil, noun: "pull request", source: "GitHub")
         withObservationTracking {
             _ = board.body
             _ = board.notesSection

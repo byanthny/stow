@@ -29,6 +29,8 @@ public enum ModuleFailure: Error, Equatable, Sendable {
 /// Compiled-in modules, checked once. Statically linked modules are trusted code; this is not a sandbox.
 public struct ModuleRegistry: Sendable {
     public let manifests: [String: ModuleManifest]
+    /// What each usable module is called.
+    public let names: [String: String]
     public let failures: [String: ModuleFailure]
     let modules: [String: any StowModule]
 
@@ -60,6 +62,7 @@ public struct ModuleRegistry: Sendable {
             }
         }
         self.modules = registered
+        names = registered.mapValues(\.descriptor.name)
         self.manifests = manifests
         self.failures = failures
     }
@@ -69,6 +72,21 @@ public struct ModuleRegistry: Sendable {
         return !ids.isEmpty && Set(ids).count == ids.count && !ids.contains(watchingSectionID)
             && ids.allSatisfy { !$0.isEmpty && $0.utf8.count <= 64 } && !manifest.enableTitle.isEmpty
             && manifest.refresh.intervalSeconds >= 60
+    }
+}
+
+extension ModuleBoard {
+    /// The cards as last seen, for when the module can't draw them: nothing on them says how things stand now.
+    public var unconfirmed: ModuleBoard {
+        var board = self
+        for index in board.cards.indices {
+            board.cards[index].isStale = true
+            board.cards[index].status = nil
+            board.cards[index].indicator = nil
+            board.cards[index].outline = nil
+            board.cards[index].badge = nil
+        }
+        return board
     }
 }
 
@@ -84,14 +102,14 @@ public actor ModuleHost {
     /// What makes two requests ask for the same refresh.
     private struct Inputs: Equatable {
         var configuration: JSONValue
-        var state: ModuleState
+        var data: ModuleData
         var pins: [ModulePin]
         var facetSelections: [String: [String]]
         var expectedIdentity: ModuleIdentity?
 
         init(_ request: ModuleRequest) {
             configuration = request.configuration
-            state = request.state
+            data = request.data
             pins = request.pins
             facetSelections = request.facetSelections
             expectedIdentity = request.expectedIdentity
@@ -120,9 +138,11 @@ public actor ModuleHost {
             cancel(key)
             return .failure(.disabled)
         }
-        if let failure = registry.failures[moduleID] { return .failure(failure) }
-        guard let module = registry.modules[moduleID], let manifest = registry.manifests[moduleID] else {
-            return .failure(.unavailable)
+        let module: any StowModule
+        let manifest: ModuleManifest
+        switch registered(moduleID) {
+        case .failure(let failure): return .failure(failure)
+        case .success(let found): (module, manifest) = found
         }
         let inputs = Inputs(request)
         let current: Flight
@@ -151,34 +171,47 @@ public actor ModuleHost {
         if flights[key]?.id == current.id { flights[key] = nil }
         if case .failure(.cancelled) = outcome { return outcome }
         if needsFollowup { return await refresh(request, moduleID: moduleID, enabled: enabled) }
-        return accept(outcome, key: key, request: request, manifest: manifest)
+        return accept(outcome, key: key, request: request)
     }
 
-    /// The board from saved state alone. Results that break a limit are refused.
-    public func render(_ request: ModuleRequest, moduleID: String) async -> Result<ModuleBoard, ModuleFailure> {
-        if let failure = registry.failures[moduleID] { return .failure(failure) }
-        guard let module = registry.modules[moduleID], let manifest = registry.manifests[moduleID] else {
-            return .failure(.unavailable)
-        }
-        do {
-            let board = try await module.render(request)
-            if let problem = Self.problem(with: board, manifest: manifest) { return .failure(.invalidResult(problem)) }
-            return .success(board)
-        } catch {
-            return .failure(Self.failure(for: error))
+    /// The board the request draws. One that breaks a limit is refused.
+    public nonisolated func render(_ request: ModuleRequest, moduleID: String) -> Result<ModuleBoard, ModuleFailure> {
+        registered(moduleID).flatMap { module, manifest in
+            Self.catching { try module.render(request) }.flatMap { board in
+                Self.problem(with: board, manifest: manifest).map { .failure(.invalidResult($0)) } ?? .success(board)
+            }
         }
     }
 
-    public func details(_ request: ModuleDetailsRequest, moduleID: String) async -> Result<ModuleDetails, ModuleFailure>
-    {
-        guard let module = registry.modules[moduleID] else { return .failure(registry.failures[moduleID] ?? .unavailable) }
-        do {
-            let details = try await module.details(request)
-            guard details.blocks.count <= 8 else { return .failure(.invalidResult("Too many detail blocks")) }
-            return .success(details)
-        } catch {
-            return .failure(Self.failure(for: error))
+    /// The request's data once it follows `change`.
+    public nonisolated func apply(
+        _ change: ModuleChange, to request: ModuleRequest, moduleID: String
+    ) -> Result<ModuleData, ModuleFailure> {
+        registered(moduleID).flatMap { module, _ in Self.catching { try module.apply(change, to: request) } }
+    }
+
+    /// One item's details, as the module wants them handed back.
+    public nonisolated func details(
+        _ request: ModuleDetailsRequest, moduleID: String
+    ) async -> Result<JSONValue, ModuleFailure> {
+        switch registered(moduleID) {
+        case .failure(let failure): return .failure(failure)
+        case .success(let (module, _)):
+            do { return .success(try await module.details(request)) } catch {
+                return .failure(Self.failure(for: error))
+            }
         }
+    }
+
+    private nonisolated func registered(_ id: String) -> Result<(any StowModule, ModuleManifest), ModuleFailure> {
+        guard let module = registry.modules[id], let manifest = registry.manifests[id] else {
+            return .failure(registry.failures[id] ?? .unavailable)
+        }
+        return .success((module, manifest))
+    }
+
+    private static func catching<T>(_ work: () throws -> T) -> Result<T, ModuleFailure> {
+        do { return .success(try work()) } catch { return .failure(failure(for: error)) }
     }
 
     public func cancel(moduleID: String, instanceID: UUID) { cancel(Key(moduleID: moduleID, instanceID: instanceID)) }
@@ -188,8 +221,7 @@ public actor ModuleHost {
     }
 
     private func accept(
-        _ outcome: Result<ModuleRefreshResult, ModuleFailure>, key: Key, request: ModuleRequest,
-        manifest: ModuleManifest
+        _ outcome: Result<ModuleRefreshResult, ModuleFailure>, key: Key, request: ModuleRequest
     ) -> Result<ModuleRefreshResult, ModuleFailure> {
         guard case .success(let result) = outcome else { return outcome }
         if let latest = committed[key], result.revision < latest { return .failure(.staleRevision) }
@@ -197,9 +229,12 @@ public actor ModuleHost {
             guard let identity = result.identity else { return .failure(.invalidResult("No account")) }
             guard identity.matches(expected) else { return .failure(.identityMismatch(identity)) }
         }
-        if let problem = Self.problem(with: result.board, manifest: manifest) {
-            return .failure(.invalidResult(problem))
-        }
+        // Data that can't be drawn is refused whole.
+        var drawn = request
+        drawn.data = result.data
+        drawn.expectedIdentity = result.identity
+        drawn.isStale = false
+        if case .failure(let failure) = render(drawn, moduleID: key.moduleID) { return .failure(failure) }
         committed[key] = result.revision
         return .success(result)
     }
@@ -242,12 +277,26 @@ public actor ModuleHost {
         for card in board.cards {
             guard (1...256).contains(card.id.utf8.count), ids.insert(card.id).inserted else { return "Bad card ID" }
             guard sections.contains(card.sectionID) else { return "Unknown section" }
-            guard (1...512).contains(card.title.utf8.count) else { return "Bad card title" }
-            guard (card.summary?.utf8.count ?? 0) <= 1_024, card.eyebrow.count <= 8,
+            guard (1...1_024).contains(card.title.utf8.count) else { return "Bad card title" }
+            guard (card.summary?.utf8.count ?? 0) <= 2_048, card.eyebrow.count <= 8,
                 card.eyebrow.allSatisfy({ $0.text.utf8.count <= 256 })
             else { return "Card text too long" }
             guard card.links.count <= 8, ([card.link].compactMap { $0 } + card.links.map(\.url)).allSatisfy(isWebLink)
             else { return "Bad card link" }
+            guard (card.badge?.count ?? 0) >= 0 else { return "Bad card badge" }
+            if let problem = card.details.flatMap(problem(with:)) { return problem }
+        }
+        return nil
+    }
+
+    private static func problem(with details: ModuleDetails) -> String? {
+        guard details.blocks.count <= 8 else { return "Too many detail blocks" }
+        for block in details.blocks {
+            guard block.rows.count <= 500 else { return "Too many detail rows" }
+            guard (block.quote?.text.utf8.count ?? 0) <= 8_192,
+                block.rows.allSatisfy({ $0.label.utf8.count <= 1_024 && ($0.value?.utf8.count ?? 0) <= 1_024 })
+            else { return "Detail text too long" }
+            guard block.rows.compactMap(\.url).allSatisfy(isWebLink) else { return "Bad detail link" }
         }
         return nil
     }

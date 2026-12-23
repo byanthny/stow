@@ -15,113 +15,39 @@ public struct OwnerSummary: Equatable, Sendable {
     }
 }
 
-private func ownerKey(_ owner: String) -> String { owner.lowercased() }
-
-private func ownerPrecedes(_ lhs: String, _ rhs: String) -> Bool {
-    let result = lhs.localizedCaseInsensitiveCompare(rhs)
-    return result == .orderedSame ? lhs < rhs : result == .orderedAscending
-}
-
-private func isPinned(_ reference: PullRequestReference, in pins: [PullRequestReference]) -> Bool {
-    pins.contains { $0.id == reference.id }
-}
-
-/// Known owners come from cached cards, pins, and the selection. Counts cover cards that are not dismissed.
+/// Known owners come from the cards, dismissed or not, and the selection. Counts cover cards that are not dismissed.
 public func ownerSummaries(
-    pullRequests: [PullRequestSnapshot], pins: [PullRequestReference], dismissedIDs: [String],
-    selection: OwnerSelection, order: BoardLayout.OwnerOrder
+    cards: [BoardCard], dismissed: Set<ModuleItemKey>, selection: OwnerSelection, order: BoardLayout.OwnerOrder
 ) -> [OwnerSummary] {
-    let dismissed = Set(dismissedIDs)
     var spelling: [String: String] = [:]
     var counts: [String: Int] = [:]
-    // Card spelling wins, then pins, then the stored selection.
-    for card in pullRequests {
-        let key = ownerKey(card.reference.owner)
-        if spelling[key] == nil { spelling[key] = card.reference.owner }
+    // Card spelling wins, then the stored selection.
+    for card in cards {
+        guard let owner = card.owner else { continue }
+        let key = owner.lowercased()
+        if spelling[key] == nil { spelling[key] = owner }
         if !dismissed.contains(card.id) { counts[key, default: 0] += 1 }
     }
-    for owner in pins.map(\.owner) + selection.owners where spelling[ownerKey(owner)] == nil {
-        spelling[ownerKey(owner)] = owner
-    }
+    for owner in selection.owners where spelling[owner.lowercased()] == nil { spelling[owner.lowercased()] = owner }
     let summaries = spelling.map { key, owner in
         OwnerSummary(owner: owner, cardCount: counts[key] ?? 0, isSelected: selection.contains(owner))
     }
     return summaries.sorted { lhs, rhs in
         if order == .mostCards, lhs.cardCount != rhs.cardCount { return lhs.cardCount > rhs.cardCount }
-        return ownerPrecedes(lhs.owner, rhs.owner)
+        return namePrecedes(lhs.owner, rhs.owner)
     }
 }
 
-/// A card shows when no owner is selected, its owner is selected, or it is pinned.
-public func isShown(_ snapshot: PullRequestSnapshot, selection: OwnerSelection, pins: [PullRequestReference]) -> Bool {
-    selection.isAll || selection.contains(snapshot.reference.owner) || isPinned(snapshot.reference, in: pins)
-}
-
-/// Groups keep the cards' order within each owner and use the first card's spelling of the owner.
-public func groupedByOwner(
-    _ cards: [PullRequestSnapshot], order: BoardLayout.OwnerOrder
-) -> [(owner: String, cards: [PullRequestSnapshot])] {
-    var groups: [(owner: String, cards: [PullRequestSnapshot])] = []
-    var indexes: [String: Int] = [:]
-    for card in cards {
-        let key = ownerKey(card.reference.owner)
-        if let index = indexes[key] {
-            groups[index].cards.append(card)
-        } else {
-            indexes[key] = groups.count
-            groups.append((card.reference.owner, [card]))
-        }
-    }
-    return groups.sorted { lhs, rhs in
-        if order == .mostCards, lhs.cards.count != rhs.cards.count { return lhs.cards.count > rhs.cards.count }
-        return ownerPrecedes(lhs.owner, rhs.owner)
-    }
-}
-
-extension PullRequestReference {
-    /// The repository, ignoring case, so its pull requests group together.
-    public var repositoryKey: String { "\(owner)/\(repository)".lowercased() }
-}
-
-/// Cards grouped by repository, keeping their order within each. With `.mostCards` the busiest repository leads;
-/// otherwise repositories sort by owner, then name. Each group uses its first card's spelling.
-public func groupedByRepository(
-    _ cards: [PullRequestSnapshot], order: BoardLayout.OwnerOrder
-) -> [(reference: PullRequestReference, cards: [PullRequestSnapshot])] {
-    var groups: [(reference: PullRequestReference, cards: [PullRequestSnapshot])] = []
-    var indexes: [String: Int] = [:]
-    for card in cards {
-        let key = card.reference.repositoryKey
-        if let index = indexes[key] {
-            groups[index].cards.append(card)
-        } else {
-            indexes[key] = groups.count
-            groups.append((card.reference, [card]))
-        }
-    }
-    return groups.sorted { lhs, rhs in
-        if order == .mostCards, lhs.cards.count != rhs.cards.count { return lhs.cards.count > rhs.cards.count }
-        if ownerKey(lhs.reference.owner) != ownerKey(rhs.reference.owner) {
-            return ownerPrecedes(lhs.reference.owner, rhs.reference.owner)
-        }
-        return ownerPrecedes(lhs.reference.repository, rhs.reference.repository)
-    }
-}
-
-/// What a profile that keeps only its selected owners on disk retains: those owners' cards, plus pins.
-public func retainingSelectedOwners(
-    _ snapshots: [PullRequestSnapshot], selection: OwnerSelection, pins: [PullRequestReference]
-) -> [PullRequestSnapshot] {
-    snapshots.filter { isShown($0, selection: selection, pins: pins) }
+/// A card shows when no owner is selected, its owner is selected, it has no owner, or it is pinned.
+public func isShown(_ card: BoardCard, selection: OwnerSelection) -> Bool {
+    guard !selection.isAll, !card.isPinned, let owner = card.owner else { return true }
+    return selection.contains(owner)
 }
 
 /// The control shows whenever a filter is active, so a selection never hides cards silently.
-public func showsOwnerControl(
-    githubEnabled: Bool, pullRequests: [PullRequestSnapshot], selection: OwnerSelection, alwaysShow: Bool
-) -> Bool {
-    guard githubEnabled else { return false }
+public func showsOwnerControl(cards: [BoardCard], selection: OwnerSelection, alwaysShow: Bool) -> Bool {
     if alwaysShow || !selection.isAll { return true }
-    return Set(pullRequests.map { ownerKey($0.reference.owner) }).count > 1
+    return Set(cards.compactMap { $0.owner?.lowercased() }).count > 1
 }
 
 /// Standalone notes always show. Linked notes hide only when the setting is on and their owner is not selected.

@@ -87,24 +87,19 @@ final class AppStore {
     /// Kept out of `base` so note views follow it without redrawing when anything else changes.
     var showsChecklists = true
     var isLoaded = false
-    var isRefreshing = false
     var saveError: String?
-    var githubMessage: String?
-    /// The login `gh` answers as while it differs from the one this profile uses. Cleared when `gh` answers as the
-    /// profile's login again, or when the user chooses to use the current account here.
-    var accountMismatch: String?
     /// A new installation asks once before using an existing GitHub CLI login.
     var offersGitHubSetup = false
     var storageNeedsRecovery = false
-    /// Other owners' cards from the latest refresh while the profile keeps only its selected owners on disk. They
-    /// stay in memory for the owner control's counts and are never saved.
-    var memoryOnlyPullRequests: [PullRequestSnapshot] = []
-    var expandedPRs: Set<String> = []
+    /// Each module's refreshes and memory this session, GitHub's too.
+    let moduleRuns = Dictionary(uniqueKeysWithValues: AppStore.moduleIDs.map { ($0, ModuleRun()) })
+    /// The cards whose details are open this session.
+    var expandedItems: Set<ModuleItemKey> = []
     /// Board notes shown open this session; `boardLayout` decides the starting state.
     var expandedNoteIDs: Set<UUID> = []
     /// A note started by clicking the Notes area, kept only once something is typed into it.
     var draftNoteID: UUID?
-    var loadingDetails: Set<String> = []
+    var loadingDetails: Set<ModuleItemKey> = []
     var accessoryResults: [UUID: AccessoryResult] = [:]
     var focusNoteID: UUID?
     var focusRequestID = UUID()
@@ -140,10 +135,8 @@ final class AppStore {
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
-    /// Runs modules other than GitHub, such as the sample cards.
-    @ObservationIgnored let modules = ModuleHost(modules: [SyntheticModule()])
-    /// The cards each enabled module last showed, by module ID.
-    var moduleCards: [String: [ModuleCard]] = [:]
+    /// Runs every module, GitHub's too. Another account or `gh` starts a new one.
+    @ObservationIgnored lazy var modules = makeModules()
     /// Makes the store for a profile's secret scope.
     @ObservationIgnored private let makeSecrets: (String) -> any SecretStore
     @ObservationIgnored private var madeSecrets: (scope: String, store: any SecretStore)?
@@ -157,15 +150,11 @@ final class AppStore {
     }
     @ObservationIgnored let githubOverride: (any GitHubClient)?
     @ObservationIgnored let githubClientFactory: (@MainActor (URL) -> any GitHubClient)?
-    /// Runs the GitHub module's refreshes.
-    @ObservationIgnored var moduleHost: ModuleHost?
-    /// The GitHub module's instance in this store; a new store is a new instance.
-    @ObservationIgnored let githubInstanceID = UUID()
     /// The newest module refresh asked for.
     @ObservationIgnored var moduleRevision: UInt64 = 0
     @ObservationIgnored var githubClient: (any GitHubClient)?
-    @ObservationIgnored var detailTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var detailTokens: [String: UUID] = [:]
+    @ObservationIgnored var detailTasks: [ModuleItemKey: Task<Void, Never>] = [:]
+    @ObservationIgnored var detailTokens: [ModuleItemKey: UUID] = [:]
     @ObservationIgnored var accessoryRuns: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var accessoryTokens: [UUID: UUID] = [:]
     @ObservationIgnored var saveTask: Task<Void, Never>?
@@ -234,13 +223,10 @@ final class AppStore {
         }
         // Whatever its saved state says, a profile not seen before must not turn GitHub or accessories on here.
         if isArrival { base = base.preparedForArrival() }
-        for index in base.pullRequests.indices {
-            base.pullRequests[index].markStale()
-            base.pullRequests[index].readinessIsComplete = false
-        }
-        // Demo content sets which of its cards are fresh.
         if isDemo && notes.isEmpty && !storageNeedsRecovery {
             adopt(DemoContent.state())
+            // Demo content sets which of its cards are fresh.
+            run(of: GitHubModuleID.module).isStale = false
         }
         theme.apply(base.appearance)
         if !base.boardLayout.notesStartCollapsed {
@@ -326,7 +312,6 @@ final class AppStore {
         isStopped = true
         // A refresh or detail request still running is discarded when it returns.
         sessionGeneration += 1
-        isRefreshing = false
         notesWatcher?.stop()
         notesWatcher = nil
         if let notesPresenter { NSFileCoordinator.removeFilePresenter(notesPresenter) }
@@ -339,7 +324,7 @@ final class AppStore {
         saveTask?.cancel()
         for task in ownedTasks.values { task.cancel() }
         ownedTasks.removeAll()
-        cancelModuleRefresh()
+        cancelModuleRefreshes()
     }
 
     static func openLink(_ url: URL) {

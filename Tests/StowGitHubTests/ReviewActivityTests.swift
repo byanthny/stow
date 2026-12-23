@@ -1,7 +1,8 @@
 import Foundation
+import StowCore
 import XCTest
 
-@testable import StowCore
+@testable import StowGitHub
 
 final class ReviewActivityTests: XCTestCase {
     private let seen = Date(timeIntervalSince1970: 1_700_000_000)
@@ -28,34 +29,38 @@ final class ReviewActivityTests: XCTestCase {
             thread(resolved: false, by: "Synthetic-Viewer", minutes: 6),
             thread(resolved: true, by: "reviewer", minutes: -5),
         ]
-        let badge = card(threads).reviewBadge(viewer: "synthetic-viewer", seenAt: seen)
-        XCTAssertEqual(badge?.unresolved, 2)
-        XCTAssertEqual(badge?.newComments, 1)
+        let badge = card(threads).reviewBadge(viewer: "synthetic-viewer")?.summary(seenAt: seen)
+        XCTAssertEqual(badge?.count, 2)
+        XCTAssertEqual(badge?.newCount, 1)
         XCTAssertEqual(badge?.accessibilityLabel, "2 unresolved conversations, 1 new comment")
     }
 
     func testLabelsUseTheSingularAndLeaveOutZeroCounts() {
         let one = card([thread(resolved: false, by: "reviewer", minutes: -1)])
-        XCTAssertEqual(one.reviewBadge(viewer: "viewer", seenAt: seen)?.accessibilityLabel, "1 unresolved conversation")
+        XCTAssertEqual(
+            one.reviewBadge(viewer: "viewer")?.summary(seenAt: seen)?.accessibilityLabel, "1 unresolved conversation")
         let two = card([thread(resolved: true, by: "a", minutes: 1), thread(resolved: true, by: nil, minutes: 2)])
-        let badge = two.reviewBadge(viewer: "viewer", seenAt: seen)
-        XCTAssertEqual(badge?.unresolved, 0)
+        let badge = two.reviewBadge(viewer: "viewer")?.summary(seenAt: seen)
+        XCTAssertEqual(badge?.count, 0)
         XCTAssertEqual(badge?.accessibilityLabel, "2 new comments", "A deleted account's comment is someone else's")
     }
 
     func testNoBadgeWithNothingToShowOrWithoutFreshKnownActivity() {
         let open = [thread(resolved: false, by: "reviewer", minutes: 1)]
-        XCTAssertNil(card([]).reviewBadge(viewer: "viewer", seenAt: seen), "Nothing to show is no badge, never 0")
-        XCTAssertNil(card([thread(resolved: true, by: "reviewer", minutes: -1)]).reviewBadge(viewer: "v", seenAt: seen))
-        XCTAssertNil(card(nil).reviewBadge(viewer: "viewer", seenAt: seen), "Unknown activity shows nothing")
-        XCTAssertNil(card(open, stale: true).reviewBadge(viewer: "viewer", seenAt: seen))
-        XCTAssertNil(card(open, unavailable: true).reviewBadge(viewer: "viewer", seenAt: seen))
+        XCTAssertNil(
+            card([]).reviewBadge(viewer: "viewer")?.summary(seenAt: seen), "Nothing to show is no badge, never 0")
+        XCTAssertNil(
+            card([thread(resolved: true, by: "reviewer", minutes: -1)]).reviewBadge(viewer: "v")?.summary(seenAt: seen))
+        XCTAssertNil(card(nil).reviewBadge(viewer: "viewer")?.summary(seenAt: seen), "Unknown activity shows nothing")
+        XCTAssertNil(card(open, stale: true).reviewBadge(viewer: "viewer")?.summary(seenAt: seen))
+        XCTAssertNil(card(open, unavailable: true).reviewBadge(viewer: "viewer")?.summary(seenAt: seen))
     }
 
     func testNothingIsNewOnACardNeverSeen() {
         let threads = [thread(resolved: false, by: "reviewer", minutes: 1)]
-        XCTAssertEqual(card(threads).reviewBadge(viewer: "viewer", seenAt: nil)?.newComments, 0)
-        XCTAssertNil(card([thread(resolved: true, by: "reviewer", minutes: 1)]).reviewBadge(viewer: "v", seenAt: nil))
+        XCTAssertEqual(card(threads).reviewBadge(viewer: "viewer")?.summary(seenAt: nil)?.newCount, 0)
+        XCTAssertNil(
+            card([thread(resolved: true, by: "reviewer", minutes: 1)]).reviewBadge(viewer: "v")?.summary(seenAt: nil))
     }
 
     func testRefreshKeepsTheLastGoodActivityOnlyForACardItCouldNotRead() {
@@ -63,7 +68,7 @@ final class ReviewActivityTests: XCTestCase {
         let failed = card(nil, stale: true)
         let kept = reconcileSnapshots(previous: [old], incoming: [failed], pins: [], now: seen)
         XCTAssertEqual(kept.first?.reviewActivity, old.reviewActivity)
-        XCTAssertNil(kept.first?.reviewBadge(viewer: "viewer", seenAt: seen), "Kept, but stale, so not shown")
+        XCTAssertNil(kept.first?.reviewBadge(viewer: "viewer")?.summary(seenAt: seen), "Kept, but stale, so not shown")
         let cleared = reconcileSnapshots(previous: [old], incoming: [card(nil)], pins: [], now: seen)
         XCTAssertNil(cleared.first?.reviewActivity, "A card read without its activity, such as one with 11 threads")
     }

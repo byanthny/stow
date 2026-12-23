@@ -3,7 +3,7 @@ import StowCore
 
 /// Where the board shows the notes: under cards by card ID, in the Notes section, or hidden by an owner filter.
 struct BoardNotes {
-    var underCards: [String: [NoteModel]] = [:]
+    var underCards: [ModuleItemKey: [NoteModel]] = [:]
     var listed: [NoteModel] = []
     var hiddenCount = 0
 }

@@ -75,17 +75,15 @@ struct SettingsView: View {
                 Divider()
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Dismissed pull requests").font(theme.font(size: 14, weight: .semibold))
-                    if store.base.dismissedIDs.isEmpty {
+                    let dismissed = store.dismissedCards
+                    if dismissed.isEmpty {
                         Text("Nothing dismissed.").font(theme.font(size: 11)).foregroundStyle(.secondary)
                     }
-                    ForEach(store.base.dismissedIDs, id: \.self) { id in
+                    ForEach(dismissed, id: \.item) { item, title in
                         HStack {
-                            Text(store.base.pullRequests.first(where: { $0.id == id })?.title ?? id).font(
-                                theme.font(size: 11)
-                            )
-                            .lineLimit(2)
+                            Text(verbatim: title).font(theme.font(size: 11)).lineLimit(2)
                             Spacer()
-                            Button("Restore") { store.restoreDismissal(id) }
+                            Button("Restore") { store.restoreDismissal(item) }
                         }
                     }
                 }
