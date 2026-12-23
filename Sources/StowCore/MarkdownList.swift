@@ -39,7 +39,7 @@ public enum MarkdownList {
     }
 
     /// Indent, marker, and the spacing before the item's text.
-    private static let itemPattern = regex(#"^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)"#)
+    private static let itemPattern = regex(#"^([ \t]*)([-*+•]|\d{1,9}[.)])([ \t]+)"#)
     /// A thematic break such as `- - -`, which isn't a list.
     private static let breakPattern = regex(#"^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$"#)
 }
