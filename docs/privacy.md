@@ -38,6 +38,10 @@ Authenticate with `gh` outside Stow. Stow invokes the CLI directly, does not ext
 
 The app is not sandboxed because it launches the external CLI. Bundled accessories are trusted in-process code; the SDK is not a permission boundary. Module configuration is opaque data and may contain private values. See [provider trust](providers.md#portability-and-trust).
 
+## Secure notes
+
+A secure note keeps its secret in the login Keychain as a generic password for that note, never synced. The note's Markdown file stays empty; the state file, backups, and exports hold only its title and expiry, and Markdown export leaves secure notes out. The secret shows only when you click it. Copy marks the clipboard as concealed, so clipboard managers that follow that convention skip it, and clears it after a minute unless something else was copied. Deleting the note, or its expiry, removes the Keychain item. A profile moved to the Trash keeps its Keychain items, so restoring it brings them back. Unsigned builds change identity with each version, so macOS may ask again for Keychain access after an update. Runs with synthetic state and the demo keep secrets in memory only.
+
 ## Backup and recovery
 
 Backups are per profile. Use a profile's Settings → **Save backup…** for a portable `.stowbackup` containing that profile's notes and complete setup; it never holds the profile list or another profile. Note exports and full backups synchronize live edits first and are refused if synchronization fails. A full backup is plaintext and can include private cached PRs, account identifiers, and sensitive module configuration. It omits the `gh` location chosen on this Mac, a restore keeps this Mac's GitHub settings, and restored accessories start turned off. Markdown exports and appearance configs serve different purposes; see [notes, configs, and backups](portability.md).
