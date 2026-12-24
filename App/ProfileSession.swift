@@ -159,6 +159,27 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// A new note in its own window, ready for typing.
+    func newQuickNote() {
+        guard !isStopped, board != nil else { return }
+        // A profile still loading or needing recovery shows its board, which says why, instead of a note it can't save.
+        guard store.isLoaded, !store.storageNeedsRecovery else { return showBoard() }
+        reveal()
+        store.detachNote(store.addNote())
+    }
+
+    /// Shows a note: its own window when it has one, otherwise on the board with the cursor in it.
+    func openNote(_ id: UUID) {
+        guard let note = store.note(id) else { return }
+        if note.isDetached {
+            reveal()
+            showNote(id)
+        } else {
+            showBoard()
+            store.requestFocus(id)
+        }
+    }
+
     func showNote(_ id: UUID) {
         guard let panel = notePanel(id) else { return }
         panel.makeKeyAndOrderFront(nil)

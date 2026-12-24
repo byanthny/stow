@@ -47,9 +47,7 @@ struct NoteView: View {
                     .font(theme.font(size: 10, weight: .medium)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                headerButton("folder", "Show Markdown file", "note.showFile") {
-                    DataTransferActions.showNoteFile(note.value, store: store)
-                }
+                NoteColorMenu(store: store, note: note, detached: detached)
                 headerButton("square.and.arrow.up", "Export Markdown…", "note.export") {
                     DataTransferActions.exportNote(note.value, store: store)
                 }
@@ -109,6 +107,7 @@ struct NoteView: View {
                     get: { note.markdown },
                     set: { store.edit(note, markdown: $0) }), shouldFocus: store.focusNoteID == note.id,
                 focusRequestID: store.focusRequestID, appearance: theme.settings,
+                showsChecklists: store.showsChecklists,
                 fitsText: detached ? nil : 104...(isEditing ? max(176, editorHeightLimit) : 176),
                 onEditingChange: { editing in
                     isEditing = editing
@@ -121,7 +120,7 @@ struct NoteView: View {
         }
         // Detached notes take the board's background.
         .background(
-            detached ? StowColor.stowBackground : .stowNote, in: RoundedRectangle(cornerRadius: detached ? 0 : 9)
+            theme.noteBackground(note.color, detached: detached), in: RoundedRectangle(cornerRadius: detached ? 0 : 9)
         )
         .overlay { if !detached { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) } }
         .preferredColorScheme(theme.colorScheme)
@@ -155,8 +154,8 @@ struct NoteView: View {
     }
 }
 
-/// The ⋯ menu, built as it opens: links, moves within Notes, and the sample accessory once it is on in Settings or
-/// already on for this note.
+/// The ⋯ menu, built as it opens: links, the Markdown file, moves within Notes, and the sample accessory once it
+/// is on in Settings or already on for this note.
 private struct NoteActionsMenu: View {
     let store: AppStore
     let note: NoteModel
@@ -185,7 +184,10 @@ private struct NoteActionsMenu: View {
         case .web, .moduleItem: links.append(.init(title: "Remove link") { store.setLink(id, to: nil) })
         }
         if note.link?.url != nil { links.append(.init(title: "Copy with link") { store.copyWithLink(id) }) }
-        var sections = [links]
+        let value = note.value
+        var sections = [
+            links, [.init(title: "Show Markdown file") { DataTransferActions.showNoteFile(value, store: store) }],
+        ]
         let listed = store.visibleNotes.map(\.id)
         if !detached, let index = listed.firstIndex(of: id), listed.count > 1 {
             var moves: [PullDownMenu.Item] = []
@@ -202,6 +204,35 @@ private struct NoteActionsMenu: View {
             sections.append([.init(title: title) { store.toggleSample(noteID: id) }])
         }
         return sections
+    }
+}
+
+/// The color button: a row of swatches, built as it opens.
+private struct NoteColorMenu: View {
+    let store: AppStore
+    let note: NoteModel
+    let detached: Bool
+    @Environment(\.stowTheme) private var theme
+
+    var body: some View {
+        PullDownMenu(
+            symbol: "paintpalette", provider: sections, label: "Note color", identifier: "note.color",
+            value: note.color?.title ?? "None", tint: theme.color(.muted), symbolSize: detached ? 13 : 9,
+            symbolWeight: detached ? .regular : .medium
+        ).fixedSize()
+    }
+
+    private func sections() -> [[PullDownMenu.Item]] {
+        let id = note.id
+        let current = note.color
+        let swatches: [PullDownMenu.Item] =
+            [.init(title: "None", state: current == nil ? .on : .off) { store.setColor(id, to: nil) }]
+            + NoteColor.allCases.map { color in
+                PullDownMenu.Item(title: color.title, state: current == color ? .on : .off, swatch: color.swatch) {
+                    store.setColor(id, to: color)
+                }
+            }
+        return [[.init(title: "Color", submenu: swatches, isPalette: true)]]
     }
 }
 
@@ -250,7 +281,7 @@ struct DetachedNoteLauncher: View {
                 Text("Open").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(.stowNote, in: RoundedRectangle(cornerRadius: 9))
+            .background(theme.noteBackground(note.color), in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
             .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("Open detached note")
@@ -293,6 +324,8 @@ struct CollapsedNoteRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // Ticked and total task-list items, while checklists are on.
+        let progress = store.showsChecklists ? Checklist.progress(in: note.markdown) : nil
         HStack(spacing: 8) {
             Button {
                 withAnimation(Motion.animation(reduceMotion: reduceMotion)) { store.toggleNoteExpanded(note.id) }
@@ -303,6 +336,7 @@ struct CollapsedNoteRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
                         HStack(spacing: 6) {
+                            if let progress { Text("\(progress.done) of \(progress.total)") }
                             if let link = note.link { Text(verbatim: link.label) }
                             MinuteAge(clock: store.clock) { now in
                                 Text("Edited \(note.updatedAt.shortAge(relativeTo: now))")
@@ -319,7 +353,7 @@ struct CollapsedNoteRow: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(.stowNote, in: RoundedRectangle(cornerRadius: 9))
+        .background(theme.noteBackground(note.color), in: RoundedRectangle(cornerRadius: 9))
         .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
     }
 }

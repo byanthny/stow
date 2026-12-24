@@ -11,6 +11,12 @@ extension AppStore {
         return true
     }
 
+    func setShowsChecklists(_ shows: Bool) {
+        guard shows != showsChecklists else { return }
+        showsChecklists = shows
+        changed()
+    }
+
     func toggleBoardAlwaysOnTop() {
         base.boardAlwaysOnTop.toggle()
         onBoardLevelChange?()
