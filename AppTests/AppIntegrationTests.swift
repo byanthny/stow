@@ -72,6 +72,72 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertEqual(keychains.stores.count, 1)
     }
 
+    func testMakingANoteSecureMovesItsTextToTheKeychainAndBack() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        let text = "synthetic-text-\(UUID().uuidString)"
+        let id = store.addNote(text)
+        var saved = await store.flush()
+        XCTAssertTrue(saved)
+        let file = store.notesDirectory.appendingPathComponent("\(id.uuidString).md")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), text)
+
+        XCTAssertTrue(store.makeSecure(id, title: "Synthetic title", expiry: .never))
+        XCTAssertEqual(store.note(id)?.markdown, "")
+        XCTAssertEqual(store.secret(of: id), .found(text))
+        saved = await store.flush()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(try Data(contentsOf: file), Data(), "The note's file is emptied")
+        XCTAssertNil(try StowBackup.encode(store.snapshot()).range(of: Data(text.utf8)))
+
+        let plain = await store.makePlain(id)
+        XCTAssertTrue(plain)
+        XCTAssertNil(store.note(id)?.secure)
+        XCTAssertEqual(store.note(id)?.markdown, text)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), text, "Saved before the secret goes")
+        XCTAssertTrue(secrets.ids.isEmpty)
+    }
+
+    func testAFailedKeychainWriteLeavesTheNoteAsItWas() async throws {
+        struct Refusing: SecretStore {
+            struct Refused: Error {}
+            func secret(for id: UUID) throws -> String? { nil }
+            func setSecret(_ secret: String, for id: UUID) throws { throw Refused() }
+            func removeSecret(for id: UUID) throws {}
+        }
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: Refusing())
+        let id = store.addNote("Synthetic text")
+        XCTAssertFalse(store.makeSecure(id, title: "Synthetic", expiry: .never))
+        XCTAssertEqual(store.note(id)?.markdown, "Synthetic text")
+        XCTAssertNil(store.note(id)?.secure)
+        XCTAssertNotNil(store.noteFileMessage)
+        XCTAssertFalse(store.makeSecure(store.addNote(""), title: "Empty", expiry: .never), "An empty note has no secret")
+        let plain = await store.makePlain(id)
+        XCTAssertFalse(plain, "Only a secure note can be made plain")
+    }
+
+    func testHiddenPreviewsKeepTitlesOutOfWindowsAndTheMenuBar() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
+        let note = try XCTUnwrap(store.note(store.addNote("# Synthetic title")))
+        XCTAssertEqual(store.shownTitle(note), "Synthetic title")
+        store.setHidesNotePreviews(true)
+        XCTAssertEqual(store.shownTitle(note), "Note")
+        XCTAssertEqual(store.windowTitle(of: note, profileName: "Work"), "Note — Work")
+        XCTAssertTrue(store.snapshot().hidesNotePreviews)
+        store.setSecureNotesEnabled(true)
+        XCTAssertTrue(store.snapshot().secureNotesEnabled)
+    }
+
     func testExpiredSecureNotesGoWithTheirSecrets() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

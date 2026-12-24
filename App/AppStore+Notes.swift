@@ -37,6 +37,43 @@ extension AppStore {
         return note.id
     }
 
+    /// Makes a note secure: its text becomes the secret, saved to the Keychain before the note changes, so a failed
+    /// write leaves the note as it was. The note's file is emptied on the next save.
+    @discardableResult func makeSecure(_ id: UUID, title: String, expiry: SecureNoteExpiry) -> Bool {
+        guard let note = note(id), note.secure == nil, !note.markdown.isEmpty else { return false }
+        if base.secretScope == nil { base.secretScope = UUID() }
+        do { try secrets.setSecret(note.markdown, for: id) } catch {
+            noteFileMessage = "The note couldn’t be saved to the Keychain, so it stays as it was."
+            return false
+        }
+        if draftNoteID == id { draftNoteID = nil }
+        let now = Date.now
+        note.secure = SecureNote(title: title, expiresAt: expiry.expiry(from: now))
+        note.markdown = ""
+        note.updatedAt = now
+        changed()
+        return true
+    }
+
+    /// Makes a secure note plain again: its secret becomes the note's text, and leaves the Keychain only once that
+    /// text is saved.
+    @discardableResult func makePlain(_ id: UUID) async -> Bool {
+        guard let note = note(id), note.secure != nil, case .found(let secret) = secret(of: id) else {
+            noteFileMessage = "The secret couldn’t be read from the Keychain, so the note stays secure."
+            return false
+        }
+        note.secure = nil
+        note.markdown = secret
+        note.updatedAt = .now
+        changed()
+        guard await flush() else { return true }
+        do { try secrets.removeSecret(for: id) } catch {
+            noteFileMessage = "The note is plain now, but its old secret couldn’t be removed from the Keychain."
+        }
+        SecretClipboard.clear(noteID: id)
+        return true
+    }
+
     /// A secure note's secret. An expired note is deleted instead of read.
     func secret(of id: UUID) -> SecretLookup {
         guard let secure = note(id)?.secure else { return .missing }

@@ -390,6 +390,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         manager?.session(owning: window)?.windowDidMove(notification)
     }
 
+    /// New secure note… shows only while the active profile has secure notes on.
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard item.action == #selector(newSecureNote) else { return true }
+        let enabled = manager?.activeSession?.store.secureNotesEnabled == true
+        item.isHidden = !enabled
+        return enabled
+    }
+
     @objc func showBoard() { manager?.activeSession?.showBoard() }
     @objc func newNote() {
         guard let session = manager?.activeSession else { return }
@@ -397,7 +405,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         session.store.addNote()
     }
     @objc func newSecureNote() {
-        guard let session = manager?.activeSession else { return }
+        guard let session = manager?.activeSession, session.store.secureNotesEnabled else { return }
         session.showBoard()
         // A profile still loading or needing recovery shows its board, which says why.
         guard session.store.isLoaded, !session.store.storageNeedsRecovery, !session.store.isRestoringBackup else {

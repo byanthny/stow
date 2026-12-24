@@ -86,6 +86,9 @@ final class AppStore {
     @ObservationIgnored var boardFrame: WindowFrame?
     /// Kept out of `base` so note views follow it without redrawing when anything else changes.
     var showsChecklists = true
+    /// Kept out of `base` like `showsChecklists`.
+    var secureNotesEnabled = false
+    var hidesNotePreviews = false
     var isLoaded = false
     var isRefreshing = false
     var saveError: String?
@@ -126,6 +129,8 @@ final class AppStore {
     var onDelete: ((UUID) -> Void)?
     var onAppearanceChange: (() -> Void)?
     var onBoardLevelChange: (() -> Void)?
+    /// Retitles note windows after Hide note previews changes.
+    var onPreviewsChange: (() -> Void)?
     var onRestoreWindows: (() -> Void)?
     var notesDirectory: URL
     var noteFileMessage: String?
@@ -258,6 +263,8 @@ final class AppStore {
         state.notes = notes.map(\.value)
         state.boardFrame = boardFrame
         state.showsChecklists = showsChecklists
+        state.secureNotesEnabled = secureNotesEnabled
+        state.hidesNotePreviews = hidesNotePreviews
         return state
     }
 
@@ -271,10 +278,14 @@ final class AppStore {
         }
         boardFrame = state.boardFrame
         showsChecklists = state.showsChecklists
+        secureNotesEnabled = state.secureNotesEnabled
+        hidesNotePreviews = state.hidesNotePreviews
         var rest = state
         rest.notes = []
         rest.boardFrame = nil
         rest.showsChecklists = true
+        rest.secureNotesEnabled = false
+        rest.hidesNotePreviews = false
         base = rest
     }
 

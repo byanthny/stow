@@ -119,7 +119,7 @@ struct NoteView: View {
         .preferredColorScheme(theme.colorScheme)
         .disabled(store.isRestoringBackup)
         .background {
-            if detached { WindowTitle(title: note.windowTitle(profileName: identity?.name)) }
+            if detached { WindowTitle(title: store.windowTitle(of: note, profileName: identity?.name)) }
         }
     }
 
@@ -141,6 +141,14 @@ struct NoteView: View {
             }
         )
         .frame(minHeight: detached ? 120 : nil, maxHeight: detached ? .infinity : nil)
+        .overlay(alignment: .topLeading) {
+            // An empty note says so, instead of showing a blank card.
+            if note.markdown.isEmpty {
+                Text("Empty note").font(.system(size: CGFloat(theme.settings.editorFontSize)))
+                    .foregroundStyle(.stowMuted).padding(.leading, 9).padding(.top, 8)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .padding(.horizontal, 8)
     }
 
@@ -211,6 +219,18 @@ private struct NoteActionsMenu: View {
         if note.secure == nil {
             sections.append([.init(title: "Show Markdown file") { DataTransferActions.showNoteFile(value, store: store) }])
         }
+        if note.secure != nil {
+            sections.append([.init(title: "Make plain note…") { confirmMakePlain(appearance: appearance) }])
+        } else if store.secureNotesEnabled, !note.markdown.allSatisfy(\.isWhitespace) {
+            sections.append([
+                .init(title: "Make secure…") {
+                    let title = store.hidesNotePreviews ? "" : note.boardTitle
+                    guard let answer = SecureNotePrompt.run(appearance: appearance, title: title, asksSecret: false)
+                    else { return }
+                    store.makeSecure(id, title: answer.title, expiry: answer.expiry)
+                }
+            ])
+        }
         let listed = store.visibleNotes.map(\.id)
         if !detached, let index = listed.firstIndex(of: id), listed.count > 1 {
             var moves: [PullDownMenu.Item] = []
@@ -259,6 +279,29 @@ private struct NoteColorMenu: View {
     }
 }
 
+extension NoteActionsMenu {
+    /// Make plain note…: its secret becomes the note's text, in its Markdown file and in backups.
+    func confirmMakePlain(appearance: NSAppearance?) {
+        let choice = StowAlert.run(
+            "Make “\(note.boardTitle)” a plain note?",
+            "Its secret becomes the note’s text, saved in its Markdown file and in backups, and leaves the Keychain.",
+            buttons: ["Make plain", "Cancel"], appearance: appearance)
+        guard choice == 0 else { return }
+        let id = note.id
+        Task { await store.makePlain(id) }
+    }
+}
+
+/// Blurs what a note row says while previews are hidden, until the pointer rests on it.
+struct HiddenPreview: ViewModifier {
+    let isHidden: Bool
+    @State private var isHovering = false
+
+    func body(content: Content) -> some View {
+        content.blur(radius: isHidden && !isHovering ? 5 : 0).onHover { isHovering = $0 }
+    }
+}
+
 /// Add link…: asks for a web address or a pull request link, and says why an address can't be used.
 enum AddLinkPrompt {
     /// Asks until the person enters a usable address or cancels. Returns nil when cancelled.
@@ -285,6 +328,8 @@ enum AddLinkPrompt {
 struct DetachedNoteLauncher: View {
     let note: NoteModel
     let clock: MinuteClock
+    /// Settings → Board → Hide note previews.
+    var hidesPreview = false
     @Environment(\.stowTheme) private var theme
     var action: () -> Void
     var body: some View {
@@ -299,7 +344,7 @@ struct DetachedNoteLauncher: View {
                         if let link = note.link { Text(verbatim: link.label) }
                         MinuteAge(clock: clock) { now in Text("Edited \(note.updatedAt.shortAge(relativeTo: now))") }
                     }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
-                }
+                }.modifier(HiddenPreview(isHidden: hidesPreview))
                 Spacer(minLength: 0)
                 Text("Open").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
             }
@@ -307,7 +352,8 @@ struct DetachedNoteLauncher: View {
             .background(theme.noteBackground(note.color), in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(note.boardTitle).accessibilityHint("Shows the note's window")
+        }.buttonStyle(.plain).accessibilityLabel(hidesPreview ? "Note, preview hidden" : note.boardTitle)
+            .accessibilityHint("Shows the note's window")
     }
 }
 
@@ -315,10 +361,22 @@ struct DetachedNoteLauncher: View {
 struct NoteComposerRow: View {
     /// With no notes yet, the row also explains what the area is for.
     let isEmpty: Bool
+    /// Set while secure notes are on: a lock beside the row makes one.
+    var startSecure: (() -> Void)?
     var start: () -> Void
     @Environment(\.stowTheme) private var theme
 
     var body: some View {
+        HStack(spacing: 6) {
+            row
+            if let startSecure {
+                CardIconButton(
+                    symbol: "lock", label: "New secure note…", identifier: "notes.newSecure", action: startSecure)
+            }
+        }
+    }
+
+    private var row: some View {
         Button(action: start) {
             VStack(alignment: .leading, spacing: 4) {
                 if isEmpty {
@@ -365,12 +423,13 @@ struct CollapsedNoteRow: View {
                                 Text("Edited \(note.updatedAt.shortAge(relativeTo: now))")
                             }
                         }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
-                    }
+                    }.modifier(HiddenPreview(isHidden: store.hidesNotePreviews))
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(note.boardTitle).accessibilityHint("Opens the note")
+            .accessibilityLabel(store.hidesNotePreviews ? "Note, preview hidden" : note.boardTitle)
+            .accessibilityHint("Opens the note")
             CardIconButton(symbol: "arrow.up.right.square", label: "Detach note", identifier: "note.detach") {
                 store.detachNote(note.id)
             }

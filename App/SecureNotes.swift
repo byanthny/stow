@@ -102,9 +102,14 @@ enum SecureNotePrompt {
         var expiry: SecureNoteExpiry
     }
 
-    @MainActor static func run(appearance: NSAppearance?) -> Answer? {
-        let title = NSTextField(frame: NSRect(x: 0, y: 64, width: 260, height: 24))
-        title.placeholderString = "Title"
+    /// Asks for a title, a secret unless `asksSecret` is false (making an existing note secure), and the expiry.
+    @MainActor static func run(appearance: NSAppearance?, title initialTitle: String = "", asksSecret: Bool = true)
+        -> Answer?
+    {
+        let rows: CGFloat = asksSecret ? 3 : 2
+        let title = NSTextField(frame: NSRect(x: 0, y: (rows - 1) * 32, width: 260, height: 24))
+        title.stringValue = initialTitle
+        title.placeholderString = "Title, shown on the board"
         title.setAccessibilityLabel("Title")
         title.setAccessibilityIdentifier("secureNote.title")
         let secret = NSSecureTextField(frame: NSRect(x: 0, y: 32, width: 260, height: 24))
@@ -115,16 +120,19 @@ enum SecureNotePrompt {
         expiry.addItems(withTitles: SecureNoteExpiry.allCases.map { "Expires: \($0.title)" })
         expiry.selectItem(at: SecureNoteExpiry.allCases.firstIndex(of: .never) ?? 0)
         expiry.setAccessibilityLabel("Expires")
-        let fields = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 88))
-        for view in [title, secret, expiry] { fields.addSubview(view) }
+        let fields = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: rows * 32 - 8))
+        for view in asksSecret ? [title, secret, expiry] : [title, expiry] { fields.addSubview(view) }
+        let explanation =
+            asksSecret
+            ? "The secret is kept in your Keychain, never in the note’s file, backups, or exports."
+            : "Its text moves to your Keychain and its Markdown file is emptied. Backups made before now still hold the text."
         var problem: String?
         while true {
             let choice = StowAlert.run(
-                "New secure note",
-                problem ?? "The secret is kept in your Keychain, never in the note’s file, backups, or exports.",
-                buttons: ["Save", "Cancel"], accessory: fields, appearance: appearance)
+                asksSecret ? "New secure note" : "Make this note secure", problem ?? explanation,
+                buttons: [asksSecret ? "Save" : "Make secure", "Cancel"], accessory: fields, appearance: appearance)
             guard choice == 0 else { return nil }
-            guard !secret.stringValue.isEmpty else {
+            if asksSecret, secret.stringValue.isEmpty {
                 problem = "Enter the secret to keep."
                 continue
             }

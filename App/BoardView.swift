@@ -207,15 +207,16 @@ struct BoardView: View {
     private func notesSection(placing placed: BoardNotes) -> some View {
         let heading = NotesHeading(placed)
         let notes = placed.listed
+        let startSecure: (() -> Void)? = store.secureNotesEnabled ? { newSecureNote() } : nil
         return pinnedSection(
             "Notes", count: heading.count, detail: heading.detail, id: BoardLayout.Section.notes.rawValue,
             animatesOn: NoteRowsKey(ids: notes.map(\.id), draftID: store.draftNoteID)
         ) {
-            if let first = notes.first { NoteSummary(note: first) }
+            if let first = notes.first { NoteSummary(note: first, hidesPreview: store.hidesNotePreviews) }
         } content: {
             // Click and start typing; a started note that stays empty goes away again.
             if store.draftNoteID == nil {
-                NoteComposerRow(isEmpty: store.notes.isEmpty) { store.startNote() }
+                NoteComposerRow(isEmpty: store.notes.isEmpty, startSecure: startSecure) { store.startNote() }
             }
             ForEach(notes) { note in
                 // Folded and detached notes drag to a new place; an open note moves from its ⋯ menu.
@@ -246,7 +247,9 @@ struct BoardView: View {
     private func noteRow(_ note: NoteModel) -> some View {
         Group {
             if note.isDetached {
-                DetachedNoteLauncher(note: note, clock: store.clock) { store.detachNote(note.id) }
+                DetachedNoteLauncher(note: note, clock: store.clock, hidesPreview: store.hidesNotePreviews) {
+                    store.detachNote(note.id)
+                }
             } else if store.isNoteExpanded(note.id) {
                 // Leaves room for the pinned section header and the note's own header.
                 NoteView(store: store, note: note, editorHeightLimit: max(176, visibleHeight - 96)) {
@@ -354,6 +357,12 @@ struct BoardView: View {
             // A pinned header covers cards scrolling beneath it, even on a translucent board.
             .background { Rectangle().fill(.ultraThinMaterial).overlay(.stowBackground) }
         }
+    }
+
+    /// New secure note…, from the lock beside the Notes composer.
+    private func newSecureNote() {
+        guard let answer = SecureNotePrompt.run(appearance: theme.appKitAppearance) else { return }
+        store.addSecureNote(title: answer.title, secret: answer.secret, expiry: answer.expiry)
     }
 
     private func confirmRecovery() {
@@ -482,7 +491,8 @@ private struct SectionSummary: View {
 /// The collapsed Notes section's summary, the first listed note's title, so only this view reads its text.
 private struct NoteSummary: View {
     let note: NoteModel
-    var body: some View { SectionSummary(text: note.boardTitle) }
+    let hidesPreview: Bool
+    var body: some View { SectionSummary(text: hidesPreview ? "Previews hidden" : note.boardTitle) }
 }
 
 /// What the Notes header counts: the notes it lists, not those under cards, and how many linked notes an owner
