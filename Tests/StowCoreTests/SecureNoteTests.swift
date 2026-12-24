@@ -113,6 +113,24 @@ final class SecureNoteTests: XCTestCase {
         XCTAssertNil(decoded.secretScope, "An unreadable scope reads as none")
     }
 
+    func testTheSecureNotesAndHiddenPreviewSettingsStartOffAndReadLeniently() throws {
+        let state = AppState()
+        XCTAssertFalse(state.secureNotesEnabled)
+        XCTAssertFalse(state.hidesNotePreviews)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        XCTAssertNil(object["secureNotesEnabled"], "Nothing is written while off")
+        XCTAssertNil(object["hidesNotePreviews"])
+        var on = state
+        on.secureNotesEnabled = true
+        on.hidesNotePreviews = true
+        XCTAssertEqual(try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(on)), on)
+        object["secureNotesEnabled"] = "yes"
+        object["hidesNotePreviews"] = 1
+        let unreadable = try JSONDecoder().decode(AppState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertFalse(unreadable.secureNotesEnabled)
+        XCTAssertFalse(unreadable.hidesNotePreviews)
+    }
+
     func testTheMemoryStoreKeepsSecretsByNote() throws {
         let store = InMemorySecretStore()
         let id = UUID()
