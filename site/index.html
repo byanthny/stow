@@ -57,7 +57,7 @@
             View on GitHub
           </a>
         </div>
-        <p class="fine">Alpha · 0.6.0 · Free under GPL-3.0-or-later · No account needed</p>
+        <p class="fine">Alpha · 0.7.0 · Free under GPL-3.0-or-later · No account needed</p>
       </div>
 
       <figure class="demo">
@@ -139,7 +139,7 @@
             <button type="button" class="section-toggle" data-action="section" aria-expanded="true" aria-controls="notes-body" data-summary="notes-summary">
               <svg class="chev" aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
               Notes
-              <span class="count"><span data-notes-count>1</span><span class="sr-only"> notes</span></span>
+              <span class="count"><span data-notes-count>2</span><span class="sr-only"> notes</span></span>
             </button>
             <div class="notes-wrap" id="notes-body">
               <ul class="notes" role="list" data-notes>
@@ -161,6 +161,27 @@
 
 - keep the board quiet
 - bring the next action into view</textarea>
+                  </div>
+                </li>
+                <li class="note tint-yellow">
+                  <div class="note-row">
+                    <button type="button" class="note-toggle" data-action="note" aria-expanded="false" aria-controls="note-2-body">
+                      <svg class="chev" aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+                      <span class="note-label">
+                        <span class="note-title" id="note-2-title">Groceries</span>
+                        <span class="note-sub"><span data-progress>1 of 3</span> Edited 20m ago</span>
+                      </span>
+                    </button>
+                    <button type="button" class="icon-btn" data-action="pop" aria-label="Pop out note" aria-describedby="note-2-title">
+                      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
+                    </button>
+                  </div>
+                  <div class="note-body" id="note-2-body" hidden>
+                    <textarea class="note-input" aria-labelledby="note-2-title" rows="5">Groceries
+
+- [x] Coffee
+- [ ] Oat milk
+- [ ] Lemons</textarea>
                   </div>
                 </li>
               </ul>
@@ -218,9 +239,10 @@
         <li class="card">
           <svg class="card-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 12h7"/><path d="M9 16h5"/></svg>
           <h3>Notes are plain Markdown</h3>
-          <p>Every note is a <code>.md</code> file you can open in any editor. Markdown shows as you type, and the marks stay visible. Link one to any web page, and put Notes in your own order. Stow reloads outside changes and keeps both versions if they ever clash.</p>
+          <p>Every note is a <code>.md</code> file you can open in any editor. Markdown shows as you type, and the marks stay visible. Tick checklists with a click, give a note a color, or link it to any web page. Stow reloads outside changes and keeps both versions if they ever clash.</p>
           <pre class="code code-note" translate="no"><code><span class="tok-mark">#</span> <span class="tok-heading">Flaky upload test</span>
-Repro on a slow network:
+<span class="tok-mark">- [x]</span> Repro on a slow network
+<span class="tok-mark">- [ ]</span> Retry once on timeout
 
 <span class="tok-mark">```sh</span>
 npm test -- --grep upload
@@ -239,7 +261,7 @@ npm test -- --grep upload
         <li class="card">
           <svg class="card-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 18h12"/><path d="M20 18h0"/><circle cx="18" cy="18" r="2"/></svg>
           <h3>Your layout, your defaults</h3>
-          <p>Section order, cards per section, collapsed notes, even the header title. Every choice is a setting.</p>
+          <p>Section order, cards per section, collapsed notes, even the header title. Open at login, a menu bar item, and a quick-note shortcut that works from any app wait until you turn them on.</p>
         </li>
         <li class="card">
           <svg class="card-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-5-5-5"/><path d="M12 19h8"/></svg>
@@ -276,7 +298,7 @@ npm test -- --grep upload
           </div>
           <div class="card-part">
             <p>GitHub Actions builds each DMG from its release tag. To check yours, run this command, or compare it with its <code>.sha256</code> file. The <a href="https://github.com/byanthny/stow/blob/main/docs/install.md">installation guide</a> has the details.</p>
-            <pre class="code" translate="no" data-copy="Copy verify command"><code><span class="line">gh attestation verify Stow-0.6.0.dmg <span class="flag">--repo</span> byanthny/stow</span></code></pre>
+            <pre class="code" translate="no" data-copy="Copy verify command"><code><span class="line">gh attestation verify Stow-0.7.0.dmg <span class="flag">--repo</span> byanthny/stow</span></code></pre>
           </div>
         </article>
         <article class="card" aria-labelledby="build-title">

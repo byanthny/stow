@@ -6,7 +6,7 @@ Stow stores its local setup in `~/Library/Application Support/Stow/`. `state.jso
 
 ## Profiles
 
-The folder above is the first profile, named "Stow". Additional profiles live in `profiles/<UUID>/` inside it, each with its own `state.json`, notes, `.stow.lock`, and backups. A profile folder can hold an `identity.json` with its name, color, and optional icon. A small `profiles.json` index records profile order, which profiles were open at quit, display settings, and the [update check](#update-check) setting; it holds no notes, cards, or account data. A `.stow-app.lock` file lets only one Stow process run at a time, and each profile has its own lock.
+The folder above is the first profile, named "Stow". Additional profiles live in `profiles/<UUID>/` inside it, each with its own `state.json`, notes, `.stow.lock`, and backups. A profile folder can hold an `identity.json` with its name, color, and optional icon. A small `profiles.json` index records profile order, which profiles were open at quit, display settings, the [update check](#update-check) setting, and Settings → Desktop: whether the menu bar item shows and the quick-note shortcut; it holds no notes, cards, or account data. Open at login lives in macOS's Login Items, not in Stow's files. A `.stow-app.lock` file lets only one Stow process run at a time, and each profile has its own lock.
 
 Profiles organize work; they are not a security boundary. Every profile lives in the same macOS account, and anything with access to that account can read all of them. Profile names, and the title line of each detached note, appear in window titles, which apps with screen-recording or accessibility access can read.
 
