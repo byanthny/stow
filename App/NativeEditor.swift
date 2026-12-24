@@ -323,9 +323,16 @@ struct NativeEditor: NSViewRepresentable {
 
         /// Return on a list item starts the next one; Return on an empty one ends the list.
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)),
-                textView.selectedRange().length == 0, !textView.hasMarkedText(),
-                let action = MarkdownList.returnAction(in: textView.string, at: textView.selectedRange().location)
+            guard selector == #selector(NSResponder.insertNewline(_:)), textView.selectedRange().length == 0
+            else { return false }
+            if textView.hasMarkedText() {
+                // Marked text after the caret is an inline prediction, which Return drops; any other is being typed.
+                let marked = textView.markedRange()
+                guard marked.location == textView.selectedRange().location else { return false }
+                textView.inputContext?.discardMarkedText()
+                if textView.hasMarkedText() { textView.insertText("", replacementRange: textView.markedRange()) }
+            }
+            guard let action = MarkdownList.returnAction(in: textView.string, at: textView.selectedRange().location)
             else { return false }
             switch action {
             case .insert(let text): textView.insertText(text, replacementRange: textView.selectedRange())
@@ -496,6 +503,22 @@ final class NoteTextView: NSTextView {
             return
         }
         super.mouseDown(with: event)
+    }
+
+    /// Typing `]` to close a box writes a standard `- [ ] ` with its space, while checklists are on.
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        let typed = (string as? String) ?? (string as? NSAttributedString)?.string
+        let selection = selectedRange()
+        if showsChecklists, let typed, !hasMarkedText(), selection.length == 0,
+            replacementRange.location == NSNotFound || NSEqualRanges(replacementRange, selection),
+            let edit = Checklist.typingEdit(in: self.string, at: selection.location, typing: typed)
+        {
+            if !edit.replacement.isEmpty || edit.range.length > 0 {
+                super.insertText(edit.replacement, replacementRange: edit.range)
+            }
+            return
+        }
+        super.insertText(string, replacementRange: replacementRange)
     }
 
     /// The task-list box whose brackets lie under `point`, in this view's coordinates.
