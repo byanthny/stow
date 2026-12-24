@@ -5,7 +5,8 @@ Work through this queue in order. These are future tasks, not authorization to p
 ## Next
 
 - [ ] Group pull requests by repository in each section, as the board already can by organization: Settings → Board → Group by repository, off by default.
-- [ ] Secure notes: a title on the board, the secret in the login Keychain and masked until shown, Copy that clears the clipboard after a minute, and an optional expiry. The secret never reaches the note's file, the state file, a backup, or an export.
+- [ ] Secure notes, off until turned on in Settings: a title on the board, the secret in the login Keychain and masked until shown, Copy that clears the clipboard after a minute, and an optional expiry. Make one from the lock beside the Notes composer, or turn a note secure and back from its ⋯ menu. The secret never reaches the note's file, the state file, a backup, or an export.
+- [ ] Hide note previews, off by default: folded notes blur on the board until the pointer rests on one, and note text stays out of window titles and the menu bar.
 - [x] Give a note one of six colors from the palette button in its header. The color mixes into the theme only as far as the text stays readable, on the board and in the note's own window (0.7.0, 2026-12-14).
 - [x] Checklists in notes, on until you turn them off: task-list lines show as boxes to click, `[]` at a line start becomes `- [ ] `, Return continues task lists, bullets, and numbered lists, **Edit → Checklist** and **Mark as checked** work from the keyboard, and a folded note shows how many items are done (0.7.0, 2026-12-14).
 - [x] Settings → Desktop, each off by default: open at login, a menu bar item with New note, Show board, and recent notes, and a quick-note shortcut that opens a note in its own window from any app (0.7.0, 2026-12-14).
