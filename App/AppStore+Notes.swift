@@ -66,6 +66,7 @@ extension AppStore {
         note.markdown = secret
         note.updatedAt = .now
         changed()
+        SecretClipboard.clear(noteID: id)
         guard await flush() else { return true }
         do { try secrets.removeSecret(for: id) } catch {
             noteFileMessage = "The note is plain now, but its old secret couldn’t be removed from the Keychain."

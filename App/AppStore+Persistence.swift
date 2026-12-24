@@ -112,7 +112,7 @@ extension AppStore {
         for incoming in result.state.notes {
             if let note = note(incoming.id) {
                 guard let original = previous[incoming.id] else { continue }
-                if note.markdown == original.markdown {
+                if note.markdown == original.markdown, note.secure == nil {
                     if incoming.markdown != original.markdown {
                         note.markdown = incoming.markdown
                         note.updatedAt = incoming.updatedAt

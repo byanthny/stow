@@ -224,7 +224,7 @@ private struct NoteActionsMenu: View {
         } else if store.secureNotesEnabled, !note.markdown.allSatisfy(\.isWhitespace) {
             sections.append([
                 .init(title: "Make secure…") {
-                    let title = store.hidesNotePreviews ? "" : note.boardTitle
+                    let title = store.hidesNotePreviews ? "" : note.value.secureTitleSuggestion
                     guard let answer = SecureNotePrompt.run(appearance: appearance, title: title, asksSecret: false)
                     else { return }
                     store.makeSecure(id, title: answer.title, expiry: answer.expiry)
