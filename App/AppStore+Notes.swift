@@ -21,9 +21,13 @@ extension AppStore {
     }
 
     /// Saves the secret first, so a note is made only once its secret is safe. Returns nil when that fails.
-    @discardableResult func addSecureNote(title: String, secret: String, expiry: SecureNoteExpiry) -> UUID? {
+    /// `expiresAt`, when given, replaces the date `expiry` would set.
+    @discardableResult func addSecureNote(
+        title: String, secret: String, expiry: SecureNoteExpiry, expiresAt: Date? = nil
+    ) -> UUID? {
         let now = Date.now
-        let note = Note(secure: SecureNote(title: title, expiresAt: expiry.expiry(from: now)), createdAt: now, updatedAt: now)
+        let expires = expiresAt ?? expiry.expiry(from: now)
+        let note = Note(secure: SecureNote(title: title, expiresAt: expires), createdAt: now, updatedAt: now)
         // The first secure note names the profile's secrets, and the name is saved with it.
         if base.secretScope == nil { base.secretScope = UUID() }
         do { try secrets.setSecret(secret, for: note.id) } catch {

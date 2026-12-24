@@ -120,7 +120,9 @@ extension AppStore {
                 } else if incoming.markdown != original.markdown, incoming.markdown != note.markdown {
                     // Text written outside while the note turned secure is kept as a secure note of its own.
                     if note.secure != nil,
-                        addSecureNote(title: "Outside edit", secret: incoming.markdown, expiry: .never) != nil
+                        addSecureNote(
+                            title: "Outside edit", secret: incoming.markdown, expiry: .never,
+                            expiresAt: note.secure?.expiresAt) != nil
                     {
                         noteFileMessage = "A note changed outside Stow as it turned secure. Its outside text is a secure note too."
                         continue
