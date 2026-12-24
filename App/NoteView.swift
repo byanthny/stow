@@ -48,11 +48,9 @@ struct NoteView: View {
                     .font(theme.font(size: 10, weight: .medium)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                // A secure note has no Markdown worth showing or exporting.
+                NoteColorMenu(store: store, note: note, detached: detached)
+                // A secure note has no Markdown worth exporting.
                 if note.secure == nil {
-                    headerButton("folder", "Show Markdown file", "note.showFile") {
-                        DataTransferActions.showNoteFile(note.value, store: store)
-                    }
                     headerButton("square.and.arrow.up", "Export Markdown…", "note.export") {
                         DataTransferActions.exportNote(note.value, store: store)
                     }
@@ -174,8 +172,8 @@ struct NoteView: View {
     }
 }
 
-/// The ⋯ menu, built as it opens: links, moves within Notes, and the sample accessory once it is on in Settings or
-/// already on for this note.
+/// The ⋯ menu, built as it opens: links, the Markdown file, moves within Notes, and the sample accessory once it
+/// is on in Settings or already on for this note.
 private struct NoteActionsMenu: View {
     let store: AppStore
     let note: NoteModel
@@ -207,15 +205,12 @@ private struct NoteActionsMenu: View {
             }
             if note.link?.url != nil { links.append(.init(title: "Copy with link") { store.copyWithLink(id) }) }
         }
-        let current = note.color
-        let colors: [PullDownMenu.Item] =
-            [.init(title: "None", state: current == nil ? .on : .off) { store.setColor(id, to: nil) }]
-            + NoteColor.allCases.map { color in
-                PullDownMenu.Item(title: color.title, state: current == color ? .on : .off, swatch: color.swatch) {
-                    store.setColor(id, to: color)
-                }
-            }
-        var sections = (links.isEmpty ? [] : [links]) + [[.init(title: "Color", submenu: colors, isPalette: true)]]
+        let value = note.value
+        var sections = links.isEmpty ? [] : [links]
+        // A secure note has no Markdown file worth showing.
+        if note.secure == nil {
+            sections.append([.init(title: "Show Markdown file") { DataTransferActions.showNoteFile(value, store: store) }])
+        }
         let listed = store.visibleNotes.map(\.id)
         if !detached, let index = listed.firstIndex(of: id), listed.count > 1 {
             var moves: [PullDownMenu.Item] = []
@@ -232,6 +227,35 @@ private struct NoteActionsMenu: View {
             sections.append([.init(title: title) { store.toggleSample(noteID: id) }])
         }
         return sections
+    }
+}
+
+/// The color button: a row of swatches, built as it opens.
+private struct NoteColorMenu: View {
+    let store: AppStore
+    let note: NoteModel
+    let detached: Bool
+    @Environment(\.stowTheme) private var theme
+
+    var body: some View {
+        PullDownMenu(
+            symbol: "paintpalette", provider: sections, label: "Note color", identifier: "note.color",
+            value: note.color?.title ?? "None", tint: theme.color(.muted), symbolSize: detached ? 13 : 9,
+            symbolWeight: detached ? .regular : .medium
+        ).fixedSize()
+    }
+
+    private func sections() -> [[PullDownMenu.Item]] {
+        let id = note.id
+        let current = note.color
+        let swatches: [PullDownMenu.Item] =
+            [.init(title: "None", state: current == nil ? .on : .off) { store.setColor(id, to: nil) }]
+            + NoteColor.allCases.map { color in
+                PullDownMenu.Item(title: color.title, state: current == color ? .on : .off, swatch: color.swatch) {
+                    store.setColor(id, to: color)
+                }
+            }
+        return [[.init(title: "Color", submenu: swatches, isPalette: true)]]
     }
 }
 
