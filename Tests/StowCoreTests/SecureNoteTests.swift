@@ -136,6 +136,9 @@ final class SecureNoteTests: XCTestCase {
         XCTAssertEqual(Note(markdown: "hunter2").secureTitleSuggestion, "", "A lone line may be the secret")
         XCTAssertEqual(Note(markdown: "hunter2\nmore").secureTitleSuggestion, "", "Not a heading")
         XCTAssertEqual(Note(markdown: "# hunter2").secureTitleSuggestion, "", "A heading alone may be the secret")
+        XCTAssertEqual(Note(markdown: "#hunter2\nmore").secureTitleSuggestion, "", "Not a heading without a space")
+        XCTAssertEqual(Note(markdown: "## Wi-Fi\r\npassword").secureTitleSuggestion, "Wi-Fi", "CRLF lines")
+        XCTAssertEqual(Note(markdown: "####### Seven\nmore").secureTitleSuggestion, "")
     }
 
     func testTextAdoptedFromOutsideNeverComesBackAfterTheNoteBecomesSecure() async throws {

@@ -118,6 +118,13 @@ extension AppStore {
                         note.updatedAt = incoming.updatedAt
                     }
                 } else if incoming.markdown != original.markdown, incoming.markdown != note.markdown {
+                    // Text written outside while the note turned secure is kept as a secure note of its own.
+                    if note.secure != nil,
+                        addSecureNote(title: "Outside edit", secret: incoming.markdown, expiry: .never) != nil
+                    {
+                        noteFileMessage = "A note changed outside Stow as it turned secure. Its outside text is a secure note too."
+                        continue
+                    }
                     let preserved = Note(markdown: incoming.markdown, link: incoming.link)
                     notes.append(NoteModel(preserved))
                     conflictNoteIDs.insert(preserved.id)
