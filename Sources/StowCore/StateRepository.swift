@@ -247,6 +247,8 @@ public actor StateRepository {
         for var note in candidates {
             let originalLocal = Data(note.markdown.utf8)
             var local = originalLocal
+            // Text adopted into a note that has since become secure is its secret now, so it isn't kept as a copy.
+            if note.secure != nil { pendingAdoptions.removeValue(forKey: note.id) }
             let priorAdoption = pendingAdoptions[note.id]
             if let adoption = priorAdoption {
                 if local == Data(adoption.note.markdown.utf8) {

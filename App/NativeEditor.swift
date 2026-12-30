@@ -262,6 +262,11 @@ struct NativeEditor: NSViewRepresentable {
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
         coordinator.stopWatchingClicks()
         NotificationCenter.default.removeObserver(coordinator)
+        // An editor that's gone takes its undo history with it, such as text just made secure.
+        if let editor = scroll.documentView as? NSTextView, let undo = editor.undoManager {
+            undo.removeAllActions(withTarget: editor)
+            if let storage = editor.textStorage { undo.removeAllActions(withTarget: storage) }
+        }
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {

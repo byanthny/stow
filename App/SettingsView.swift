@@ -185,6 +185,16 @@ private struct BoardSettingsView: View {
                 isOn: Binding(get: { store.showsChecklists }, set: { store.setShowsChecklists($0) }))
             Text("Lines like - [ ] show a box to click. ⇧⌘L makes lines into items; ⇧⌘U ticks them.")
                 .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SettingsToggle(
+                "Secure notes", identifier: "board.secureNotes",
+                isOn: Binding(get: { store.secureNotesEnabled }, set: { store.setSecureNotesEnabled($0) }))
+            Text("A secure note hides its own text, such as a password, until you click it, and keeps that text in your Keychain instead of its file. Make one with the lock beside the Notes composer or File → New secure note…, or hide a note’s text with Make secure… in its ⋯ menu. Secure notes you already have stay either way.")
+                .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SettingsToggle(
+                "Hide note previews", identifier: "board.hidesNotePreviews",
+                isOn: Binding(get: { store.hidesNotePreviews }, set: { store.setHidesNotePreviews($0) }))
+            Text("Blurs folded notes on the board until the pointer rests on one, and leaves note text out of window titles and the menu bar.")
+                .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("Organizations").font(theme.font(size: 11)).foregroundStyle(.secondary)
             Text("The GitHub organization or user each repository belongs to.")
                 .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

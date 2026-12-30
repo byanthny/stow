@@ -104,6 +104,9 @@ final class SecureNoteTests: XCTestCase {
         incoming.secretScope = UUID()
         XCTAssertEqual(incoming.keepingMachineLocalSettings(from: local).secretScope, local.secretScope)
         XCTAssertNil(incoming.preparedForArrival().secretScope, "A profile new to this Mac names its own secrets")
+        XCTAssertEqual(
+            local.preparedForArrival(keepingSecretScope: true).secretScope, local.secretScope,
+            "A profile put back finds its secrets again")
         let backup = try StowBackup.decode(StowBackup.encode(local))
         XCTAssertNil(backup.secretScope, "Backups don't carry it")
         let encoder = JSONEncoder()
@@ -111,6 +114,58 @@ final class SecureNoteTests: XCTestCase {
         object["secretScope"] = "not an id"
         let decoded = try JSONDecoder().decode(AppState.self, from: JSONSerialization.data(withJSONObject: object))
         XCTAssertNil(decoded.secretScope, "An unreadable scope reads as none")
+    }
+
+    func testTheSecureNotesAndHiddenPreviewSettingsStartOffAndReadLeniently() throws {
+        let state = AppState()
+        XCTAssertFalse(state.secureNotesEnabled)
+        XCTAssertFalse(state.hidesNotePreviews)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        XCTAssertNil(object["secureNotesEnabled"], "Nothing is written while off")
+        XCTAssertNil(object["hidesNotePreviews"])
+        var on = state
+        on.secureNotesEnabled = true
+        on.hidesNotePreviews = true
+        XCTAssertEqual(try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(on)), on)
+        object["secureNotesEnabled"] = "yes"
+        object["hidesNotePreviews"] = 1
+        let unreadable = try JSONDecoder().decode(AppState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertFalse(unreadable.secureNotesEnabled)
+        XCTAssertFalse(unreadable.hidesNotePreviews)
+    }
+
+    func testOnlyAHeadingWithMoreBelowIsOfferedAsATitle() {
+        XCTAssertEqual(Note(markdown: "# Router\n\nhunter2").secureTitleSuggestion, "Router")
+        XCTAssertEqual(Note(markdown: "hunter2").secureTitleSuggestion, "", "A lone line may be the secret")
+        XCTAssertEqual(Note(markdown: "hunter2\nmore").secureTitleSuggestion, "", "Not a heading")
+        XCTAssertEqual(Note(markdown: "# hunter2").secureTitleSuggestion, "", "A heading alone may be the secret")
+        XCTAssertEqual(Note(markdown: "#hunter2\nmore").secureTitleSuggestion, "", "Not a heading without a space")
+        XCTAssertEqual(Note(markdown: "## Wi-Fi\r\npassword").secureTitleSuggestion, "Wi-Fi", "CRLF lines")
+        XCTAssertEqual(Note(markdown: "####### Seven\nmore").secureTitleSuggestion, "")
+    }
+
+    func testTextAdoptedFromOutsideNeverComesBackAfterTheNoteBecomesSecure() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("StowSecureNoteTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = StateRepository(url: root.appendingPathComponent("state.json"))
+        var state = try await repository.load()
+        let note = Note(markdown: "Plain text")
+        state.notes = [note]
+        try await repository.save(state)
+        let outside = "synthetic-outside-\(UUID().uuidString)"
+        try Data(outside.utf8).write(to: await repository.noteFileURL(id: note.id), options: .atomic)
+        let adopted = try await repository.saveMerging(state)
+        XCTAssertEqual(adopted.state.notes.first?.markdown, outside, "The outside edit is adopted")
+
+        // The note becomes secure before the app takes in the adopted text.
+        state.notes[0].secure = SecureNote(title: "Synthetic")
+        state.notes[0].markdown = ""
+        let result = try await repository.saveMerging(state)
+        XCTAssertFalse(result.state.notes.contains { $0.markdown.contains(outside) }, "No copy holds the text")
+        let files = try FileManager.default.contentsOfDirectory(
+            at: root.appendingPathComponent("notes"), includingPropertiesForKeys: nil)
+        for file in files { XCTAssertNil(try Data(contentsOf: file).range(of: Data(outside.utf8)), file.lastPathComponent) }
     }
 
     func testTheMemoryStoreKeepsSecretsByNote() throws {
