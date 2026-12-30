@@ -276,7 +276,8 @@ public actor StateRepository {
             var disk = diskData[note.id]
             if disk == nil, migrationSource != nil, migrationIDs.contains(note.id) { disk = baseline }
             if let baseline {
-                if disk == nil {
+                // A secure note's file is always empty, so a missing one is written again, as on load.
+                if disk == nil, note.secure == nil {
                     if local == baseline {
                         externallyDeletedIDs.append(note.id)
                         pendingDeletions[note.id] = baseline

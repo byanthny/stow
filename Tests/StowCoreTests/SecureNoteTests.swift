@@ -97,6 +97,27 @@ final class SecureNoteTests: XCTestCase {
         XCTAssertEqual(reloaded.notes.first { $0.id == secure.id }?.secure, secure.secure)
     }
 
+    func testDeletingASecureNotesFileWhileStowRunsWritesItAgain() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("StowSecureNoteTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = StateRepository(url: root.appendingPathComponent("state.json"))
+        var state = try await repository.load()
+        let secure = Note(secure: SecureNote(title: "Synthetic"))
+        let plain = Note(markdown: "Plain")
+        state.notes = [secure, plain]
+        try await repository.save(state)
+        let file = await repository.noteFileURL(id: secure.id)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.removeItem(at: await repository.noteFileURL(id: plain.id))
+
+        let result = try await repository.saveMerging(state)
+        XCTAssertEqual(result.externallyDeletedIDs, [plain.id], "Only the plain note goes with its file")
+        XCTAssertEqual(result.state.notes, [secure])
+        XCTAssertTrue(result.conflictNoteIDs.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), Data(), "The file is back, still empty")
+    }
+
     func testTheSecretScopeStaysOnThisMacAndOutOfBackups() throws {
         var local = AppState()
         local.secretScope = UUID()

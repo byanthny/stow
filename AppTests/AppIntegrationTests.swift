@@ -196,6 +196,27 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertNotNil(stuck.noteFileMessage)
     }
 
+    func testDeletingASecureNotesFileKeepsTheNoteAndItsText() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        let id = try XCTUnwrap(store.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        let saved = await store.flush()
+        XCTAssertTrue(saved)
+        let file = await store.repository.noteFileURL(id: id)
+        try FileManager.default.removeItem(at: file)
+
+        let savedAgain = await store.flush()
+        XCTAssertTrue(savedAgain)
+        XCTAssertEqual(store.note(id)?.secure?.title, "Synthetic")
+        XCTAssertEqual(store.secret(of: id), .found("kept"))
+        XCTAssertEqual(try Data(contentsOf: file), Data(), "The file is back, still empty")
+    }
+
     func testTextFoundInASecureNoteBecomesANoteOfItsOwn() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
