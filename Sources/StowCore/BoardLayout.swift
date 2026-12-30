@@ -26,6 +26,12 @@ public struct BoardLayout: Codable, Equatable, Sendable {
     /// The board header shows its title beside the icon; the icon always stays.
     public var showsTitle: Bool
     public var groupByOwner = false
+    /// Cards sit under a subheading for each repository. Older versions don't know it and drop it when they save.
+    public var groupByRepository: Bool {
+        get { storedGroupByRepository ?? false }
+        set { storedGroupByRepository = newValue ? true : nil }
+    }
+    private var storedGroupByRepository: Bool?
     public var ownerOrder: OwnerOrder = .alphabetical
     public var alwaysShowOwnerControl = false
     public var hidesNotesForHiddenOwners = false
@@ -43,6 +49,7 @@ public struct BoardLayout: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case order, visiblePullRequests, notesStartCollapsed, showsTitle
         case groupByOwner, ownerOrder, alwaysShowOwnerControl, hidesNotesForHiddenOwners
+        case storedGroupByRepository = "groupByRepository"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -59,6 +66,8 @@ public struct BoardLayout: Codable, Equatable, Sendable {
         notesStartCollapsed = try container.decodeIfPresent(Bool.self, forKey: .notesStartCollapsed) ?? true
         showsTitle = try container.decodeIfPresent(Bool.self, forKey: .showsTitle) ?? true
         groupByOwner = try container.decodeIfPresent(Bool.self, forKey: .groupByOwner) ?? false
+        // A missing or unreadable value reads as off.
+        groupByRepository = (try? container.decodeIfPresent(Bool.self, forKey: .storedGroupByRepository)) == true
         // A name from a newer version, or a value that is not a name, falls back to the default rather than
         // rejecting the whole state.
         let ownerOrderName = try? container.decodeIfPresent(String.self, forKey: .ownerOrder)

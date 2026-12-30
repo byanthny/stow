@@ -32,17 +32,22 @@ extension AppState {
         result.ghExecutablePath = local.ghExecutablePath
         result.githubEnabled = local.githubEnabled
         result.keepsReviewedPullRequests = local.keepsReviewedPullRequests
+        // Secrets stay with this Mac's profile, so a backup never points at another profile's Keychain items.
+        result.secretScope = local.secretScope
         // Accessory configuration travels, but each one comes back off until it is enabled here.
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         return result
     }
 
-    /// A profile this Mac has not seen before starts with GitHub and accessories off and no `gh` location.
-    public func preparedForArrival() -> AppState {
+    /// A profile this Mac has not seen before starts with GitHub and accessories off and no `gh` location. It keeps
+    /// its secret scope only when the folder is the profile's own, such as one put back from the Trash, so a copy
+    /// under another ID never shares the original's Keychain items.
+    public func preparedForArrival(keepingSecretScope: Bool = false) -> AppState {
         var result = self
         result.githubEnabled = false
         result.keepsReviewedPullRequests = false
         result.ghExecutablePath = nil
+        if !keepingSecretScope { result.secretScope = nil }
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         return result
     }
@@ -138,10 +143,11 @@ public struct MarkdownFile: Equatable, Sendable {
 public enum MarkdownTransfer {
     public static let maximumNoteByteCount = 8 * 1024 * 1024
 
-    /// Exports source only. No metadata, frontmatter, normalization, or newline conversion is inserted.
+    /// Exports source only. No metadata, frontmatter, normalization, or newline conversion is inserted. Secure notes
+    /// are left out: their secrets never leave the secret store.
     public static func files(for notes: [Note]) -> [MarkdownFile] {
         var usedNames = Set<String>()
-        return notes.map { note in
+        return notes.filter { !$0.isSecure }.map { note in
             let title = safeTitle(note.title ?? "")
             let identifier = note.id.uuidString.lowercased()
             var filename = "\(title)-\(identifier).md"

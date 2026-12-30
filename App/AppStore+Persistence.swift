@@ -92,6 +92,15 @@ extension AppStore {
                 continue
             }
             if notes[index].markdown == original.markdown {
+                if notes[index].secure != nil {
+                    // As with deleting it here, the note stays until its secret is gone.
+                    do { try secrets.removeSecret(for: id) } catch {
+                        noteFileMessage =
+                            "A secure note’s file was deleted, but its text couldn’t be removed from the Keychain, so the note stays."
+                        continue
+                    }
+                    SecretClipboard.clear(noteID: id)
+                }
                 notes.remove(at: index).markRemoved()
                 base.extensionInstances.removeAll { $0.noteID == id }
                 onDelete?(id)
@@ -103,12 +112,21 @@ extension AppStore {
         for incoming in result.state.notes {
             if let note = note(incoming.id) {
                 guard let original = previous[incoming.id] else { continue }
-                if note.markdown == original.markdown {
+                if note.markdown == original.markdown, note.secure == nil {
                     if incoming.markdown != original.markdown {
                         note.markdown = incoming.markdown
                         note.updatedAt = incoming.updatedAt
                     }
                 } else if incoming.markdown != original.markdown, incoming.markdown != note.markdown {
+                    // Text written outside while the note turned secure is kept as a secure note of its own.
+                    if note.secure != nil,
+                        addSecureNote(
+                            title: "Outside edit", secret: incoming.markdown, expiry: .never,
+                            expiresAt: note.secure?.expiresAt) != nil
+                    {
+                        noteFileMessage = "A note changed outside Stow as it turned secure. Its outside text is a secure note too."
+                        continue
+                    }
                     let preserved = Note(markdown: incoming.markdown, link: incoming.link)
                     notes.append(NoteModel(preserved))
                     conflictNoteIDs.insert(preserved.id)

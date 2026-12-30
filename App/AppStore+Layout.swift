@@ -17,6 +17,30 @@ extension AppStore {
         changed()
     }
 
+    /// Settings → Board → Secure notes. Turning it off leaves existing secure notes as they are.
+    func setSecureNotesEnabled(_ enabled: Bool) {
+        guard enabled != secureNotesEnabled else { return }
+        secureNotesEnabled = enabled
+        changed()
+    }
+
+    /// Settings → Board → Hide note previews.
+    func setHidesNotePreviews(_ hides: Bool) {
+        guard hides != hidesNotePreviews else { return }
+        hidesNotePreviews = hides
+        changed()
+        onPreviewsChange?()
+    }
+
+    /// A note's title where others may see it: hidden while previews are, and a secure note's own title.
+    func shownTitle(_ note: NoteModel) -> String { hidesNotePreviews ? "Note" : note.boardTitle }
+
+    /// A detached note's window title, hidden while previews are.
+    func windowTitle(of note: NoteModel, profileName: String?) -> String {
+        guard hidesNotePreviews else { return note.windowTitle(profileName: profileName) }
+        return profileName.map { "Note — \($0)" } ?? "Note"
+    }
+
     func toggleBoardAlwaysOnTop() {
         base.boardAlwaysOnTop.toggle()
         onBoardLevelChange?()
@@ -52,8 +76,16 @@ extension AppStore {
         changed()
     }
 
+    /// Grouping by organization and by repository take turns; turning one on turns the other off.
     func setGroupByOwner(_ grouped: Bool) {
         base.boardLayout.groupByOwner = grouped
+        if grouped { base.boardLayout.groupByRepository = false }
+        changed()
+    }
+
+    func setGroupByRepository(_ grouped: Bool) {
+        base.boardLayout.groupByRepository = grouped
+        if grouped { base.boardLayout.groupByOwner = false }
         changed()
     }
 

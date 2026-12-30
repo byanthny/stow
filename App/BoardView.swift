@@ -9,7 +9,7 @@ struct BoardView: View {
     var showSettings: () -> Void
     @Environment(\.stowTheme) private var theme
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StowMotion private var motion
     /// Sections showing every card this session; the configured count applies again after relaunch.
     @State private var expandedSections: Set<String> = []
     /// The height of the board's scrolling area. The note being edited grows up to about this tall.
@@ -49,6 +49,7 @@ struct BoardView: View {
                 if store.showsOwnerControl { OwnerControl(store: store) }
                 if store.isRefreshing {
                     ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 20)
+                        .accessibilityLabel("Refreshing GitHub")
                 } else {
                     QuietIconButton(symbol: "arrow.clockwise", label: "Refresh GitHub") {
                         Task { await store.refresh() }
@@ -91,7 +92,7 @@ struct BoardView: View {
                     guard let id = store.focusNoteID else { return }
                     Task { @MainActor in
                         await Task.yield()
-                        withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                        withAnimation(motion) {
                             proxy.scrollTo(id, anchor: .center)
                         }
                     }
@@ -137,6 +138,7 @@ struct BoardView: View {
             }
             if let release = profile.manager?.updates.notice { updateNotice(release) }
         }
+        .animation(motion, value: profile.manager?.updates.notice)
     }
 
     /// A quiet line offering a newer release, until it is dismissed or this Mac runs that release.
@@ -205,14 +207,16 @@ struct BoardView: View {
     private func notesSection(placing placed: BoardNotes) -> some View {
         let heading = NotesHeading(placed)
         let notes = placed.listed
+        let startSecure: (() -> Void)? = store.secureNotesEnabled ? { newSecureNote() } : nil
         return pinnedSection(
-            "Notes", count: heading.count, detail: heading.detail, id: BoardLayout.Section.notes.rawValue
+            "Notes", count: heading.count, detail: heading.detail, id: BoardLayout.Section.notes.rawValue,
+            animatesOn: NoteRowsKey(ids: notes.map(\.id), draftID: store.draftNoteID)
         ) {
-            if let first = notes.first { NoteSummary(note: first) }
+            if let first = notes.first { NoteSummary(note: first, hidesPreview: store.hidesNotePreviews) }
         } content: {
             // Click and start typing; a started note that stays empty goes away again.
             if store.draftNoteID == nil {
-                NoteComposerRow(isEmpty: store.notes.isEmpty) { store.startNote() }
+                NoteComposerRow(isEmpty: store.notes.isEmpty, startSecure: startSecure) { store.startNote() }
             }
             ForEach(notes) { note in
                 // Folded and detached notes drag to a new place; an open note moves from its ⋯ menu.
@@ -231,7 +235,7 @@ struct BoardView: View {
                         .onDrop(
                             of: [.plainText],
                             delegate: NoteDrop(
-                                target: note.id, dragged: $draggedNoteID, store: store, reduceMotion: reduceMotion))
+                                target: note.id, dragged: $draggedNoteID, store: store, animation: motion))
                 } else {
                     noteRow(note)
                 }
@@ -243,11 +247,13 @@ struct BoardView: View {
     private func noteRow(_ note: NoteModel) -> some View {
         Group {
             if note.isDetached {
-                DetachedNoteLauncher(note: note, clock: store.clock) { store.detachNote(note.id) }
+                DetachedNoteLauncher(note: note, clock: store.clock, hidesPreview: store.hidesNotePreviews) {
+                    store.detachNote(note.id)
+                }
             } else if store.isNoteExpanded(note.id) {
                 // Leaves room for the pinned section header and the note's own header.
                 NoteView(store: store, note: note, editorHeightLimit: max(176, visibleHeight - 96)) {
-                    withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                    withAnimation(motion) {
                         store.toggleNoteExpanded(note.id)
                     }
                 }
@@ -304,7 +310,9 @@ struct BoardView: View {
                 Text(emptyText).font(theme.font(size: 11)).foregroundStyle(.stowMuted).padding(.vertical, 3)
             }
             ForEach(listed.groups) { group in
-                if let owner = group.owner { OwnerSubheading(owner: owner, count: group.count) }
+                if let owner = group.owner {
+                    OwnerSubheading(owner: owner, repository: group.repository, count: group.count)
+                }
                 ForEach(group.cards) { pr in
                     let isExpanded = store.expandedPRs.contains(pr.id)
                     PRCard(
@@ -315,7 +323,7 @@ struct BoardView: View {
             }
             if limited {
                 Button(expanded ? "Show fewer" : "Show \(listed.moreCount) more") {
-                    withAnimation(Motion.animation(reduceMotion: reduceMotion)) {
+                    withAnimation(motion) {
                         if expanded { expandedSections.remove(id) } else { expandedSections.insert(id) }
                     }
                 }
@@ -325,9 +333,10 @@ struct BoardView: View {
         }
     }
 
+    /// A section with a pinned header. Changes to `animatesOn` animate its rows coming, going and moving.
     private func pinnedSection<Summary: View, Content: View>(
         _ title: String, count: Int, detail: String? = nil, id: String, needsAttention: Bool = false,
-        @ViewBuilder summary: () -> Summary, @ViewBuilder content: () -> Content
+        animatesOn: AnyHashable? = nil, @ViewBuilder summary: () -> Summary, @ViewBuilder content: () -> Content
     ) -> some View {
         let isCollapsed = store.sectionIsCollapsed(id)
         return Section {
@@ -339,6 +348,7 @@ struct BoardView: View {
                 }
             }
             .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 18)
+            .animation(motion, value: animatesOn)
         } header: {
             BoardSectionHeader(
                 title: title, count: count, detail: detail, isCollapsed: isCollapsed, needsAttention: needsAttention
@@ -347,6 +357,12 @@ struct BoardView: View {
             // A pinned header covers cards scrolling beneath it, even on a translucent board.
             .background { Rectangle().fill(.ultraThinMaterial).overlay(.stowBackground) }
         }
+    }
+
+    /// New secure note…, from the lock beside the Notes composer.
+    private func newSecureNote() {
+        guard let answer = SecureNotePrompt.run(appearance: theme.appKitAppearance) else { return }
+        store.addSecureNote(title: answer.title, secret: answer.secret, expiry: answer.expiry)
     }
 
     private func confirmRecovery() {
@@ -379,16 +395,17 @@ private struct BoardSectionHeader: View {
     @Environment(\.stowTheme) private var theme
     var needsAttention = false
     var toggle: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StowMotion private var motion
 
     var body: some View {
         Button {
-            withAnimation(Motion.animation(reduceMotion: reduceMotion)) { toggle() }
+            withAnimation(motion) { toggle() }
         } label: {
             row
         }.buttonStyle(.plain)
             .accessibilityLabel(label)
             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
+            .accessibilityAddTraits(.isHeader)
             .help("\(isCollapsed ? "Expand" : "Collapse") \(title)")
     }
 
@@ -412,7 +429,7 @@ private struct NoteDrop: DropDelegate {
     let target: UUID
     @Binding var dragged: UUID?
     let store: AppStore
-    let reduceMotion: Bool
+    let animation: Animation?
 
     func validateDrop(info: DropInfo) -> Bool { dragged != nil && dragged != target }
 
@@ -440,7 +457,7 @@ private struct NoteDrop: DropDelegate {
         dragged = nil
         let target = target
         let store = store
-        let animation = Motion.animation(reduceMotion: reduceMotion)
+        let animation = animation
         // A drag that ended elsewhere leaves `dragged` set, so the dropped text must be that note's.
         _ = provider.loadObject(ofClass: NSString.self) { object, _ in
             let text = (object as? NSString).map(String.init)
@@ -451,6 +468,12 @@ private struct NoteDrop: DropDelegate {
         }
         return true
     }
+}
+
+/// What the Notes rows animate on: notes coming, going and moving, and the composer giving way to a new note.
+private struct NoteRowsKey: Hashable {
+    var ids: [UUID]
+    var draftID: UUID?
 }
 
 /// A collapsed section's one-line summary.
@@ -468,7 +491,8 @@ private struct SectionSummary: View {
 /// The collapsed Notes section's summary, the first listed note's title, so only this view reads its text.
 private struct NoteSummary: View {
     let note: NoteModel
-    var body: some View { SectionSummary(text: note.boardTitle) }
+    let hidesPreview: Bool
+    var body: some View { SectionSummary(text: hidesPreview ? "Previews hidden" : note.boardTitle) }
 }
 
 /// What the Notes header counts: the notes it lists, not those under cards, and how many linked notes an owner
@@ -488,18 +512,28 @@ extension NotesHeading {
 /// An owner's name and card count above its cards while the board groups pull requests by owner.
 private struct OwnerSubheading: View {
     let owner: String
+    /// Set while the board groups by repository; its name takes the cards' repository color.
+    var repository: PullRequestReference?
     let count: Int
     @Environment(\.stowTheme) private var theme
 
     var body: some View {
         HStack(spacing: 5) {
-            Text(verbatim: owner).font(theme.font(size: 10, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            title.font(theme.font(size: 10, weight: .semibold)).lineLimit(1).truncationMode(.middle)
             Text(verbatim: "\(count)").font(theme.font(size: 10))
             Spacer(minLength: 0)
         }
         .foregroundStyle(.stowMuted).padding(.leading, 2).padding(.top, 2)
-        .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: "\(owner), \(count)"))
+        .accessibilityElement(children: .ignore).accessibilityLabel(Text(verbatim: "\(name), \(count)"))
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private var name: String { repository.map { "\($0.owner)/\($0.repository)" } ?? owner }
+
+    private var title: Text {
+        guard let repository else { return Text(verbatim: owner) }
+        let color = Color(stowHex: RepositoryColor.hex(for: repository, onSurface: theme.settings.colors.surface))
+        return Text(verbatim: repository.owner) + Text(verbatim: "/\(repository.repository)").foregroundStyle(color)
     }
 }
 

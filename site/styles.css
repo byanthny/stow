@@ -943,8 +943,21 @@ p kbd {
   font-size: 10px;
 }
 
-/* Ticked and total checklist items, before the edit age. */
-.note-sub [data-progress] {
+/* A secure note's lock, before its title. */
+.note-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lock {
+  color: var(--muted);
+}
+
+/* Ticked and total checklist items, or a secure note's state, before the edit age. */
+.note-sub [data-progress],
+.note-state {
   margin-right: 4px;
 }
 
@@ -1007,6 +1020,57 @@ p kbd {
   font-size: 13px;
   line-height: 1.5;
   resize: none;
+}
+
+/* A secure note's body: its title, its hidden text, and when it expires. */
+.board .secure-body {
+  padding: 0 14px 12px;
+}
+
+.secure-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.secure-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.secure-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.secure-btn {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.secure-btn:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.secure-expiry {
+  color: var(--muted);
+  font-size: 10px;
 }
 
 .hint {

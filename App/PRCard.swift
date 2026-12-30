@@ -11,7 +11,7 @@ struct PRCard: View {
     let isLoading: Bool
     /// Unresolved conversations and new comments, when fresh and known.
     let reviewBadge: ReviewBadge?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StowMotion private var motion
     private var classification: AttentionClassification { classify(pr, isPinned: isPinned) }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -49,8 +49,11 @@ struct PRCard: View {
                 Button(action: toggleDetails) {
                     Image(systemName: "chevron.down").font(theme.font(size: 9, weight: .medium))
                         .rotationEffect(.degrees(isExpanded ? 180 : 0)).frame(width: 18, height: 22)
-                }.buttonStyle(.plain).foregroundStyle(.stowMuted).accessibilityLabel(
-                    isExpanded ? "Collapse pull request" : "Expand pull request")
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(.stowMuted)
+                    .accessibilityLabel(isExpanded ? "Collapse pull request" : "Expand pull request")
+                    .help(isExpanded ? "Collapse pull request" : "Expand pull request")
+                    .accessibilityIdentifier("card.details")
             }
             // The state on one line and the checks, always, on the next.
             let status = pr.cardStatus(under: classification)
@@ -91,7 +94,7 @@ struct PRCard: View {
     }
 
     private func toggleDetails() {
-        withAnimation(Motion.animation(reduceMotion: reduceMotion)) { store.toggleDetails(pr.reference) }
+        withAnimation(motion) { store.toggleDetails(pr.reference) }
     }
 
     /// When the pull request last changed, kept current each minute, and a clock when Stow couldn't refresh it.
@@ -125,11 +128,13 @@ struct PRCard: View {
 
     @ViewBuilder private var details: some View {
         Divider().overlay(.white.opacity(0.03)).padding(.vertical, 2)
-        if isLoading { ProgressView().controlSize(.small) }
+        if isLoading { ProgressView().controlSize(.small).accessibilityLabel("Loading details") }
         if let details = pr.details {
             ForEach(Array(details.checks.enumerated()), id: \.offset) { _, check in
                 HStack(spacing: 6) {
+                    // The state is read from the text beside it.
                     Image(systemName: check.outcome.symbol).foregroundStyle(toneColor(check.outcome.tone))
+                        .accessibilityHidden(true)
                     if let url = check.url {
                         Button(check.name) { AppStore.openLink(url) }.buttonStyle(.plain).underline()
                     } else {

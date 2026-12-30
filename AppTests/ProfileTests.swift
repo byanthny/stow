@@ -1061,6 +1061,67 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(manager.sessions[arrivalID]?.store.base.githubEnabled, true)
     }
 
+    func testAProfilePutBackFromTheTrashKeepsItsSecureNotesText() async throws {
+        final class Keychains: @unchecked Sendable {
+            private let lock = NSLock()
+            private var stores: [String: InMemorySecretStore] = [:]
+            func store(_ scope: String) -> InMemorySecretStore {
+                lock.withLock {
+                    if let store = stores[scope] { return store }
+                    let store = InMemorySecretStore()
+                    stores[scope] = store
+                    return store
+                }
+            }
+        }
+        let keychains = Keychains()
+        let makeSecrets = SecretStores.make
+        SecretStores.make = { keychains.store($0) }
+        defer { SecretStores.make = makeSecrets }
+        let folder = try makeDirectory()
+        let bin = try makeDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: folder)
+            try? FileManager.default.removeItem(at: bin)
+        }
+        try await seed(folder)
+        let work = try await addProfile("Work", in: folder)
+        let manager = makeManager(
+            folder, catalog: catalog(folder, trash: bin), githubOverride: { _ in CountingClient() })
+        defer { stop(manager) }
+        let started = await manager.start()
+        XCTAssertTrue(started)
+        let opened = await manager.open(work.id)
+        XCTAssertTrue(opened)
+        let first = try XCTUnwrap(manager.sessions[work.id]).store
+        let note = try XCTUnwrap(first.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        first.setGitHubEnabled(true)
+        try await manager.delete(work.id)
+
+        // Finder's Put Back returns the folder. A copy of it under another ID is a profile of its own.
+        let trashed = bin.appendingPathComponent(work.id.uuidString)
+        let copyID = UUID()
+        try FileManager.default.copyItem(
+            at: trashed, to: folder.appendingPathComponent("profiles/\(copyID.uuidString)"))
+        try FileManager.default.moveItem(at: trashed, to: work.folder)
+        try await manager.reloadProfiles()
+        let reopened = await manager.open(work.id)
+        XCTAssertTrue(reopened)
+        let putBack = try XCTUnwrap(manager.sessions[work.id]).store
+        XCTAssertTrue(putBack.isArrival)
+        XCTAssertFalse(putBack.base.githubEnabled, "GitHub still starts off")
+        XCTAssertEqual(putBack.secret(of: note), .found("kept"))
+        let saved = try await StateRepository(url: putBack.stateURL).load()
+        XCTAssertNotNil(saved.secretScope, "The next launch finds it too")
+
+        let openedCopy = await manager.open(copyID)
+        XCTAssertTrue(openedCopy)
+        let copy = try XCTUnwrap(manager.sessions[copyID]).store
+        XCTAssertEqual(copy.secret(of: note), .missing)
+        copy.deleteNote(note)
+        XCTAssertEqual(putBack.secret(of: note), .found("kept"), "Deleting the copy's note leaves the original's text")
+    }
+
     func testArrivalStaysNewWhenItsSettingsCannotBeSaved() async throws {
         let folder = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -55,7 +55,8 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         self.profile = profile
         store = AppStore(
             stateURL: stateURL, dataFolder: dataFolder, isDemo: isDemo, githubClient: githubClient,
-            githubClientFactory: githubClientFactory, accessoryProviders: accessoryProviders, arrival: entry.isArrival)
+            githubClientFactory: githubClientFactory, accessoryProviders: accessoryProviders, arrival: entry.isArrival,
+            arrivalKeepsSecrets: entry.hasOwnIdentity)
         super.init()
         store.onDetach = { [weak self] id in self?.showNote(id) }
         store.onDelete = { [weak self] id in
@@ -64,6 +65,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         }
         store.onAppearanceChange = { [weak self] in self?.applyWindowAppearance() }
         store.onBoardLevelChange = { [weak self] in self?.applyBoardLevel() }
+        store.onPreviewsChange = { [weak self] in self?.applyTitles() }
         store.onRestoreWindows = { [weak self] in self?.restoreWindows() }
     }
 
@@ -199,7 +201,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
                 note.frame,
                 fallback: NSRect(x: screen.midX - 170 + offset, y: screen.midY - 190 - offset, width: 340, height: 380),
                 minimum: NSSize(width: 260, height: 180))
-            panel = makePanel(frame: frame, title: note.windowTitle(profileName: showsName ? entry.name : nil))
+            panel = makePanel(frame: frame, title: store.windowTitle(of: note, profileName: showsName ? entry.name : nil))
             panel.noteID = id
             panel.minSize = NSSize(width: 260, height: 208)
             panel.contentView = describedHost(
@@ -317,7 +319,9 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     private func applyTitles() {
         board?.title = title()
         for (id, panel) in noteWindows {
-            if let note = store.note(id) { panel.title = note.windowTitle(profileName: showsName ? entry.name : nil) }
+            if let note = store.note(id) {
+                panel.title = store.windowTitle(of: note, profileName: showsName ? entry.name : nil)
+            }
         }
         settingsWindow?.title = title("settings")
     }

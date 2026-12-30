@@ -123,6 +123,7 @@ public actor StateRepository {
                         copy.markdown = externalSource
                         copy.isDetached = false
                         copy.frame = nil
+                        copy.secure = nil
                         loaded.append(copy)
                         newBaselines[copy.id] = bytes
                         migrationIDs.insert(copy.id)
@@ -134,6 +135,9 @@ public actor StateRepository {
                     let bytes = Data(note.markdown.utf8)
                     guard bytes.count <= MarkdownTransfer.maximumNoteByteCount else { throw StateError.corrupt }
                     newBaselines[note.id] = bytes
+                } else if note.secure != nil {
+                    // A secure note's file is always empty, so a missing one is written again.
+                    note.markdown = ""
                 } else {
                     continue
                 }
@@ -243,6 +247,8 @@ public actor StateRepository {
         for var note in candidates {
             let originalLocal = Data(note.markdown.utf8)
             var local = originalLocal
+            // Text adopted into a note that has since become secure is its secret now, so it isn't kept as a copy.
+            if note.secure != nil { pendingAdoptions.removeValue(forKey: note.id) }
             let priorAdoption = pendingAdoptions[note.id]
             if let adoption = priorAdoption {
                 if local == Data(adoption.note.markdown.utf8) {
@@ -281,7 +287,8 @@ public actor StateRepository {
                     // The external file was deleted while this note had unsaved edits. Keep those edits.
                     conflictIDs.append(note.id)
                 } else if disk != baseline, let disk {
-                    if local == baseline {
+                    // Text another app wrote into a secure note's file is kept as a plain note of its own.
+                    if local == baseline, note.secure == nil {
                         note.markdown = try LiveNoteIO.source(disk)
                         note.updatedAt = now
                         let caller = priorAdoption?.caller == originalLocal ? priorAdoption!.caller : originalLocal
@@ -294,6 +301,7 @@ public actor StateRepository {
                         copy.updatedAt = now
                         copy.isDetached = false
                         copy.frame = nil
+                        copy.secure = nil
                         merged.append(copy)
                         pendingRetained[copy.id] = copy
                         conflictIDs.append(copy.id)
@@ -307,6 +315,7 @@ public actor StateRepository {
                 copy.updatedAt = now
                 copy.isDetached = false
                 copy.frame = nil
+                copy.secure = nil
                 merged.append(copy)
                 pendingRetained[copy.id] = copy
                 conflictIDs.append(copy.id)
