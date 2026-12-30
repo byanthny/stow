@@ -139,7 +139,7 @@
             <button type="button" class="section-toggle" data-action="section" aria-expanded="true" aria-controls="notes-body" data-summary="notes-summary">
               <svg class="chev" aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
               Notes
-              <span class="count"><span data-notes-count>2</span><span class="sr-only"> notes</span></span>
+              <span class="count"><span data-notes-count>3</span><span class="sr-only"> notes</span></span>
             </button>
             <div class="notes-wrap" id="notes-body">
               <ul class="notes" role="list" data-notes>
@@ -182,6 +182,29 @@
 - [x] Coffee
 - [ ] Oat milk
 - [ ] Lemons</textarea>
+                  </div>
+                </li>
+                <li class="note">
+                  <div class="note-row">
+                    <button type="button" class="note-toggle" data-action="note" aria-expanded="false" aria-controls="note-3-body">
+                      <svg class="chev" aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+                      <span class="note-label">
+                        <span class="note-name"><svg class="lock" aria-hidden="true" width="9" height="9" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none"/></svg><span class="note-title" id="note-3-title">Guest Wi-Fi</span></span>
+                        <span class="note-sub"><span class="note-state">Text hidden</span> Edited 3d ago</span>
+                      </span>
+                    </button>
+                    <button type="button" class="icon-btn" data-action="pop" aria-label="Pop out note" aria-describedby="note-3-title">
+                      <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
+                    </button>
+                  </div>
+                  <div class="note-body secure-body" id="note-3-body" hidden>
+                    <p class="secure-title"><svg class="lock" aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none"/></svg>Guest Wi-Fi</p>
+                    <div class="secure-row">
+                      <span class="secure-text" data-secret="paper lantern tuesday" aria-live="polite"><span class="sr-only">Hidden text</span><span aria-hidden="true">••••••••</span></span>
+                      <button type="button" class="secure-btn" data-action="reveal">Show</button>
+                      <button type="button" class="secure-btn" data-action="copy">Copy</button>
+                    </div>
+                    <p class="secure-expiry">Doesn’t expire</p>
                   </div>
                 </li>
               </ul>
@@ -228,7 +251,7 @@
 
           <p class="board-status"><span class="status-dot" aria-hidden="true"></span><span role="status" data-status>Updated 2 min ago</span></p>
         </div>
-        <figcaption>Try it: open a note, add one, or show more pull requests.</figcaption>
+        <figcaption>Try it: open a note, show a secure note’s text, or add your own.</figcaption>
       </figure>
     </section>
 
@@ -261,7 +284,7 @@ npm test -- --grep upload
         <li class="card">
           <svg class="card-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 12h4"/><path d="M12 12h8"/><circle cx="10" cy="12" r="2"/><path d="M4 18h12"/><path d="M20 18h0"/><circle cx="18" cy="18" r="2"/></svg>
           <h3>Your layout, your defaults</h3>
-          <p>Section order, cards per section, collapsed notes, even the header title. Open at login, a menu bar item, and a quick-note shortcut that works from any app wait until you turn them on.</p>
+          <p>Order the sections, group pull requests by organization or repository, and blur note previews until you point at one. Open at login, a menu bar item, and a quick-note shortcut that works from any app wait until you turn them on.</p>
         </li>
         <li class="card">
           <svg class="card-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-5-5-5"/><path d="M12 19h8"/></svg>
@@ -271,7 +294,7 @@ npm test -- --grep upload
         <li class="card">
           <svg class="card-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
           <h3>Private by design</h3>
-          <p>No account, analytics, or server. Your notes stay on your Mac, and Stow never reads your GitHub token. The update check, also off until you turn it on, is the only request Stow makes without <code>gh</code>.</p>
+          <p>No account, analytics, or server. Your notes stay on your Mac, and Stow never reads your GitHub token. Once you turn on secure notes, they keep a password in your Keychain instead of a file, hidden until you click it. The update check, also off until you turn it on, is the only request Stow makes without <code>gh</code>.</p>
         </li>
       </ul>
     </section>
