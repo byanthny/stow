@@ -104,6 +104,9 @@ final class SecureNoteTests: XCTestCase {
         incoming.secretScope = UUID()
         XCTAssertEqual(incoming.keepingMachineLocalSettings(from: local).secretScope, local.secretScope)
         XCTAssertNil(incoming.preparedForArrival().secretScope, "A profile new to this Mac names its own secrets")
+        XCTAssertEqual(
+            local.preparedForArrival(keepingSecretScope: true).secretScope, local.secretScope,
+            "A profile put back finds its secrets again")
         let backup = try StowBackup.decode(StowBackup.encode(local))
         XCTAssertNil(backup.secretScope, "Backups don't carry it")
         let encoder = JSONEncoder()

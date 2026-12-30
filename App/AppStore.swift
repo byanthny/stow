@@ -142,6 +142,8 @@ final class AppStore {
     let isDemo: Bool
     /// A profile this Mac has not seen before, which opens with GitHub and accessories off.
     let isArrival: Bool
+    /// An arrival whose folder is its own, such as one put back from the Trash, still finds its secure notes' text.
+    private let arrivalKeepsSecrets: Bool
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
@@ -195,7 +197,7 @@ final class AppStore {
         stateURL: URL, dataFolder: URL? = nil, isDemo: Bool = false, githubClient: (any GitHubClient)? = nil,
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()], arrival: Bool = false,
-        clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil,
+        arrivalKeepsSecrets: Bool = false, clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil,
         makeSecrets: ((String) -> any SecretStore)? = nil
     ) {
         let fixed = secrets ?? (isDemo ? InMemorySecretStore() : nil)
@@ -206,6 +208,7 @@ final class AppStore {
         self.notesDirectory = stateURL.deletingLastPathComponent().appendingPathComponent("notes", isDirectory: true)
         self.isDemo = isDemo
         self.isArrival = arrival
+        self.arrivalKeepsSecrets = arrivalKeepsSecrets
         self.githubOverride = githubClient
         self.githubClientFactory = githubClientFactory
         self.accessoryHost = AccessoryHost(providers: accessoryProviders)
@@ -229,7 +232,7 @@ final class AppStore {
             offersGitHubSetup = !isDemo
         }
         // Whatever its saved state says, a profile not seen before must not turn GitHub or accessories on here.
-        if isArrival { base = base.preparedForArrival() }
+        if isArrival { base = base.preparedForArrival(keepingSecretScope: arrivalKeepsSecrets) }
         for index in base.pullRequests.indices {
             base.pullRequests[index].markStale()
             base.pullRequests[index].readinessIsComplete = false

@@ -61,7 +61,7 @@ CI uses Xcode 16.4 on `macos-15`, runs package and hosted Debug app tests, and b
 
 ## Evidence
 
-Current counts, at 0.8.0: `./scripts/test.sh` runs 651 tests. The package suite in `Tests/` has 360 XCTest and 90 Swift Testing cases, and the hosted app suite in `AppTests/` has 201 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
+Current counts, at 0.8.0: `./scripts/test.sh` runs 653 tests. The package suite in `Tests/` has 361 XCTest and 90 Swift Testing cases, and the hosted app suite in `AppTests/` has 202 XCTest cases, 4 of which measure typing and run only with `STOW_MEASURE=1`. The Debug smoke test (`--stow-testing-state <new empty folder> --stow-demo --stow-smoke-test`) writes 14 checks. Dated entries below give the counts of their own run.
 
 Release 0.8.0 validation on 2026-12-29, macOS 26.5 (Apple M3), Xcode 26.6:
 

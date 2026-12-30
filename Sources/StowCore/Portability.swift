@@ -39,13 +39,15 @@ extension AppState {
         return result
     }
 
-    /// A profile this Mac has not seen before starts with GitHub and accessories off and no `gh` location.
-    public func preparedForArrival() -> AppState {
+    /// A profile this Mac has not seen before starts with GitHub and accessories off and no `gh` location. It keeps
+    /// its secret scope only when the folder is the profile's own, such as one put back from the Trash, so a copy
+    /// under another ID never shares the original's Keychain items.
+    public func preparedForArrival(keepingSecretScope: Bool = false) -> AppState {
         var result = self
         result.githubEnabled = false
         result.keepsReviewedPullRequests = false
         result.ghExecutablePath = nil
-        result.secretScope = nil
+        if !keepingSecretScope { result.secretScope = nil }
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         return result
     }
