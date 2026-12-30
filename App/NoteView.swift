@@ -292,6 +292,26 @@ extension NoteActionsMenu {
     }
 }
 
+/// A folded note's title, after a lock when the note is secure.
+struct NoteRowTitle: View {
+    let note: NoteModel
+    @Environment(\.stowTheme) private var theme
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if note.secure != nil {
+                Image(systemName: "lock.fill").font(theme.font(size: 9)).foregroundStyle(.stowMuted)
+            }
+            Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
+        }
+    }
+}
+
+extension NoteModel {
+    /// What VoiceOver reads for a folded note.
+    var rowLabel: String { secure == nil ? boardTitle : "\(boardTitle), secure note" }
+}
+
 /// Blurs what a note row says while previews are hidden, until the pointer rests on it.
 struct HiddenPreview: ViewModifier {
     let isHidden: Bool
@@ -339,8 +359,9 @@ struct DetachedNoteLauncher: View {
                 Image(systemName: "arrow.up.right.square").font(theme.font(size: 9, weight: .medium))
                     .foregroundStyle(.stowMuted).frame(width: 9)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
+                    NoteRowTitle(note: note)
                     HStack(spacing: 6) {
+                        if note.secure != nil { Text("Text hidden") }
                         if let link = note.link { Text(verbatim: link.label) }
                         MinuteAge(clock: clock) { now in Text("Edited \(note.updatedAt.shortAge(relativeTo: now))") }
                     }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
@@ -352,7 +373,7 @@ struct DetachedNoteLauncher: View {
             .background(theme.noteBackground(note.color), in: RoundedRectangle(cornerRadius: 9))
             .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
             .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(hidesPreview ? "Note, preview hidden" : note.boardTitle)
+        }.buttonStyle(.plain).accessibilityLabel(hidesPreview ? "Note, preview hidden" : note.rowLabel)
             .accessibilityHint("Shows the note's window")
     }
 }
@@ -371,7 +392,8 @@ struct NoteComposerRow: View {
             row
             if let startSecure {
                 CardIconButton(
-                    symbol: "lock", label: "New secure note…", identifier: "notes.newSecure", action: startSecure)
+                    symbol: "lock", label: "New secure note: its text stays hidden until you click it",
+                    identifier: "notes.newSecure", action: startSecure)
             }
         }
     }
@@ -415,8 +437,9 @@ struct CollapsedNoteRow: View {
                     Image(systemName: "chevron.right").font(theme.font(size: 8, weight: .semibold)).frame(width: 9)
                         .foregroundStyle(.stowMuted)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: note.boardTitle).font(theme.font(size: 12, weight: .medium)).lineLimit(1)
+                        NoteRowTitle(note: note)
                         HStack(spacing: 6) {
+                            if note.secure != nil { Text("Text hidden") }
                             if let progress { Text("\(progress.done) of \(progress.total)") }
                             if let link = note.link { Text(verbatim: link.label) }
                             MinuteAge(clock: store.clock) { now in
@@ -428,7 +451,7 @@ struct CollapsedNoteRow: View {
                 }.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(store.hidesNotePreviews ? "Note, preview hidden" : note.boardTitle)
+            .accessibilityLabel(store.hidesNotePreviews ? "Note, preview hidden" : note.rowLabel)
             .accessibilityHint("Opens the note")
             CardIconButton(symbol: "arrow.up.right.square", label: "Detach note", identifier: "note.detach") {
                 store.detachNote(note.id)

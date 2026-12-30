@@ -124,6 +124,19 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertFalse(plain, "Only a secure note can be made plain")
     }
 
+    func testASecureNoteIsNamedAsSecureWhereverItShows() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [],
+            secrets: InMemorySecretStore())
+        let named = try XCTUnwrap(store.note(try XCTUnwrap(store.addSecureNote(title: "Router", secret: "x", expiry: .never))))
+        let untitled = try XCTUnwrap(store.note(try XCTUnwrap(store.addSecureNote(title: "", secret: "y", expiry: .never))))
+        XCTAssertEqual(named.rowLabel, "Router, secure note")
+        XCTAssertEqual(untitled.boardTitle, "Secure note", "A secure note without a title still has a name")
+        XCTAssertEqual(try XCTUnwrap(store.note(store.addNote("# Plain"))).rowLabel, "Plain")
+    }
+
     func testHiddenPreviewsKeepTitlesOutOfWindowsAndTheMenuBar() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

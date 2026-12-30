@@ -177,7 +177,7 @@ private struct BoardSettingsView: View {
             SettingsToggle(
                 "Secure notes", identifier: "board.secureNotes",
                 isOn: Binding(get: { store.secureNotesEnabled }, set: { store.setSecureNotesEnabled($0) }))
-            Text("Keep a secret in your Keychain instead of a note’s file: the lock beside the Notes composer, File → New secure note…, or Make secure… in a note’s ⋯ menu. Secure notes you already have stay either way.")
+            Text("A secure note hides its own text, such as a password, until you click it, and keeps that text in your Keychain instead of its file. Make one with the lock beside the Notes composer or File → New secure note…, or hide a note’s text with Make secure… in its ⋯ menu. Secure notes you already have stay either way.")
                 .font(theme.font(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SettingsToggle(
                 "Hide note previews", identifier: "board.hidesNotePreviews",
