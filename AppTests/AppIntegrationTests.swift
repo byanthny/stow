@@ -278,6 +278,17 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "Copied since", "Something copied since stays")
     }
 
+    func testASecondCopiedSecretKeepsItsOwnTimeOnTheClipboard() async {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("StowTests-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let first = SecretClipboard.copy("first secret", to: pasteboard, clearingAfter: .milliseconds(50))
+        let second = SecretClipboard.copy("second secret", to: pasteboard, clearingAfter: .milliseconds(500))
+        await first.value
+        XCTAssertEqual(pasteboard.string(forType: .string), "second secret", "The first copy's time doesn't end it")
+        await second.value
+        XCTAssertNil(pasteboard.string(forType: .string), "It goes when its own time is up")
+    }
+
     func testSampleCardsShowOnlyWhileTheyAreOn() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
