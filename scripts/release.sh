@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-# Prepares a release on a branch cut from an up-to-date main. It never pushes, tags, or publishes; it prints those steps.
+# Prepares a release on a branch cut from an up-to-date main. It never pushes, tags, or publishes; it prints the next steps.
 repository=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repository"
 version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
@@ -125,14 +125,11 @@ printf 'Set the version to %s, build %s. Running the tests.\n' "$version" "$next
 cat <<EOF
 
 Prepared $version, build $next_build. Next steps:
-1. Commit, push, and open the pull request:
-   git commit -m 'chore(release): $version' -m 'Set the version to $version, build $next_build.' -- project.yml Stow.xcodeproj/project.pbxproj
+1. Write the release notes in docs/releases/$version.md and update the version in site/index.html.
+2. Commit, push, and open the pull request. Keep its title: merging it ships $version.
+   git add docs/releases/$version.md site/index.html project.yml Stow.xcodeproj/project.pbxproj
+   git commit -m 'chore(release): $version' -m 'Set the version to $version, build $next_build.'
    git push -u origin HEAD
    gh pr create --title 'chore(release): $version'
-2. After it merges, tag the merge commit and push the tag:
-   git fetch origin
-   git tag -s v$version -m 'Stow $version (alpha)' "\$(gh pr view $branch --json mergeCommit --jq .mergeCommit.oid)"
-   git push origin v$version
-3. Publish the pre-release. This starts the release workflow, which builds the DMG and attaches it:
-   gh release create v$version --prerelease --verify-tag --title 'Stow $version (alpha)'
+3. Merge it. The ship workflow tags the merge v$version, publishes the pre-release, and attaches the DMG.
 EOF
