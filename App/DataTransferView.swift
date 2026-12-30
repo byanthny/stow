@@ -28,7 +28,7 @@ struct DataTransferView: View {
             HStack {
                 Button("Save backup…") { saveBackup() }.accessibilityIdentifier("data.saveBackup")
                 Button("Restore backup…") { restoreBackup() }.accessibilityIdentifier("data.restoreBackup")
-                if isRestoring { ProgressView().controlSize(.small) }
+                if isRestoring { ProgressView().controlSize(.small).accessibilityLabel("Restoring backup") }
             }
             Text(
                 "Backups include note text, settings, and cached pull requests. Keep them private. GitHub credentials are not included."
@@ -88,9 +88,10 @@ struct DataTransferView: View {
         Task { @MainActor in
             do {
                 let snapshot = try await store.portableSnapshot()
-                let folder = try DataTransferFiles.exportMarkdown(
-                    MarkdownTransfer.files(for: snapshot.notes), into: parent)
-                status = "Exported \(snapshot.notes.count) notes to \(folder.lastPathComponent)."
+                let files = MarkdownTransfer.files(for: snapshot.notes)
+                let folder = try DataTransferFiles.exportMarkdown(files, into: parent)
+                status =
+                    "Exported \(files.count) \(files.count == 1 ? "note" : "notes") to \(folder.lastPathComponent)."
                 NSWorkspace.shared.activateFileViewerSelecting([folder])
             } catch DataTransferFileError.cannotSynchronize {
                 error =

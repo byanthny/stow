@@ -11,6 +11,8 @@ public struct ProfileEntry: Equatable, Sendable {
     public var icon: ProfileIcon?
     /// Not in `seenIDs`. Always false for the data folder profile.
     public var isArrival: Bool
+    /// The folder's identity file names this profile. A folder copied under another ID still names the original.
+    public var hasOwnIdentity: Bool
 }
 
 public enum ProfileIndexStatus: Equatable, Sendable {
@@ -87,7 +89,8 @@ public actor ProfileCatalog {
                 ProfileEntry(
                     id: id, folder: folder, isDataFolder: false,
                     name: identity?.name ?? Self.unnamedName,
-                    color: identity?.color ?? Self.fallbackColor, icon: identity?.icon, isArrival: !seen.contains(id)))
+                    color: identity?.color ?? Self.fallbackColor, icon: identity?.icon, isArrival: !seen.contains(id),
+                    hasOwnIdentity: identity != nil))
         }
 
         let profiles = Self.numbered(Self.ordered(found, by: index.order))
@@ -104,7 +107,8 @@ public actor ProfileCatalog {
         return ProfileEntry(
             id: identity?.id ?? mintedDataFolderID(), folder: dataFolder, isDataFolder: true,
             name: identity?.name ?? Self.dataFolderName,
-            color: identity?.color ?? Self.fallbackColor, icon: identity?.icon, isArrival: false)
+            color: identity?.color ?? Self.fallbackColor, icon: identity?.icon, isArrival: false,
+            hasOwnIdentity: identity != nil)
     }
 
     // MARK: changes
@@ -135,7 +139,8 @@ public actor ProfileCatalog {
             throw error
         }
         return ProfileEntry(
-            id: id, folder: folder, isDataFolder: false, name: clean, color: color, icon: nil, isArrival: false)
+            id: id, folder: folder, isDataFolder: false, name: clean, color: color, icon: nil, isArrival: false,
+            hasOwnIdentity: true)
     }
 
     /// Renames a profile. Like every identity change, it refuses an identity file a newer build wrote.

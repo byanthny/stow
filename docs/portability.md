@@ -18,6 +18,7 @@ Use Stow's import action for arbitrary external Markdown files instead of droppi
 
 - **Export Markdown…** saves one note as ordinary UTF-8 `.md` source, without adding Stow metadata.
 - Bulk export creates a new folder with safe, unique filenames and never overwrites an existing folder.
+- Secure notes are left out of exports, and a backup holds only their titles and expiry dates, because their text stays in this Mac's Keychain. Choose **Make plain note…** first to carry the text with you.
 - Exports are independent copies. Stow does not watch the export folder or update those copies.
 - Import creates new notes with new IDs and leaves source files unchanged. Every selected file must be valid UTF-8 and no larger than 8 MiB; all are validated before any notes are added.
 

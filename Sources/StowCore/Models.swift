@@ -49,13 +49,15 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
     public var frame: WindowFrame?
     /// Nil uses the theme's note color.
     public var color: NoteColor?
+    /// Set for a secure note, whose text is always empty; its secret is in a `SecretStore`.
+    public var secure: SecureNote?
     public var createdAt: Date
     public var updatedAt: Date
     /// A `pullRequest` takes the place of `link`.
     public init(
         id: UUID = UUID(), markdown: String = "", pullRequest: PullRequestReference? = nil, link: NoteLink? = nil,
         isDetached: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil, color: NoteColor? = nil,
-        createdAt: Date = .now, updatedAt: Date = .now
+        secure: SecureNote? = nil, createdAt: Date = .now, updatedAt: Date = .now
     ) {
         self.id = id
         self.markdown = markdown
@@ -64,6 +66,7 @@ public struct Note: Codable, Equatable, Sendable, Identifiable {
         self.isAlwaysOnTop = isAlwaysOnTop
         self.frame = frame
         self.color = color
+        self.secure = secure
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -337,6 +340,23 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedShowsChecklists = newValue ? nil : false }
     }
     private var storedShowsChecklists: Bool?
+    /// Secure notes can be made and notes made secure. Existing secure notes show either way. Older versions drop it
+    /// when they save.
+    public var secureNotesEnabled: Bool {
+        get { storedSecureNotesEnabled ?? false }
+        set { storedSecureNotesEnabled = newValue ? true : nil }
+    }
+    private var storedSecureNotesEnabled: Bool?
+    /// The board, window titles, and the menu bar hide what notes say until shown. Older versions drop it when they
+    /// save.
+    public var hidesNotePreviews: Bool {
+        get { storedHidesNotePreviews ?? false }
+        set { storedHidesNotePreviews = newValue ? true : nil }
+    }
+    private var storedHidesNotePreviews: Bool?
+    /// Names this profile's secure note secrets in the Keychain. Set with the first secure note; kept on this Mac,
+    /// never in a backup.
+    public var secretScope: UUID?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
@@ -347,7 +367,10 @@ public struct AppState: Codable, Equatable, Sendable {
         case storedReviewSeenAt = "reviewSeenAt"
         case storedExpandedSections = "expandedSections"
         case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
+        case secretScope
         case storedShowsChecklists = "showsChecklists"
+        case storedSecureNotesEnabled = "secureNotesEnabled"
+        case storedHidesNotePreviews = "hidesNotePreviews"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -383,8 +406,13 @@ public struct AppState: Codable, Equatable, Sendable {
         // A missing or unreadable value reads as off.
         keepsReviewedPullRequests =
             (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
+        // An unreadable value reads as none.
+        secretScope = try? container.decodeIfPresent(UUID.self, forKey: .secretScope)
         // A missing or unreadable value reads as on; only a saved off stays off.
         showsChecklists = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsChecklists)) != false
+        // Missing or unreadable values read as off.
+        secureNotesEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .storedSecureNotesEnabled)) == true
+        hidesNotePreviews = (try? container.decodeIfPresent(Bool.self, forKey: .storedHidesNotePreviews)) == true
     }
 }
 
@@ -417,6 +445,9 @@ extension Note {
         profileName.map { "\(boardTitle) — \($0)" } ?? boardTitle
     }
 
-    /// The note's title for one-line rows.
-    public var boardTitle: String { title ?? "Untitled note" }
+    /// The note's title for one-line rows. A secure note shows only the title it was given.
+    public var boardTitle: String {
+        if let secure { return secure.title.isEmpty ? "Secure note" : secure.title }
+        return title ?? "Untitled note"
+    }
 }

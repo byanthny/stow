@@ -1,0 +1,112 @@
+name: ship
+
+# Merging a release pull request ships it. When a merge into main changes MARKETING_VERSION and is titled
+# `chore(release): X.Y.Z`, `publish` tags it `vX.Y.Z`, publishes the pre-release with the notes in
+# `docs/releases/X.Y.Z.md`, then starts the `release` workflow at that tag and waits for its DMG. No other merge ships.
+# On a pull request, only `check` runs. `publish` holds the write permissions and runs no repository code. A failed
+# run can be rerun: it keeps the tag, release, and DMG that already exist.
+on:
+  push:
+    branches: [main]
+    paths: [project.yml]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+    paths: [project.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: check out the merge and its parents
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: find the version to ship
+        id: release
+        env:
+          STOW_PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          version_at() {
+            git show "$1:project.yml" |
+              sed -n -E 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*([^[:space:]]+)[[:space:]]*$/\1/p'
+          }
+          previous=$(version_at HEAD^1)
+          version=$(version_at HEAD)
+          if [ "$version" = "$previous" ]; then
+            echo "The version is still $version, so there is nothing to ship."
+            exit 0
+          fi
+          title=${STOW_PR_TITLE:-$(git log -1 --format=%s)}
+          pattern='^chore\(release\): ([0-9]+\.[0-9]+\.[0-9]+)( \(#[0-9]+\))?$'
+          [[ $title =~ $pattern && ${BASH_REMATCH[1]} = "$version" ]] ||
+            fail "The version changes from $previous to $version, but the title isn't 'chore(release): $version'."
+          grep -qs '[^[:space:]]' "docs/releases/$version.md" || fail "Write the release notes in docs/releases/$version.md."
+          echo "Merging this ships $version."
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+  publish:
+    name: tag and publish
+    needs: check
+    if: github.event_name == 'push' && needs.check.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write # create the tag and its release
+      actions: write # start the release workflow
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      STOW_VERSION: ${{ needs.check.outputs.version }}
+      STOW_TAG: v${{ needs.check.outputs.version }}
+    steps:
+      - name: tag the merge and publish its pre-release
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$STOW_TAG" --jq '.[].ref | select(. == "refs/tags/" + env.STOW_TAG)')
+          if [ -n "$tag" ]; then
+            commit=$(gh api "repos/$GH_REPO/commits/refs/tags/$STOW_TAG" --jq .sha)
+            [ "$commit" = "$GITHUB_SHA" ] || { echo "::error::$STOW_TAG is already on $commit."; exit 1; }
+          fi
+          draft=$(gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.tagName == env.STOW_TAG) | .isDraft')
+          case $draft in
+            false) echo "$STOW_TAG is already published." ;;
+            true) echo "::error::$STOW_TAG has a draft release. Publish or delete it, then rerun this."; exit 1 ;;
+            *)
+              gh api -H 'Accept: application/vnd.github.raw+json' \
+                "repos/$GH_REPO/contents/docs/releases/$STOW_VERSION.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
+              gh release create "$STOW_TAG" --target "$GITHUB_SHA" --prerelease \
+                --title "Stow $STOW_VERSION (alpha)" --notes-file "$RUNNER_TEMP/notes.md"
+              ;;
+          esac
+      - name: build and attach the DMG
+        run: |
+          set -euo pipefail
+          files=$(gh release view "$STOW_TAG" --json assets --jq '[.assets[].name | select(startswith("Stow-" + env.STOW_VERSION + ".dmg"))] | length')
+          if [ "$files" = 2 ]; then
+            echo "The DMG and its SHA-256 are already attached."
+            exit 0
+          fi
+          # Releases published with this token don't start workflows, but a dispatch does.
+          url=$(gh workflow run release.yml --ref "$STOW_TAG" -f "tag=$STOW_TAG")
+          run=${url##*/}
+          [[ $run =~ ^[0-9]+$ ]] || { echo "::error::GitHub didn't say which run builds the DMG."; exit 1; }
+          echo "Building in $url"
+          while true; do
+            state=$(gh api "repos/$GH_REPO/actions/runs/$run" --jq '.conclusion // .status') || state=pending
+            case $state in
+              success) exit 0 ;;
+              requested | queued | pending | waiting | in_progress | completed) sleep 20 ;;
+              *) echo "::error::The release workflow ended as $state. Rerun this once it's fixed."; exit 1 ;;
+            esac
+          done

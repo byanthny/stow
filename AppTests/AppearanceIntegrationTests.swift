@@ -284,8 +284,7 @@ final class AppearanceIntegrationTests: XCTestCase {
         let host = NSHostingView(rootView: GrowingEditorHost(text: "Synthetic title"))
         window.contentView = host
         window.orderFront(nil)
-        await settle(host)
-        let scroll = try XCTUnwrap(noteScrollViews(in: host).first)
+        let scroll = try await noteScroll(in: host)
         let editor = try XCTUnwrap(scroll.documentView as? NSTextView)
         let board = try XCTUnwrap(scroll.enclosingScrollView)
         window.makeFirstResponder(editor)
@@ -293,10 +292,16 @@ final class AppearanceIntegrationTests: XCTestCase {
 
         for line in 1...16 {
             editor.insertText("\nSynthetic line \(line)", replacementRange: editor.selectedRange())
-            await settle(host)
+            await pause(host)
         }
 
         // The cursor ends the note, so its last line shows on the board.
+        let followed = await waitUntil(host) {
+            let note = board.contentView.convert(scroll.bounds, from: scroll)
+            return board.contentView.bounds.minY > 0
+                && board.contentView.bounds.maxY >= note.maxY - editor.textContainerInset.height - 1
+        }
+        XCTAssertTrue(followed, "The board follows the cursor")
         let note = board.contentView.convert(scroll.bounds, from: scroll)
         XCTAssertGreaterThan(board.contentView.bounds.minY, 0, "The board scrolled with the note")
         XCTAssertGreaterThanOrEqual(board.contentView.bounds.maxY, note.maxY - editor.textContainerInset.height - 1)
@@ -318,20 +323,19 @@ final class AppearanceIntegrationTests: XCTestCase {
                 NoteView(store: store, note: model, editorHeightLimit: 300) {}
                 Color.clear.frame(height: 200)
             }
-        }.themed(by: store.theme)
+        }.themed(by: store.theme).environment(\.motionDisabled, true)
         let host = NSHostingView(rootView: board)
         window.contentView = host
         window.orderFront(nil)
-        await settle(host)
-        let scroll = try XCTUnwrap(noteScrollViews(in: host).first)
+        let scroll = try await noteScroll(in: host)
         let editor = try XCTUnwrap(scroll.documentView as? NSTextView)
         window.makeFirstResponder(nil)
-        await settle(host)
-        XCTAssertLessThanOrEqual(scroll.frame.height, 176.5, "A note that isn't being edited shows a few lines")
+        let folded = await waitUntil(host) { scroll.frame.height <= 176.5 }
+        XCTAssertTrue(folded, "A note that isn't being edited shows a few lines")
 
         window.makeFirstResponder(editor)
-        await settle(host)
-        XCTAssertEqual(scroll.frame.height, 300, accuracy: 0.5, "While edited, it grows to the limit")
+        let grown = await waitUntil(host) { abs(scroll.frame.height - 300) < 0.5 }
+        XCTAssertTrue(grown, "While edited, it grows to the limit")
 
         // A click in empty board space below the note ends the editing.
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -341,9 +345,8 @@ final class AppearanceIntegrationTests: XCTestCase {
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
             NSApp.postEvent(click, atStart: false)
         }
-        await settle(host)
-        XCTAssertFalse(window.firstResponder === editor)
-        XCTAssertLessThanOrEqual(scroll.frame.height, 176.5)
+        let ended = await waitUntil(host) { window.firstResponder !== editor && scroll.frame.height <= 176.5 }
+        XCTAssertTrue(ended, "The click ends editing and the note shows a few lines again")
     }
 
     func testAClickOnAPinnedSectionHeaderOverATallNoteEndsEditing() async throws {
@@ -367,20 +370,19 @@ final class AppearanceIntegrationTests: XCTestCase {
         .overlay(alignment: .top) {
             Text(verbatim: "Synthetic section").frame(maxWidth: .infinity, minHeight: 32).background(.gray)
         }
-        .themed(by: store.theme)
+        .themed(by: store.theme).environment(\.motionDisabled, true)
         let host = NSHostingView(rootView: board)
         window.contentView = host
         window.orderFront(nil)
-        await settle(host)
-        let laidOut = await waitUntil(host) { !self.noteScrollViews(in: host).isEmpty }
-        XCTAssertTrue(laidOut, "The board lays out the note")
-        await settle(host)
-        let scroll = try XCTUnwrap(noteScrollViews(in: host).first)
+        let scroll = try await noteScroll(in: host)
         let editor = try XCTUnwrap(scroll.documentView as? NSTextView)
         let boardScroll = try XCTUnwrap(scroll.enclosingScrollView)
         window.makeFirstResponder(editor)
-        await settle(host)
         XCTAssertTrue(window.firstResponder === editor)
+        let grown = await waitUntil(host) { abs(scroll.frame.height - 300) < 0.5 }
+        XCTAssertTrue(grown, "The edited note grows to the limit")
+        // Growing queues a scroll to the cursor; it runs before the board is scrolled by hand.
+        await pause(host)
 
         // Scrolls the board until the pinned header covers the note's text.
         let note = boardScroll.contentView.convert(scroll.bounds, from: scroll)
@@ -392,7 +394,6 @@ final class AppearanceIntegrationTests: XCTestCase {
         }
         let covered = await waitUntil(host) { scroll.bounds.contains(scroll.convert(headerPoint(), from: nil)) }
         XCTAssertTrue(covered, "The header is drawn over the note")
-        await settle(host)
         let visible = boardScroll.convert(boardScroll.bounds, to: nil)
         let header = headerPoint()
 
@@ -454,25 +455,24 @@ final class AppearanceIntegrationTests: XCTestCase {
                 NoteView(store: store, note: model, editorHeightLimit: 300) {}
                 Color.clear.frame(height: 200)
             }
-        }.themed(by: store.theme)
+        }.themed(by: store.theme).environment(\.motionDisabled, true)
         let host = NSHostingView(rootView: board)
         window.contentView = host
         window.orderFront(nil)
-        await settle(host)
-        let scroll = try XCTUnwrap(noteScrollViews(in: host).first)
+        let scroll = try await noteScroll(in: host)
         let editor = try XCTUnwrap(scroll.documentView as? NSTextView)
         window.makeFirstResponder(editor)
-        await settle(host)
-        XCTAssertEqual(scroll.frame.height, 300, accuracy: 0.5, "While edited, it grows to the limit")
+        var grown = await waitUntil(host) { abs(scroll.frame.height - 300) < 0.5 }
+        XCTAssertTrue(grown, "While edited, it grows to the limit")
 
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-        await settle(host)
-        XCTAssertLessThanOrEqual(scroll.frame.height, 176.5, "Another app in front shrinks the note")
+        let shrunk = await waitUntil(host) { scroll.frame.height <= 176.5 }
+        XCTAssertTrue(shrunk, "Another app in front shrinks the note")
         XCTAssertTrue(window.firstResponder === editor, "The note keeps its cursor")
 
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
-        await settle(host)
-        XCTAssertEqual(scroll.frame.height, 300, accuracy: 0.5, "Coming back opens it again")
+        grown = await waitUntil(host) { abs(scroll.frame.height - 300) < 0.5 }
+        XCTAssertTrue(grown, "Coming back opens it again")
     }
 
     func testANewNoteTakesFocusOnlyOnce() async throws {
@@ -487,19 +487,21 @@ final class AppearanceIntegrationTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.orderFront(nil)
-        func showNote() async throws -> NSTextView {
+        func showNote() async throws -> (NSView, NSTextView) {
             let host = NSHostingView(
                 rootView: AnyView(NoteView(store: store, note: model, editorHeightLimit: 300) {}.themed(by: store.theme)))
             window.contentView = host
-            await settle(host)
-            return try XCTUnwrap(noteScrollViews(in: host).first?.documentView as? NSTextView)
+            let scroll = try await noteScroll(in: host)
+            return (host, try XCTUnwrap(scroll.documentView as? NSTextView))
         }
-        let first = try await showNote()
-        XCTAssertTrue(window.firstResponder === first, "A new note takes focus")
+        let (host, first) = try await showNote()
+        let focused = await waitUntil(host) { window.firstResponder === first }
+        XCTAssertTrue(focused, "A new note takes focus")
         window.makeFirstResponder(nil)
 
         // Rebuilt, as collapsing and expanding Notes does, the note leaves focus where it is.
-        let rebuilt = try await showNote()
+        let (rebuiltHost, rebuilt) = try await showNote()
+        await pause(rebuiltHost)
         XCTAssertFalse(window.firstResponder === rebuilt)
     }
 
@@ -513,8 +515,8 @@ final class AppearanceIntegrationTests: XCTestCase {
         let host = NSHostingView(rootView: GrowingEditorHost(text: source))
         window.contentView = host
         window.orderFront(nil)
-        await settle(host)
-        let editor = try XCTUnwrap(noteScrollViews(in: host).first?.documentView as? NSTextView)
+        let scroll = try await noteScroll(in: host)
+        let editor = try XCTUnwrap(scroll.documentView as? NSTextView)
         let pieces = ["*", "**", "_", "`", "```", "# ", " ", "\n", "x", "> ", "- ", "[b](https://example.org)", "~~"]
         var seed: UInt64 = 11
         func next(_ bound: Int) -> Int {
@@ -564,17 +566,24 @@ final class AppearanceIntegrationTests: XCTestCase {
         let host = NSHostingView(rootView: ScrollView { editor })
         window.contentView = host
         window.orderFront(nil)
-        await settle(host)
-        let scroll = try XCTUnwrap(noteScrollViews(in: host).first)
+        let scroll = try await noteScroll(in: host)
+        host.layoutSubtreeIfNeeded()
         let document = try XCTUnwrap(scroll.documentView)
         return (scroll.frame.height, document.frame.height > scroll.contentView.bounds.height + 0.5)
     }
 
-    private func settle(_ host: NSView) async {
+    /// A short pause between simulated key presses, or before checking that something didn't happen.
+    private func pause(_ host: NSView) async {
         for _ in 0..<6 {
             host.layoutSubtreeIfNeeded()
             try? await Task.sleep(for: .milliseconds(20))
         }
+    }
+
+    /// Waits up to five seconds for `host` to lay out a note editor, and returns its scroll view.
+    private func noteScroll(in host: NSView) async throws -> NoteScrollView {
+        _ = await waitUntil(host) { !self.noteScrollViews(in: host).isEmpty }
+        return try XCTUnwrap(noteScrollViews(in: host).first)
     }
 
     /// Lays out `host` and checks `predicate` every 20 ms for up to five seconds.

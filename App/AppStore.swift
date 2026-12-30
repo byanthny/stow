@@ -24,6 +24,8 @@ final class NoteModel: Identifiable {
     var isDetached: Bool
     var isAlwaysOnTop: Bool
     var color: NoteColor?
+    /// Set for a secure note, whose text stays empty.
+    var secure: SecureNote?
     var updatedAt: Date
     /// Nothing observes the frame, so moving the note's window redraws nothing.
     @ObservationIgnored var frame: WindowFrame?
@@ -33,11 +35,13 @@ final class NoteModel: Identifiable {
     init(_ note: Note) {
         id = note.id
         createdAt = note.createdAt
-        text = note.markdown
+        // A secure note's file never holds its secret, so text found there isn't shown or kept.
+        text = note.secure == nil ? note.markdown : ""
         link = note.link
         isDetached = note.isDetached
         isAlwaysOnTop = note.isAlwaysOnTop
         color = note.color
+        secure = note.secure
         updatedAt = note.updatedAt
         frame = note.frame
     }
@@ -46,7 +50,7 @@ final class NoteModel: Identifiable {
     var value: Note {
         Note(
             id: id, markdown: markdown, link: link, isDetached: isDetached, isAlwaysOnTop: isAlwaysOnTop,
-            frame: frame, color: color, createdAt: createdAt, updatedAt: updatedAt)
+            frame: frame, color: color, secure: secure, createdAt: createdAt, updatedAt: updatedAt)
     }
 
     /// The linked pull request. Setting nil clears only a pull request link.
@@ -82,6 +86,9 @@ final class AppStore {
     @ObservationIgnored var boardFrame: WindowFrame?
     /// Kept out of `base` so note views follow it without redrawing when anything else changes.
     var showsChecklists = true
+    /// Kept out of `base` like `showsChecklists`.
+    var secureNotesEnabled = false
+    var hidesNotePreviews = false
     var isLoaded = false
     var isRefreshing = false
     var saveError: String?
@@ -122,6 +129,8 @@ final class AppStore {
     var onDelete: ((UUID) -> Void)?
     var onAppearanceChange: (() -> Void)?
     var onBoardLevelChange: (() -> Void)?
+    /// Retitles note windows after Hide note previews changes.
+    var onPreviewsChange: (() -> Void)?
     var onRestoreWindows: (() -> Void)?
     var notesDirectory: URL
     var noteFileMessage: String?
@@ -133,9 +142,22 @@ final class AppStore {
     let isDemo: Bool
     /// A profile this Mac has not seen before, which opens with GitHub and accessories off.
     let isArrival: Bool
+    /// An arrival whose folder is its own, such as one put back from the Trash, still finds its secure notes' text.
+    private let arrivalKeepsSecrets: Bool
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
+    /// Makes the store for a profile's secret scope.
+    @ObservationIgnored private let makeSecrets: (String) -> any SecretStore
+    @ObservationIgnored private var madeSecrets: (scope: String, store: any SecretStore)?
+    /// Where this profile's secure notes keep their secrets, named by the scope saved in its state.
+    var secrets: any SecretStore {
+        let scope = base.secretScope?.uuidString ?? "unscoped"
+        if let madeSecrets, madeSecrets.scope == scope { return madeSecrets.store }
+        let store = makeSecrets(scope)
+        madeSecrets = (scope, store)
+        return store
+    }
     @ObservationIgnored let githubOverride: (any GitHubClient)?
     @ObservationIgnored let githubClientFactory: (@MainActor (URL) -> any GitHubClient)?
     @ObservationIgnored var coordinator: RefreshCoordinator?
@@ -175,14 +197,18 @@ final class AppStore {
         stateURL: URL, dataFolder: URL? = nil, isDemo: Bool = false, githubClient: (any GitHubClient)? = nil,
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()], arrival: Bool = false,
-        clock: MinuteClock = .shared
+        arrivalKeepsSecrets: Bool = false, clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil,
+        makeSecrets: ((String) -> any SecretStore)? = nil
     ) {
+        let fixed = secrets ?? (isDemo ? InMemorySecretStore() : nil)
+        self.makeSecrets = fixed.map { store in { _ in store } } ?? makeSecrets ?? SecretStores.make
         self.stateURL = stateURL
         self.clock = clock
         self.dataFolder = dataFolder ?? stateURL.deletingLastPathComponent()
         self.notesDirectory = stateURL.deletingLastPathComponent().appendingPathComponent("notes", isDirectory: true)
         self.isDemo = isDemo
         self.isArrival = arrival
+        self.arrivalKeepsSecrets = arrivalKeepsSecrets
         self.githubOverride = githubClient
         self.githubClientFactory = githubClientFactory
         self.accessoryHost = AccessoryHost(providers: accessoryProviders)
@@ -206,7 +232,7 @@ final class AppStore {
             offersGitHubSetup = !isDemo
         }
         // Whatever its saved state says, a profile not seen before must not turn GitHub or accessories on here.
-        if isArrival { base = base.preparedForArrival() }
+        if isArrival { base = base.preparedForArrival(keepingSecretScope: arrivalKeepsSecrets) }
         for index in base.pullRequests.indices {
             base.pullRequests[index].markStale()
             base.pullRequests[index].readinessIsComplete = false
@@ -228,7 +254,10 @@ final class AppStore {
         // A store stopped while it loaded starts no timers.
         guard !isStopped else { return }
         refreshTimer = repeating(every: backgroundInterval, immediately: false) { await $0.refresh() }
-        accessoryTask = repeating(every: backgroundInterval, immediately: true) { await $0.refreshAccessories() }
+        accessoryTask = repeating(every: backgroundInterval, immediately: true) {
+            $0.removeExpiredSecureNotes()
+            await $0.refreshAccessories()
+        }
     }
 
     /// The one value for saves, transfers, and backups. Views never read it.
@@ -237,19 +266,29 @@ final class AppStore {
         state.notes = notes.map(\.value)
         state.boardFrame = boardFrame
         state.showsChecklists = showsChecklists
+        state.secureNotesEnabled = secureNotesEnabled
+        state.hidesNotePreviews = hidesNotePreviews
         return state
     }
 
     /// Replaces the whole state: the notes become new models and the board's frame leaves `base`.
     func adopt(_ state: AppState) {
         for note in notes { note.markRemoved() }
-        notes = state.notes.map(NoteModel.init)
+        // Text another app wrote into a secure note's file is kept as a note of its own.
+        notes = state.notes.flatMap { note -> [NoteModel] in
+            guard note.secure != nil, !note.markdown.isEmpty else { return [NoteModel(note)] }
+            return [NoteModel(Note(markdown: note.markdown)), NoteModel(note)]
+        }
         boardFrame = state.boardFrame
         showsChecklists = state.showsChecklists
+        secureNotesEnabled = state.secureNotesEnabled
+        hidesNotePreviews = state.hidesNotePreviews
         var rest = state
         rest.notes = []
         rest.boardFrame = nil
         rest.showsChecklists = true
+        rest.secureNotesEnabled = false
+        rest.hidesNotePreviews = false
         base = rest
     }
 

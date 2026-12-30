@@ -97,7 +97,7 @@ final class DesktopController {
             entries.append(.separator)
             for note in recent {
                 let id = note.id
-                entries.append(.action(note.boardTitle) { session.openNote(id) })
+                entries.append(.action(session.store.shownTitle(note)) { session.openNote(id) })
             }
         }
         entries += [.separator, .action("Settings…") { session?.showSettings() }]
