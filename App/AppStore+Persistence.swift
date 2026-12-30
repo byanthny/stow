@@ -96,7 +96,7 @@ extension AppStore {
                     // As with deleting it here, the note stays until its secret is gone.
                     do { try secrets.removeSecret(for: id) } catch {
                         noteFileMessage =
-                            "A secure note’s file was deleted, but its secret couldn’t be removed from the Keychain, so the note stays."
+                            "A secure note’s file was deleted, but its text couldn’t be removed from the Keychain, so the note stays."
                         continue
                     }
                     SecretClipboard.clear(noteID: id)

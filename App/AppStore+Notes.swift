@@ -63,7 +63,7 @@ extension AppStore {
     /// text is saved.
     @discardableResult func makePlain(_ id: UUID) async -> Bool {
         guard let note = note(id), note.secure != nil, case .found(let secret) = secret(of: id) else {
-            noteFileMessage = "The secret couldn’t be read from the Keychain, so the note stays secure."
+            noteFileMessage = "The note’s text couldn’t be read from the Keychain, so the note stays secure."
             return false
         }
         note.secure = nil
@@ -73,7 +73,7 @@ extension AppStore {
         SecretClipboard.clear(noteID: id)
         guard await flush() else { return true }
         do { try secrets.removeSecret(for: id) } catch {
-            noteFileMessage = "The note is plain now, but its old secret couldn’t be removed from the Keychain."
+            noteFileMessage = "The note is plain now, but the copy of its text in the Keychain couldn’t be removed."
         }
         SecretClipboard.clear(noteID: id)
         return true
@@ -213,7 +213,7 @@ extension AppStore {
         if note(id)?.secure != nil {
             // The note stays until its secret is gone, so no secret is left behind without a note.
             do { try secrets.removeSecret(for: id) } catch {
-                noteFileMessage = "The secure note’s secret couldn’t be removed from the Keychain, so the note stays."
+                noteFileMessage = "The secure note’s text couldn’t be removed from the Keychain, so the note stays."
                 return
             }
             SecretClipboard.clear(noteID: id)

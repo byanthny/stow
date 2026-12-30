@@ -169,7 +169,7 @@ struct NoteView: View {
         if note.secure != nil || !note.markdown.allSatisfy(\.isWhitespace) {
             let detail =
                 note.secure != nil
-                ? "Its secret is removed from the Keychain too. This can’t be undone."
+                ? "Its text is removed from the Keychain too. This can’t be undone."
                 : "Its Markdown file is deleted too. This can’t be undone."
             let choice = StowAlert.run(
                 "Delete “\(note.boardTitle)”?", detail, buttons: ["Delete", "Cancel"], firstIsDestructive: true,
@@ -284,7 +284,7 @@ extension NoteActionsMenu {
     func confirmMakePlain(appearance: NSAppearance?) {
         let choice = StowAlert.run(
             "Make “\(note.boardTitle)” a plain note?",
-            "Its secret becomes the note’s text, saved in its Markdown file and in backups, and leaves the Keychain.",
+            "Its hidden text moves out of the Keychain into its Markdown file, and backups include it.",
             buttons: ["Make plain", "Cancel"], appearance: appearance)
         guard choice == 0 else { return }
         let id = note.id
