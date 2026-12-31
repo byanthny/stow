@@ -1718,7 +1718,7 @@ final class ProfileTests: XCTestCase {
             "Refresh GitHub in Work")
     }
 
-    func testRefreshGitHubShowsInTheFileMenuOnlyWhileGitHubIsOn() async throws {
+    func testRefreshShowsInTheFileMenuOnlyWhileAModuleIsOn() async throws {
         let folder = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
         try await seed(folder)
@@ -1727,11 +1727,15 @@ final class ProfileTests: XCTestCase {
         let store = try XCTUnwrap(app.store)
         let refresh = try XCTUnwrap(menu("File", in: app).items.first { $0.action == #selector(AppDelegate.refresh) })
 
-        XCTAssertFalse(app.validateMenuItem(refresh), "⌘R does nothing while GitHub is off")
+        XCTAssertFalse(app.validateMenuItem(refresh), "⌘R does nothing with every module off")
         XCTAssertTrue(refresh.isHidden)
-        store.base.githubEnabled = true
+        store.setSampleCards(enabled: true)
         XCTAssertTrue(app.validateMenuItem(refresh))
         XCTAssertFalse(refresh.isHidden)
+        store.setSampleCards(enabled: false)
+        XCTAssertFalse(app.validateMenuItem(refresh))
+        store.base.githubEnabled = true
+        XCTAssertTrue(app.validateMenuItem(refresh))
     }
 
     func testDockMenuListsProfilesWithState() async throws {

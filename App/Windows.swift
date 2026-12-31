@@ -390,13 +390,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         manager?.session(owning: window)?.windowDidMove(notification)
     }
 
-    /// New secure note… and Refresh GitHub show only while the active profile has secure notes or GitHub on.
+    /// New secure note… shows only while the active profile has secure notes on, and the refresh while a module is on.
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let store = manager?.activeSession?.store
         let isOn: Bool
         switch item.action {
         case #selector(newSecureNote): isOn = store?.secureNotesEnabled == true
-        case #selector(refresh): isOn = store?.base.githubEnabled == true
+        case #selector(refresh): isOn = store?.enabledModules.isEmpty == false
         default: return true
         }
         item.isHidden = !isOn

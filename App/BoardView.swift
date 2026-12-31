@@ -47,7 +47,7 @@ struct BoardView: View {
                 }
                 Spacer()
                 if store.showsOwnerControl { OwnerControl(store: store) }
-                if store.base.githubEnabled {
+                if !store.enabledModules.isEmpty {
                     if store.isRefreshing {
                         ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 20)
                             .accessibilityLabel("Refreshing GitHub")
