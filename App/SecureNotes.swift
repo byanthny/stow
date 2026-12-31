@@ -168,7 +168,8 @@ struct SecureNoteBody: View {
             .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 Button(action: toggle) {
-                    Text(verbatim: shown ?? "••••••••").font(.system(size: 12, design: .monospaced)).lineLimit(3)
+                    Text(verbatim: shown ?? "••••••••").font(.system(size: 12, design: .monospaced))
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(.stowText)
