@@ -47,12 +47,14 @@ struct BoardView: View {
                 }
                 Spacer()
                 if store.showsOwnerControl { OwnerControl(store: store) }
-                if store.isRefreshing {
-                    ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 20)
-                        .accessibilityLabel("Refreshing GitHub")
-                } else {
-                    QuietIconButton(symbol: "arrow.clockwise", label: "Refresh GitHub") {
-                        Task { await store.refresh() }
+                if store.base.githubEnabled {
+                    if store.isRefreshing {
+                        ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 20)
+                            .accessibilityLabel("Refreshing GitHub")
+                    } else {
+                        QuietIconButton(symbol: "arrow.clockwise", label: "Refresh GitHub") {
+                            Task { await store.refresh() }
+                        }
                     }
                 }
                 QuietIconButton(
@@ -101,12 +103,11 @@ struct BoardView: View {
             }
             HStack(spacing: 5) {
                 Spacer()
-                if !store.base.githubEnabled {
-                    Text("Notes only")
-                } else if let refreshed = store.base.lastRefreshAt {
+                switch BoardFooter(store: store) {
+                case .notesOnly: Text("Notes only")
+                case .updated(let refreshed):
                     MinuteAge(clock: store.clock) { now in Text("Updated \(refreshed.shortAge(relativeTo: now))") }
-                } else {
-                    Text("Notes are saved on this Mac")
+                case .saved: Text("Notes are saved on this Mac")
                 }
             }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).padding(.horizontal, 15).padding(.top, 6)
                 .padding(.bottom, 9)
@@ -186,7 +187,7 @@ struct BoardView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Show your pull requests?").font(theme.font(size: 13, weight: .medium))
             Text(
-                "Stow can use your existing GitHub CLI login for github.com. Pull request titles and status are stored on this Mac. Notes work either way."
+                "Stow can use your existing GitHub CLI login for github.com. Pull request titles and status are stored on this Mac. Notes work either way, and you can change this later in Settings."
             )
             .font(theme.font(size: 11)).foregroundStyle(.stowMuted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -215,7 +216,9 @@ struct BoardView: View {
         } content: {
             // Click and start typing; a started note that stays empty goes away again.
             if store.draftNoteID == nil {
-                NoteComposerRow(isEmpty: store.notes.isEmpty, startSecure: startSecure) { store.startNote() }
+                NoteComposerRow(
+                    isEmpty: store.notes.isEmpty, linksPullRequests: store.base.githubEnabled, startSecure: startSecure
+                ) { store.startNote() }
             }
             ForEach(notes) { note in
                 // Folded and detached notes drag to a new place; an open note moves from its ⋯ menu.
@@ -480,6 +483,27 @@ struct NotesHeading: Equatable {
 extension NotesHeading {
     @MainActor init(_ placed: BoardNotes) { self.init(count: placed.listed.count, hiddenCount: placed.hiddenCount) }
     @MainActor init(store: AppStore) { self.init(store.boardNotes) }
+}
+
+/// What the board's footer says.
+enum BoardFooter: Equatable {
+    /// No module is on.
+    case notesOnly
+    /// GitHub is on and last refreshed then.
+    case updated(Date)
+    case saved
+}
+
+extension BoardFooter {
+    @MainActor init(store: AppStore) {
+        if store.enabledModules.isEmpty {
+            self = .notesOnly
+        } else if store.base.githubEnabled, let refreshed = store.base.lastRefreshAt {
+            self = .updated(refreshed)
+        } else {
+            self = .saved
+        }
+    }
 }
 
 /// An owner's or repository's name and card count above its cards while the board groups them.

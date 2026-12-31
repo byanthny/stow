@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import StowCore
+import StowSampleExtension
 import SwiftUI
 import XCTest
 
@@ -51,6 +52,27 @@ final class SectionsAndAppearanceTests: XCTestCase {
         let persisted = try await StateRepository(url: stateURL(directory)).load()
         XCTAssertEqual(persisted.notes.first { $0.id == typed }?.markdown, "Typed straight into the Notes area")
         XCTAssertNil(persisted.notes.first { $0.id == first })
+    }
+
+    func testTheBoardLeavesGitHubOutOfItsWordsWhileItIsOff() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: stateURL(directory))
+        store.base.githubEnabled = false
+        XCTAssertEqual(BoardFooter(store: store), .notesOnly)
+        XCTAssertEqual(NoteComposerRow.prompt(isEmpty: true, linksPullRequests: false), "Click here and start typing.")
+
+        // Another module is on: the board has more than notes, and GitHub's last refresh says nothing about it.
+        let refreshed = Date(timeIntervalSince1970: 1_000)
+        store.base.lastRefreshAt = refreshed
+        store.base.moduleInstances = [.init(moduleID: SyntheticModule.id, isEnabled: true)]
+        XCTAssertEqual(BoardFooter(store: store), .saved)
+
+        store.base.githubEnabled = true
+        XCTAssertEqual(BoardFooter(store: store), .updated(refreshed))
+        XCTAssertTrue(
+            NoteComposerRow.prompt(isEmpty: true, linksPullRequests: true).contains("paste a pull request link"))
+        XCTAssertEqual(NoteComposerRow.prompt(isEmpty: false, linksPullRequests: true), "Start typing a note…")
     }
 
     func testBoardHeaderSharesTheTitleBarWithTheWindowButtons() async throws {
