@@ -104,8 +104,12 @@ struct NoteView: View {
             }
 
             if note.secure != nil {
-                SecureNoteBody(store: store, note: note)
-                    .frame(maxHeight: detached ? .infinity : nil, alignment: .top)
+                // Shown text can be longer than a note's own window.
+                if detached {
+                    ScrollView { SecureNoteBody(store: store, note: note) }.frame(maxHeight: .infinity)
+                } else {
+                    SecureNoteBody(store: store, note: note)
+                }
             } else {
                 editor
             }

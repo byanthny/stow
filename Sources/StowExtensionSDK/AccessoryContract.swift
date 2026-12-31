@@ -37,6 +37,16 @@ public enum JSONValue: Codable, Equatable, Sendable {
         case .null: try container.encodeNil()
         }
     }
+
+    /// The value as its JSON, for keeping a type of your own in a module's data.
+    public init(encoding value: some Encodable) throws {
+        self = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+    }
+
+    /// Reads back what `init(encoding:)` kept.
+    public func decoded<T: Decodable>(as type: T.Type = T.self) throws -> T {
+        try JSONDecoder().decode(type, from: JSONEncoder().encode(self))
+    }
 }
 
 public enum AccessorySlot: String, Codable, Sendable, CaseIterable {

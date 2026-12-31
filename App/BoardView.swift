@@ -50,10 +50,10 @@ struct BoardView: View {
                 if !store.enabledModules.isEmpty {
                     if store.isRefreshing {
                         ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 20)
-                            .accessibilityLabel("Refreshing GitHub")
+                            .accessibilityLabel("Refreshing board")
                     } else {
-                        QuietIconButton(symbol: "arrow.clockwise", label: "Refresh GitHub") {
-                            Task { await store.refresh() }
+                        QuietIconButton(symbol: "arrow.clockwise", label: "Refresh board") {
+                            Task { await store.refreshBoard() }
                         }
                     }
                 }

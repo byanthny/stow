@@ -309,6 +309,46 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertTrue(store.boardCards.isEmpty, "A module that's off shows no cards")
     }
 
+    func testModulesKeepTheirScheduleAndTheirSettingsWhileOff() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
+        let start = ContinuousClock.now
+        var elapsed = Duration.zero
+        store.now = { start + elapsed }
+        let id = "org.stow.sample-cards"
+        let run = store.run(of: id)
+        XCTAssertTrue(store.optionalModules.contains { $0.id == id })
+        XCTAssertEqual(store.moduleSetting("itemCount", of: id), .number(3), "A setting starts at its default")
+        store.setModuleSetting("itemCount", of: id, to: .number(50))
+        store.setModuleSetting("itemCount", of: id, to: .string("many"))
+        store.setModuleSetting("unknown", of: id, to: .number(1))
+        XCTAssertEqual(store.snapshot().moduleInstances.first?.configuration, .object(["itemCount": .number(20)]))
+        XCTAssertFalse(store.isModuleOn(id), "Changing a setting turns nothing on")
+        await store.refreshModules()
+        XCTAssertNil(run.lastAttempt, "A module that's off isn't refreshed")
+
+        store.setModule(id, on: true)
+        for task in store.ownedTasks.values { await task.value }
+        XCTAssertEqual(run.lastAttempt, start, "Turning a module on refreshes it")
+        XCTAssertFalse(run.isStale)
+        XCTAssertEqual(store.moduleSections.first?.cards.count, 20)
+        elapsed = .seconds(3_599)
+        await store.refreshModules(.timer)
+        await store.refreshModules(.activation)
+        XCTAssertEqual(run.lastAttempt, start, "It asked for an hour between refreshes, and none on activation")
+        elapsed = .seconds(3_600)
+        await store.refreshModules(.timer)
+        XCTAssertEqual(run.lastAttempt, start + elapsed)
+        elapsed = .seconds(3_601)
+        await store.refreshBoard()
+        XCTAssertEqual(run.lastAttempt, start + elapsed, "Refresh board always asks")
+
+        store.setModule(id, on: false)
+        XCTAssertTrue(store.moduleSections.isEmpty)
+        XCTAssertEqual(store.moduleSetting("itemCount", of: id), .number(20), "Turning a module off keeps its settings")
+    }
+
     func testDetachedCloseHideReopenAndExplicitDelete() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
