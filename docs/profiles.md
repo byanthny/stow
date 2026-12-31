@@ -88,7 +88,7 @@ These count as failures even if everything else works:
 - Detached notes show the profile name in the title area, with its icon in the profile color, as on the board's header *(call)*. Their top edge matches the board's *(owner request)*.
 - Window titles include the profile name, such as "Work", "Work note", and "Work settings", so the Window menu, Mission Control, and VoiceOver can tell windows apart.
 - The Dock menu lists every profile with its state, switches to the chosen one, and offers **New profile…**. With one profile, the Dock and File menus offer only **New profile…** *(call)*.
-- New note, Refresh GitHub, Settings…, and Show board act on the profile of the key window, or the most recently active profile when no Stow window is key. With more than one profile, their menu titles name it, as in "New note in Work" *(call)*.
+- New note, Refresh board, Settings…, and Show board act on the profile of the key window, or the most recently active profile when no Stow window is key. With more than one profile, their menu titles name it, as in "New note in Work" *(call)*.
 
 ## Hide, show, and close
 

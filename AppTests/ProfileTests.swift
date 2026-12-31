@@ -1715,7 +1715,7 @@ final class ProfileTests: XCTestCase {
         XCTAssertTrue(opened)
         XCTAssertEqual(newNoteTitle(app), "New note in Work")
         XCTAssertEqual(menu("File", in: app).items.first { $0.action == #selector(AppDelegate.refresh) }?.title,
-            "Refresh GitHub in Work")
+            "Refresh board in Work")
     }
 
     func testDockMenuListsProfilesWithState() async throws {

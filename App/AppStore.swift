@@ -95,7 +95,8 @@ final class AppStore {
     var offersGitHubSetup = false
     var storageNeedsRecovery = false
     /// Each module's refreshes and memory this session, GitHub's too.
-    let moduleRuns = Dictionary(uniqueKeysWithValues: AppStore.moduleIDs.map { ($0, ModuleRun()) })
+    let moduleRuns = Dictionary(
+        AppStore.moduleIDs.map { ($0, ModuleRun()) }, uniquingKeysWith: { first, _ in first })
     /// The cards whose details are open this session.
     var expandedItems: Set<ModuleItemKey> = []
     /// Board notes shown open this session; `boardLayout` decides the starting state.
@@ -114,9 +115,10 @@ final class AppStore {
             guard oldValue, !isPaused else { return }
             runOwned { store in
                 await store.refresh()
-                // A profile closed while GitHub answered starts no accessories.
+                // A profile closed while GitHub answered starts nothing more.
                 guard !store.isStopped else { return }
                 await store.refreshAccessories()
+                await store.refreshModules(.timer)
             }
         }
     }
@@ -181,9 +183,8 @@ final class AppStore {
     @ObservationIgnored var deletedNoteIDs: Set<UUID> = []
     @ObservationIgnored private(set) var isStopped = false
     @ObservationIgnored private(set) var refreshTimer: Task<Void, Never>?
-    /// When a refresh last asked GitHub.
-    @ObservationIgnored var lastRefreshAttempt: ContinuousClock.Instant?
-    /// The time activation refreshes compare with the last attempt; tests replace it.
+    @ObservationIgnored private(set) var moduleTimer: Task<Void, Never>?
+    /// The time scheduled refreshes compare with a module's last attempt; tests replace it.
     @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
     @ObservationIgnored private(set) var accessoryTask: Task<Void, Never>?
     /// How often the refresh and accessory loops wake; tests shorten it.
@@ -252,8 +253,9 @@ final class AppStore {
         accessoryTask = repeating(every: backgroundInterval, immediately: true) {
             $0.removeExpiredSecureNotes()
             await $0.refreshAccessories()
-            await $0.refreshModules()
         }
+        // Its own loop, so a slow module holds up neither accessories nor expiring notes.
+        moduleTimer = repeating(every: backgroundInterval, immediately: true) { await $0.refreshModules(.timer) }
     }
 
     /// The one value for saves, transfers, and backups. Views never read it.
@@ -335,6 +337,7 @@ final class AppStore {
         accessoryRuns.removeAll()
         refreshTimer?.cancel()
         accessoryTask?.cancel()
+        moduleTimer?.cancel()
         saveTask?.cancel()
         for task in ownedTasks.values { task.cancel() }
         ownedTasks.removeAll()

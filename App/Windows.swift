@@ -312,7 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item("New profile…", #selector(newProfile), "", in: profilesMenu)
     }
 
-    /// With several profiles, New note, Refresh GitHub, Settings…, and Show board name the profile they act on.
+    /// With several profiles, New note, Refresh board, Settings…, and Show board name the profile they act on.
     private func refreshTitles() {
         let name = manager.flatMap { $0.showsProfileNames ? $0.activeSession?.entry.name : nil }
         for entry in profileTitled {
@@ -417,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func refresh() {
         guard let store = manager?.activeSession?.store else { return }
-        Task { await store.refresh() }
+        Task { await store.refreshBoard() }
     }
     @objc func showSettings() { manager?.activeSession?.showSettings() }
     /// Asks GitHub now, with Settings → Updates on or off, and says what it found.
@@ -447,7 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item("New note", #selector(newNote), "n", in: file, names: "in")
         item("New secure note…", #selector(newSecureNote), "N", in: file, names: "in")
         item("New profile…", #selector(newProfile), "", in: file)
-        item("Refresh GitHub", #selector(refresh), "r", in: file, names: "in")
+        item("Refresh board", #selector(refresh), "r", in: file, names: "in")
         file.addItem(withTitle: "Close window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         main.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = file
         let edit = NSMenu(title: "Edit")

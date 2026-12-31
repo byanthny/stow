@@ -69,38 +69,17 @@ extension AppStore {
         }
     }
 
-    /// The sample module's instance in this profile, if it was ever turned on.
-    private var sampleCardsInstance: ModuleInstanceState? {
-        base.moduleInstances.first { $0.moduleID == SyntheticModule.id }
-    }
-
     /// Settings → Accessories → Sample cards.
-    var sampleCardsEnabled: Bool { sampleCardsInstance?.isEnabled == true }
+    var sampleCardsEnabled: Bool { isModuleOn(SyntheticModule.id) }
 
-    var sampleCardCount: Int { SyntheticModule.itemCount(in: sampleCardsInstance?.configuration ?? .object([:])) }
-
-    func setSampleCards(enabled: Bool) {
-        if let index = base.moduleInstances.firstIndex(where: { $0.moduleID == SyntheticModule.id }) {
-            base.moduleInstances[index].isEnabled = enabled
-        } else {
-            base.moduleInstances.append(.init(moduleID: SyntheticModule.id, isEnabled: enabled))
-        }
-        changed()
-        runOwned { await $0.refreshModules() }
+    var sampleCardCount: Int {
+        guard case .number(let count) = moduleSetting("itemCount", of: SyntheticModule.id) else { return 0 }
+        return Int(count)
     }
+
+    func setSampleCards(enabled: Bool) { setModule(SyntheticModule.id, on: enabled) }
 
     func setSampleCardCount(_ count: Int) {
-        guard let index = base.moduleInstances.firstIndex(where: { $0.moduleID == SyntheticModule.id }) else { return }
-        base.moduleInstances[index].configuration = .object(["itemCount": .number(Double(count))])
-        changed()
-        runOwned { await $0.refreshModules() }
-    }
-
-    /// Refreshes each module that's on, other than GitHub, which has its own schedule.
-    func refreshModules() async {
-        for id in enabledModules where id != GitHubModuleID.module {
-            guard !isRestoringBackup, !isPaused else { return }
-            await refreshModule(id)
-        }
+        setModuleSetting("itemCount", of: SyntheticModule.id, to: .number(Double(count)))
     }
 }

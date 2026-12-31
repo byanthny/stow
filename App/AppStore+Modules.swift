@@ -14,6 +14,8 @@ final class ModuleRun {
     /// True until a refresh confirms the saved data this session, and again after one fails.
     var isStale: Bool
     var isRefreshing = false
+    /// When the last refresh that didn't fail began.
+    @ObservationIgnored var lastAttempt: ContinuousClock.Instant?
     /// What the board says about the last refresh, when there is something to say.
     var message: String?
     /// The account the module reads as while it differs from the one this profile uses. Cleared when it reads as the
@@ -62,11 +64,7 @@ struct BoardCardSection: Identifiable {
 
 extension AppStore {
     /// GitHub when it's on, then the other modules this app has that are on.
-    var enabledModules: [String] {
-        let others = base.moduleInstances.filter { $0.isEnabled && $0.moduleID != GitHubModuleID.module }
-        return ((base.githubEnabled ? [GitHubModuleID.module] : []) + others.map(\.moduleID))
-            .filter { moduleRuns[$0] != nil }
-    }
+    var enabledModules: [String] { AppStore.moduleIDs.filter(isModuleOn) }
 
     func run(of moduleID: String) -> ModuleRun { moduleRuns[moduleID] ?? ModuleRun() }
 
@@ -308,7 +306,88 @@ extension AppStore {
     }
 }
 
+// MARK: Settings
+
+/// A module that's turned on in Settings → Modules, other than GitHub, whose settings are made by hand.
+struct OptionalModule: Identifiable {
+    var id: String
+    var name: String
+    var manifest: ModuleManifest
+}
+
+extension AppStore {
+    /// Every module but GitHub, on or off, in the board's order. One the host refused isn't listed.
+    var optionalModules: [OptionalModule] {
+        AppStore.moduleIDs.compactMap { id in
+            guard id != GitHubModuleID.module, let manifest = manifest(of: id) else { return nil }
+            return OptionalModule(id: id, name: name(of: id), manifest: manifest)
+        }
+    }
+
+    func isModuleOn(_ moduleID: String) -> Bool {
+        if moduleID == GitHubModuleID.module { return base.githubEnabled }
+        return base.moduleInstances.contains { $0.moduleID == moduleID && $0.isEnabled }
+    }
+
+    /// Turns a module on or off. Turning it off stops its refresh and keeps its settings.
+    func setModule(_ moduleID: String, on: Bool) {
+        guard moduleID != GitHubModuleID.module else { return setGitHubEnabled(on) }
+        guard on != isModuleOn(moduleID) else { return }
+        updateInstance(of: moduleID) { $0.isEnabled = on }
+        let run = run(of: moduleID)
+        run.message = nil
+        // Cards from before it was off may no longer be right.
+        run.isStale = true
+        run.isRefreshing = false
+        changed()
+        if on {
+            runOwned { await $0.refreshNow(moduleID) }
+        } else {
+            let (host, instanceID) = (modules, run.instanceID)
+            Task { await host.cancel(moduleID: moduleID, instanceID: instanceID) }
+        }
+    }
+
+    /// A setting the module declares, as it's saved or at its default.
+    func moduleSetting(_ settingID: String, of moduleID: String) -> JSONValue {
+        setting(settingID, of: moduleID)?.value(in: slot(of: moduleID).configuration) ?? .null
+    }
+
+    /// Saves a setting the module declares and refreshes the module. A value the setting can't hold changes nothing.
+    func setModuleSetting(_ settingID: String, of moduleID: String, to value: JSONValue) {
+        guard moduleID != GitHubModuleID.module, let value = setting(settingID, of: moduleID)?.accepted(value),
+            value != moduleSetting(settingID, of: moduleID)
+        else { return }
+        updateInstance(of: moduleID) {
+            var saved: [String: JSONValue] = if case .object(let object) = $0.configuration { object } else { [:] }
+            saved[settingID] = value
+            $0.configuration = .object(saved)
+        }
+        // A module that's off runs nothing; its refresh once it's on reads the setting.
+        if isModuleOn(moduleID) { follow(.configuration, in: moduleID) }
+        changed()
+        runOwned { await $0.refreshNow(moduleID) }
+    }
+
+    private func setting(_ settingID: String, of moduleID: String) -> ModuleSettingSpec? {
+        manifest(of: moduleID)?.settings.first { $0.id == settingID }
+    }
+
+    /// Changes the module's saved instance, adding one that's off the first time.
+    private func updateInstance(of moduleID: String, _ change: (inout ModuleInstanceState) -> Void) {
+        if !base.moduleInstances.contains(where: { $0.moduleID == moduleID }) {
+            base.moduleInstances.append(.init(moduleID: moduleID))
+        }
+        for index in base.moduleInstances.indices where base.moduleInstances[index].moduleID == moduleID {
+            change(&base.moduleInstances[index])
+        }
+    }
+}
+
 // MARK: Refreshes
+
+/// Why modules refresh: someone asked, the timer woke, or Stow came forward.
+enum RefreshReason { case asked, timer, activation }
 
 /// A module that reads as another account than the profile uses.
 struct AccountMismatch: Identifiable {
@@ -320,8 +399,15 @@ struct AccountMismatch: Identifiable {
 }
 
 extension AppStore {
-    /// What the modules that are on say about their last refresh.
-    var moduleMessages: [String] { enabledModules.compactMap { run(of: $0).message } }
+    /// What the modules that are on say about their last refresh. All but GitHub's start with the module's name.
+    var moduleMessages: [String] {
+        enabledModules.compactMap { id in
+            run(of: id).message.map { id == GitHubModuleID.module ? $0 : "\(name(of: id)): \($0)" }
+        }
+    }
+
+    /// True while a module that's on refreshes.
+    var isRefreshing: Bool { enabledModules.contains { run(of: $0).isRefreshing } }
 
     var accountMismatches: [AccountMismatch] {
         enabledModules.compactMap { id in
@@ -332,9 +418,56 @@ extension AppStore {
         }
     }
 
+    /// The refresh button and ⌘R: GitHub and every other module that's on.
+    func refreshBoard() async {
+        async let github: Void = refresh()
+        await refreshModules()
+        await github
+    }
+
+    /// Refreshes one module now, if it's on.
+    func refreshNow(_ moduleID: String) async {
+        guard moduleID != GitHubModuleID.module else { return await refresh() }
+        guard !isRestoringBackup, !isPaused, !isStopped else { return }
+        await refreshModule(moduleID)
+    }
+
+    /// Refreshes the modules that are on and due, side by side, other than GitHub, which has its own schedule.
+    func refreshModules(_ reason: RefreshReason = .asked) async {
+        await withTaskGroup(of: Void.self) { group in
+            for id in enabledModules where id != GitHubModuleID.module && isDue(id, for: reason) {
+                group.addTask { await self.refreshNow(id) }
+            }
+        }
+    }
+
+    private func isDue(_ moduleID: String, for reason: RefreshReason) -> Bool {
+        guard let policy = manifest(of: moduleID)?.refresh else { return false }
+        return switch reason {
+        case .asked: true
+        case .timer: !wasAsked(moduleID, within: policy.intervalSeconds)
+        case .activation: policy.onActivation && !wasAsked(moduleID, within: 60)
+        }
+    }
+
+    /// True when a refresh that didn't fail began less than `seconds` ago.
+    func wasAsked(_ moduleID: String, within seconds: Int) -> Bool {
+        run(of: moduleID).lastAttempt.map { now() < $0 + .seconds(seconds) } ?? false
+    }
+
     /// Refreshes a module that's on and keeps what it brings. False when the refresh failed.
     @discardableResult func refreshModule(_ moduleID: String) async -> Bool {
         guard enabledModules.contains(moduleID) else { return true }
+        let run = run(of: moduleID)
+        let attempt = now()
+        run.lastAttempt = attempt
+        let succeeded = await ask(moduleID)
+        // A refresh that failed is due again at once, unless a later attempt has started since.
+        if !succeeded, run.lastAttempt == attempt { run.lastAttempt = nil }
+        return succeeded
+    }
+
+    private func ask(_ moduleID: String) async -> Bool {
         let run = run(of: moduleID)
         let generation = sessionGeneration
         run.isRefreshing = true
@@ -418,7 +551,7 @@ extension AppStore {
         sessionGeneration += 1
         restartModules()
         changed()
-        await refresh()
+        await refreshNow(moduleID)
     }
 
     /// Cancels the refreshes in flight and starts a new host, so the next refresh never joins one that asked with
@@ -515,9 +648,7 @@ extension AppStore {
         }
         follow(.pins, in: moduleID)
         changed()
-        runOwned { store in
-            if moduleID == GitHubModuleID.module { await store.refresh() } else { await store.refreshModule(moduleID) }
-        }
+        runOwned { await $0.refreshNow(moduleID) }
     }
 
     func togglePin(_ card: BoardCard) {
