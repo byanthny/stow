@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import StowCore
 import StowExtensionSDK
+import StowSampleExtension
 import SwiftUI
 import XCTest
 
@@ -295,15 +296,15 @@ final class AppIntegrationTests: XCTestCase {
         let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
         await store.refreshModules()
         XCTAssertTrue(store.moduleSections.isEmpty, "Sample cards are off by default")
-        store.setSampleCards(enabled: true)
+        store.setModule(SyntheticModule.id, on: true)
         await store.refreshModules()
         XCTAssertEqual(store.moduleSections.map(\.title), ["Sample cards"])
         XCTAssertEqual(store.moduleSections.first?.cards.count, 3)
-        store.setSampleCardCount(5)
+        store.setModuleSetting("itemCount", of: SyntheticModule.id, to: .number(5))
         await store.refreshModules()
         XCTAssertEqual(store.moduleSections.first?.cards.count, 5)
         XCTAssertEqual(store.snapshot().moduleInstances.first?.configuration, .object(["itemCount": .number(5)]))
-        store.setSampleCards(enabled: false)
+        store.setModule(SyntheticModule.id, on: false)
         XCTAssertTrue(store.moduleSections.isEmpty)
         await store.refreshModules()
         XCTAssertTrue(store.boardCards.isEmpty, "A module that's off shows no cards")

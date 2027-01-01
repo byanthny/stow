@@ -1729,10 +1729,10 @@ final class ProfileTests: XCTestCase {
 
         XCTAssertFalse(app.validateMenuItem(refresh), "⌘R does nothing with every module off")
         XCTAssertTrue(refresh.isHidden)
-        store.setSampleCards(enabled: true)
+        store.setModule(SyntheticModule.id, on: true)
         XCTAssertTrue(app.validateMenuItem(refresh))
         XCTAssertFalse(refresh.isHidden)
-        store.setSampleCards(enabled: false)
+        store.setModule(SyntheticModule.id, on: false)
         XCTAssertFalse(app.validateMenuItem(refresh))
         store.base.githubEnabled = true
         XCTAssertTrue(app.validateMenuItem(refresh))

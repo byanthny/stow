@@ -1,7 +1,6 @@
 import Foundation
 import StowCore
 import StowExtensionSDK
-import StowSampleExtension
 
 extension AppStore {
     func sampleEnabled(noteID: UUID? = nil) -> Bool {
@@ -67,19 +66,5 @@ extension AppStore {
             accessoryRuns[id] = task
             await task.value
         }
-    }
-
-    /// Settings → Accessories → Sample cards.
-    var sampleCardsEnabled: Bool { isModuleOn(SyntheticModule.id) }
-
-    var sampleCardCount: Int {
-        guard case .number(let count) = moduleSetting("itemCount", of: SyntheticModule.id) else { return 0 }
-        return Int(count)
-    }
-
-    func setSampleCards(enabled: Bool) { setModule(SyntheticModule.id, on: enabled) }
-
-    func setSampleCardCount(_ count: Int) {
-        setModuleSetting("itemCount", of: SyntheticModule.id, to: .number(Double(count)))
     }
 }

@@ -1,5 +1,12 @@
 import StowCore
 
+/// How each section groups its pull requests.
+enum PullRequestGrouping: String, CaseIterable {
+    case nothing, organization, repository
+
+    var title: String { rawValue.capitalized }
+}
+
 extension AppStore {
     @discardableResult
     func applyAppearance(_ settings: AppearanceSettings) -> Bool {
@@ -65,6 +72,13 @@ extension AppStore {
         changed()
     }
 
+    /// True while a module that's on fills some of the board's own sections, such as Needs you.
+    var fillsBoardSections: Bool {
+        enabledModules.contains { id in
+            manifest(of: id)?.sections.contains { BoardLayout.Section(rawValue: $0.id) != nil } == true
+        }
+    }
+
     func resetBoardLayout() {
         base.boardLayout = BoardLayout()
         base.collapsedSections.removeAll { $0 == BoardLayout.Section.notes.rawValue }
@@ -87,6 +101,22 @@ extension AppStore {
         base.boardLayout.groupByRepository = grouped
         if grouped { base.boardLayout.groupByOwner = false }
         changed()
+    }
+
+    /// What pull requests are grouped by. Repository wins when a file has both, as it does on the board.
+    var grouping: PullRequestGrouping {
+        if base.boardLayout.groupByRepository { return .repository }
+        return base.boardLayout.groupByOwner ? .organization : .nothing
+    }
+
+    func setGrouping(_ grouping: PullRequestGrouping) {
+        switch grouping {
+        case .nothing:
+            setGroupByOwner(false)
+            setGroupByRepository(false)
+        case .organization: setGroupByOwner(true)
+        case .repository: setGroupByRepository(true)
+        }
     }
 
     func setOwnerOrder(_ order: BoardLayout.OwnerOrder) {

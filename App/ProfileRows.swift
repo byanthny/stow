@@ -2,112 +2,164 @@ import AppKit
 import StowCore
 import SwiftUI
 
-/// Settings → Profiles: each profile's color, icon, name, and place in the list, with Delete…; New profile…; Reset
-/// profile list while the index needs it; and the settings for showing and switching profiles. Changes go through
-/// the profile manager, which saves them and reloads the list for every window.
-struct ProfilesSettingsView: View {
-    @Bindable var store: AppStore
-    /// The profile whose Settings this is.
+// MARK: Profiles
+
+/// Changes go through the profile manager, which saves them and reloads the list for every window.
+extension SettingsCatalog {
+    var profiles: [SettingsSection] {
+        [
+            SettingsSection(.profiles, profileListEntries),
+            SettingsSection(.profiles, title: "Showing and hiding", [alwaysShowsName] + severalProfilesEntries),
+        ]
+    }
+
+    private var profileListEntries: [SettingsEntry] {
+        let list = "profiles.list"
+        var entries = [
+            SettingsEntry(list, "Profiles", keywords: "name color icon rename delete order move") {
+                ProfileList(profile: profile) { problem in state.reportProfileProblem(problem, in: list) }
+                ProfileProblem(state: state, id: list).settingsDetailInsets()
+            },
+            .control(
+                "profiles.new", "New profile",
+                hint: "A new profile starts empty, with GitHub off until you turn it on.", keywords: "add create"
+            ) {
+                Button("New profile…") { profile.manager?.requestNewProfile(from: profile.id) }
+                    .accessibilityIdentifier("profiles.new")
+            },
+        ]
+        // Stays after a reset, to say what came of it.
+        if profile.manager?.indexNeedsReset == true || state.profileListStatus != nil {
+            entries.append(resetEntry)
+        }
+        return entries
+    }
+
+    private var resetEntry: SettingsEntry {
+        let id = "profiles.reset"
+        return .control(id, "Reset profile list", keywords: "unreadable broken newer version") {
+            if profile.manager?.indexNeedsReset == true {
+                Button("Reset") { resetProfileList(id) }.accessibilityLabel("Reset profile list")
+                    .accessibilityIdentifier("profiles.reset")
+            }
+        } detail: {
+            if let manager = profile.manager, manager.indexNeedsReset {
+                SettingsMessage(
+                    text: manager.indexIsNewer
+                        ? "A newer version of Stow saved the profile list, so profile order and open windows aren’t saved and profiles can’t change here. Update Stow, or reset the list to start a new one; the old one is kept as a backup."
+                        : "Stow can’t read the profile list, so profile order and open windows aren’t saved and profiles can’t change. Reset it to start a new list; the old one is kept as a backup.",
+                    color: .stowAmber)
+            }
+            if let status = state.profileListStatus {
+                SettingsMessage(text: status).accessibilityIdentifier("profiles.status")
+            }
+            ProfileProblem(state: state, id: id)
+        }
+    }
+
+    private var alwaysShowsName: SettingsEntry {
+        let id = "profiles.alwaysShowName"
+        return .toggle(
+            id, "Always show profile name",
+            hint: hasSeveralProfiles
+                ? "Applies to every profile."
+                : "Names and colors show once you have a second profile, or always with this setting.",
+            keywords: "color title", get: { profile.manager?.alwaysShowsProfileName ?? false },
+            set: { shows in
+                guard let manager = profile.manager else { return }
+                Task {
+                    do {
+                        try await manager.setAlwaysShowProfileName(shows)
+                        state.reportProfileProblem(nil, in: id)
+                    } catch {
+                        state.reportProfileProblem(profileProblem(error, name: ""), in: id)
+                    }
+                }
+            }
+        ) {
+            ProfileProblem(state: state, id: id)
+        }
+    }
+
+    private var severalProfilesEntries: [SettingsEntry] {
+        guard hasSeveralProfiles else { return [] }
+        return [
+            .toggle(
+                "profiles.hidesWhenSwitchingAway", "Hide when switching away", hint: "Applies to this profile.",
+                get: { store.base.hidesWhenSwitchingAway }, set: { store.setHidesWhenSwitchingAway($0) }),
+            .toggle(
+                "board.hideKeepsAlwaysOnTopNotes", "Keep always-on-top notes visible when hiding",
+                hint: "Applies to this profile.", keywords: "hide pinned float",
+                get: { store.base.hideKeepsAlwaysOnTopNotes }, set: { store.setHideKeepsAlwaysOnTopNotes($0) }),
+        ]
+    }
+
+    private func resetProfileList(_ id: String) {
+        guard let manager = profile.manager else { return }
+        Task {
+            do {
+                let backup = try await manager.resetIndex()
+                state.profileListStatus = "The old profile list was kept as \(backup.lastPathComponent)."
+                state.reportProfileProblem(nil, in: id)
+            } catch ProfileError.notFound {
+                // Another copy of Stow fixed the list in the meantime.
+                state.profileListStatus = "The profile list can be read again, so nothing was reset."
+                state.reportProfileProblem(nil, in: id)
+            } catch {
+                state.reportProfileProblem(profileProblem(error, name: "The profile list"), in: id)
+            }
+        }
+    }
+}
+
+/// Why the last change to profiles failed, under the setting it was for.
+private struct ProfileProblem: View {
+    let state: SettingsState
+    let id: String
+
+    var body: some View {
+        if let problem = state.profileProblem, problem.id == id {
+            SettingsMessage(text: problem.text, color: .stowRed).accessibilityIdentifier("profiles.problem")
+        }
+    }
+}
+
+/// Every profile, in the order the profile menus list them.
+private struct ProfileList: View {
+    /// The profile whose Settings window shows the list.
     let profile: ProfileHandle
-    @Environment(\.stowTheme) private var theme
-    @State private var problem: String?
-    @State private var status: String?
+    let report: (String?) -> Void
 
     var body: some View {
         let manager = profile.manager
         let profiles = manager?.profiles ?? []
-        let needsReset = manager?.indexNeedsReset == true
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Profiles").font(theme.font(size: 14, weight: .semibold))
-            ForEach(Array(profiles.enumerated()), id: \.element.id) { position, entry in
-                ProfileRow(
-                    entry: entry, position: position, count: profiles.count,
-                    profile: ProfileHandle(id: entry.id, manager: manager), settingsID: profile.id
-                ) { problem = $0 }
-            }
-            HStack {
-                Button("New profile…") { profile.manager?.requestNewProfile(from: profile.id) }
-                    .accessibilityIdentifier("profiles.new")
-                if needsReset {
-                    Button("Reset profile list") { resetProfileList() }.accessibilityIdentifier("profiles.reset")
-                }
-            }
-            if needsReset {
-                Text(
-                    manager?.indexIsNewer == true
-                        ? "A newer version of Stow saved the profile list, so profile order and open windows aren’t saved and profiles can’t change here. Update Stow, or reset the list to start a new one; the old one is kept as a backup."
-                        : "Stow can’t read the profile list, so profile order and open windows aren’t saved and profiles can’t change. Reset it to start a new list; the old one is kept as a backup."
-                )
-                .font(theme.font(size: 11)).foregroundStyle(.stowAmber).fixedSize(horizontal: false, vertical: true)
-            }
-            SettingsToggle(
-                "Always show profile name", identifier: "profiles.alwaysShowName",
-                isOn: Binding(
-                    get: { profile.manager?.alwaysShowsProfileName ?? false },
-                    set: { shows in setAlwaysShowProfileName(shows) }))
-            if profiles.count > 1 {
-                SettingsToggle(
-                    "Hide when switching away", identifier: "profiles.hidesWhenSwitchingAway",
-                    isOn: Binding(
-                        get: { store.base.hidesWhenSwitchingAway }, set: { store.setHidesWhenSwitchingAway($0) }))
-            }
-            Text(
-                profiles.count > 1
-                    ? "Always show profile name applies to every profile. Hide when switching away applies to this one."
-                    : "Names and colors show once you have a second profile, or always with this setting."
-            )
-            .font(theme.font(size: 11)).foregroundStyle(.stowMuted).fixedSize(horizontal: false, vertical: true)
-            if let problem {
-                Text(problem).font(theme.font(size: 11)).foregroundStyle(.stowRed)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("profiles.problem")
-            }
-            if let status {
-                Text(status).font(theme.font(size: 11)).foregroundStyle(.stowMuted)
-                    .accessibilityIdentifier("profiles.status")
-            }
-        }
-        .sheet(isPresented: showsNewProfile) {
-            NewProfileSheet(profile: profile).environment(\.stowTheme, theme)
+        ForEach(Array(profiles.enumerated()), id: \.element.id) { position, entry in
+            if position > 0 { SettingsHairline() }
+            ProfileRow(
+                entry: entry, position: position, count: profiles.count,
+                profile: ProfileHandle(id: entry.id, manager: manager), settingsID: profile.id, report: report
+            ).settingsRowInsets()
         }
     }
+}
 
-    /// The New profile sheet shows while the manager asks for it in this profile's Settings.
-    private var showsNewProfile: Binding<Bool> {
-        Binding(
+extension View {
+    /// Shows the New profile sheet while the manager asks for it in this profile's Settings.
+    func newProfileSheet(for profile: ProfileHandle) -> some View { modifier(NewProfilePresenter(profile: profile)) }
+}
+
+private struct NewProfilePresenter: ViewModifier {
+    let profile: ProfileHandle
+    @Environment(\.stowTheme) private var theme
+
+    func body(content: Content) -> some View {
+        let isShown = Binding(
             get: { profile.manager?.newProfileRequest == profile.id },
             set: { shown in
                 guard !shown, let manager = profile.manager, manager.newProfileRequest == profile.id else { return }
                 manager.newProfileRequest = nil
             })
-    }
-
-    private func setAlwaysShowProfileName(_ shows: Bool) {
-        guard let manager = profile.manager else { return }
-        Task {
-            do {
-                try await manager.setAlwaysShowProfileName(shows)
-                problem = nil
-            } catch {
-                problem = profileProblem(error, name: "")
-            }
-        }
-    }
-
-    private func resetProfileList() {
-        guard let manager = profile.manager else { return }
-        Task {
-            do {
-                let backup = try await manager.resetIndex()
-                problem = nil
-                status = "The old profile list was kept as \(backup.lastPathComponent)."
-            } catch ProfileError.notFound {
-                // Another copy of Stow fixed the list in the meantime.
-                problem = nil
-                status = "The profile list can be read again, so nothing was reset."
-            } catch {
-                problem = profileProblem(error, name: "The profile list")
-            }
-        }
+        content.sheet(isPresented: isShown) { NewProfileSheet(profile: profile).environment(\.stowTheme, theme) }
     }
 }
 
@@ -174,7 +226,6 @@ private struct ProfileRow: View {
                     .accessibilityLabel("Delete \(entry.name)").accessibilityIdentifier(identifier("delete"))
             }
         }
-        .font(theme.font(size: 12))
         .onAppear { name = entry.name }
         .onChange(of: entry.name) { _, current in
             if !isEditingName { name = current }
