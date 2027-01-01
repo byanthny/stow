@@ -24,14 +24,14 @@ extension AppStore {
         changed()
     }
 
-    /// Settings → Board → Secure notes. Turning it off leaves existing secure notes as they are.
+    /// Settings → Notes → Secure notes. Turning it off leaves existing secure notes as they are.
     func setSecureNotesEnabled(_ enabled: Bool) {
         guard enabled != secureNotesEnabled else { return }
         secureNotesEnabled = enabled
         changed()
     }
 
-    /// Settings → Board → Hide note previews.
+    /// Settings → Notes → Hide note previews.
     func setHidesNotePreviews(_ hides: Bool) {
         guard hides != hidesNotePreviews else { return }
         hidesNotePreviews = hides
@@ -134,7 +134,7 @@ extension AppStore {
         changed()
     }
 
-    /// Settings → Board → Keep always-on-top notes visible when hiding, read when this profile hides.
+    /// Settings → Profiles → Keep always-on-top notes visible when hiding, read when this profile hides.
     func setHideKeepsAlwaysOnTopNotes(_ keeps: Bool) {
         base.hideKeepsAlwaysOnTopNotes = keeps
         changed()

@@ -238,7 +238,7 @@ public enum UpdateOutcome: Equatable, Sendable {
     case failed(UpdateCheckError)
 }
 
-/// Settings → Updates, kept in the profile index for every profile, and what the last check found.
+/// Settings → General → Check for updates, kept in the profile index for every profile, and what the last check found.
 public struct UpdateSettings: Codable, Equatable, Sendable {
     /// Off until the person turns it on.
     public var checksForUpdates = false

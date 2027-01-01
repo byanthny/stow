@@ -23,6 +23,16 @@ struct SettingsSection: Identifiable {
         self.title = title
         self.entries = entries
     }
+
+    /// Where a search says its settings are, such as "Notes > Privacy".
+    var path: String { title.isEmpty ? page.title : "\(page.title) > \(title)" }
+
+    /// The section with only the entries that pass, or nil without any.
+    func filter(_ passes: (SettingsEntry) -> Bool) -> SettingsSection? {
+        var section = self
+        section.entries.removeAll { !passes($0) }
+        return section.entries.isEmpty ? nil : section
+    }
 }
 
 /// One setting: the words that find it, and its row.

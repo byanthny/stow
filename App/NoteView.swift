@@ -352,7 +352,7 @@ enum AddLinkPrompt {
 struct DetachedNoteLauncher: View {
     let note: NoteModel
     let clock: MinuteClock
-    /// Settings → Board → Hide note previews.
+    /// Settings → Notes → Hide note previews.
     var hidesPreview = false
     @Environment(\.stowTheme) private var theme
     var action: () -> Void

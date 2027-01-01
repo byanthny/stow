@@ -84,7 +84,7 @@ extension BoardLayout {
     }
 }
 
-/// A section's cards as the board lists them: under organization or repository subheadings when Settings → Board
+/// A section's cards as the board lists them: under organization or repository subheadings when Settings → Modules
 /// groups them, and only as many as show before Show more, which still counts cards per section.
 public struct SectionCards: Sendable {
     public struct Group: Identifiable, Sendable {

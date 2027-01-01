@@ -425,7 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { await store.refreshBoard() }
     }
     @objc func showSettings() { manager?.activeSession?.showSettings() }
-    /// Asks GitHub now, with Settings → Updates on or off, and says what it found.
+    /// Asks GitHub now, with daily checks on or off, and says what it found.
     @objc func checkForUpdates() {
         guard let updates = manager?.updates else { return }
         Task { await updates.checkAndReport() }

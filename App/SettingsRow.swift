@@ -49,6 +49,8 @@ struct SettingsToggle: View, Equatable {
     /// A value and not a binding, which would read the store here and redraw this row with every other setting.
     private let isOn: Bool
     private let set: @MainActor (Bool) -> Void
+    /// Draws the row again after a click, so a checkbox whose change was refused goes back.
+    @State private var clicks = 0
     @Environment(\.isEnabled) private var isEnabled
 
     init(
@@ -69,14 +71,20 @@ struct SettingsToggle: View, Equatable {
     }
 
     var body: some View {
+        let _ = clicks
         // The checkbox carries the label for VoiceOver; the visible title is a click target only.
         SettingsRow(title, hint: hint, readsTitle: false) {
-            let toggle = Toggle(title, isOn: Binding(get: { isOn }, set: { set($0) })).labelsHidden()
+            let toggle = Toggle(title, isOn: Binding(get: { isOn }, set: { change(to: $0) })).labelsHidden()
                 .accessibilityIdentifier(identifier)
             if isSwitch { toggle.toggleStyle(.switch).controlSize(.small) } else { toggle.toggleStyle(.checkbox) }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if isEnabled { set(!isOn) } }
+        .onTapGesture { if isEnabled { change(to: !isOn) } }
+    }
+
+    private func change(to value: Bool) {
+        clicks += 1
+        set(value)
     }
 }
 

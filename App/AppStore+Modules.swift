@@ -214,9 +214,9 @@ extension AppStore {
             cards: cards)
     }
 
-    /// Where the board shows each note. A note on a card the board lists sits under it. With Settings → Board → Hide
-    /// notes linked to hidden owners on, a note linked to another owner's card that isn't listed or pinned hides;
-    /// hiding never closes a detached note's window.
+    /// Where the board shows each note. A note on a card the board lists sits under it. With Settings → Modules →
+    /// Hide notes linked to hidden organizations on, a note linked to another owner's card that isn't listed or pinned
+    /// hides; hiding never closes a detached note's window.
     var boardNotes: BoardNotes {
         let listed = Set(boardCards.map(\.id))
         let pinned = Set(allCards.filter(\.isPinned).map(\.id))
@@ -277,7 +277,7 @@ extension AppStore {
     }
 
     /// The board header shows the owner control with cards from more than one owner, whenever a selection is active,
-    /// so it never hides cards silently, or always when Settings → Board asks.
+    /// so it never hides cards silently, or always when Settings → Modules asks.
     var showsOwnerControl: Bool {
         guard hasOwners else { return false }
         let dismissed = dismissedItems
@@ -296,8 +296,8 @@ extension AppStore {
         if base.keepsOnlySelectedOwners { runOwned { await $0.refresh() } }
     }
 
-    /// Settings → Board → Keep only selected owners on disk. Turning it on takes other owners' cards out of the
-    /// saved state at once, keeping pins; turning it off saves the cards held in memory again.
+    /// Settings → Modules → Keep only selected organizations on disk. Turning it on takes other owners' cards out of
+    /// the saved state at once, keeping pins; turning it off saves the cards held in memory again.
     func setKeepsOnlySelectedOwners(_ keeps: Bool) {
         guard keeps != base.keepsOnlySelectedOwners else { return }
         base.keepsOnlySelectedOwners = keeps

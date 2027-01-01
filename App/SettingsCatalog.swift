@@ -12,6 +12,18 @@ import SwiftUI
 
     var sections: [SettingsSection] { general + profiles + appearance + board + notes + modules + backup }
 
+    /// The settings that can be used now: a module's while it's on.
+    var usableSections: [SettingsSection] {
+        sections.compactMap { $0.filter { entry in entry.moduleID.map(store.isModuleOn) ?? true } }
+    }
+
+    /// The settings a search finds by their words, never by their values, so using one can't make it leave.
+    func sections(matching query: SettingsQuery) -> [SettingsSection] {
+        sections.compactMap { section in
+            section.filter { query.matches([$0.title, $0.hint, $0.keywords, section.page.title, section.title]) }
+        }
+    }
+
     /// Only a profile among several can hide or be switched from.
     var hasSeveralProfiles: Bool { (profile.manager?.profiles.count ?? 1) > 1 }
 
