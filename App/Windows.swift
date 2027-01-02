@@ -102,6 +102,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Edit → Checklist and Mark as checked, with the divider before them.
     private var checklistItems: [NSMenuItem] = []
 
+    /// The menu bar's Note menu: Next note and Previous note, then what the current note offers.
+    private let noteMenu = NSMenu(title: "Note")
+    private let noteMenuItems = PullDownMenu.Coordinator()
+    /// The note Next note and Previous note last opened.
+    private var steppedNoteID: UUID?
+
     /// The active profile's store and windows.
     var store: AppStore! { manager?.activeSession?.store }
     var board: StowPanel! { manager?.activeSession?.board }
@@ -262,6 +268,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let showsChecklists = store?.showsChecklists == true
         for item in checklistItems { item.isHidden = !showsChecklists }
         if menu === profilesMenu { rebuildProfilesMenu() }
+        if menu === noteMenu { rebuildNoteMenu() }
+    }
+
+    /// The note the Note menu acts on: a detached note in front, or the board note typed in or stepped to.
+    func currentNote(in window: NSWindow? = NSApp.keyWindow) -> NoteCommands? {
+        guard let window, let store = manager?.session(owning: window)?.store else { return nil }
+        if let id = (window as? StowPanel)?.noteID {
+            return store.note(id).map { NoteCommands(store: store, note: $0, detached: true) }
+        }
+        let typedIn = (window.firstResponder as? NoteTextView)?.noteID
+        guard let id = typedIn ?? steppedNoteID.flatMap({ store.isNoteExpanded($0) ? $0 : nil }),
+            let note = store.note(id), !note.isDetached
+        else { return nil }
+        return NoteCommands(store: store, note: note, detached: false)
+    }
+
+    private func rebuildNoteMenu() {
+        noteMenu.removeAllItems()
+        for (title, selector, key) in [
+            ("Next note", #selector(nextNote), "\u{F701}"), ("Previous note", #selector(previousNote), "\u{F700}"),
+        ] {
+            item(title, selector, key, in: noteMenu).keyEquivalentModifierMask = [.command, .option]
+        }
+        guard let current = currentNote() else { return }
+        noteMenu.addItem(.separator())
+        noteMenu.addItem(.sectionHeader(title: current.store.shownTitle(current.note)))
+        let sections = current.menuBar
+        noteMenuItems.actions = PullDownMenu.Item.actions(in: sections.flatMap { $0 })
+        noteMenuItems.fill(noteMenu, with: sections)
+    }
+
+    @objc private func nextNote() { stepNote(by: 1) }
+    @objc private func previousNote() { stepNote(by: -1) }
+
+    /// Opens the note after or before the current one, in the Notes section's order, ready for typing.
+    func stepNote(by offset: Int) {
+        guard let session = NSApp.keyWindow.flatMap({ manager?.session(owning: $0) }) ?? manager?.activeSession
+        else { return }
+        let ids = session.store.visibleNotes.map(\.id)
+        guard !ids.isEmpty else { return NSSound.beep() }
+        let index = (currentNote()?.note.id ?? steppedNoteID).flatMap(ids.firstIndex(of:))
+        let next = ids[index.map { ($0 + offset + ids.count) % ids.count } ?? (offset > 0 ? 0 : ids.count - 1)]
+        steppedNoteID = next
+        if session.store.note(next)?.isDetached == true {
+            session.showNote(next)
+        } else {
+            session.showBoard()
+            session.store.requestFocus(next)
+        }
     }
 
     @objc private func newProfile() { manager?.requestNewProfile() }
@@ -331,6 +386,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .filter { $0.processIdentifier != current }
         // Prefer the same installed copy; a development build may share the bundle identifier.
         if let other = others.first(where: { $0.bundleURL == Bundle.main.bundleURL }) ?? others.first {
+            if let path = other.bundleURL?.path, path != Bundle.main.bundleURL.path {
+                StowAlert.run(
+                    "Another copy of Stow is running",
+                    "It’s at \((path as NSString).abbreviatingWithTildeInPath). To use this copy, quit that one, then open this one again.",
+                    buttons: ["OK"])
+            }
             other.activate(options: [])
         } else {
             StowAlert.run(
@@ -363,22 +424,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     guard !failed.isEmpty else { return NSApp.reply(toApplicationShouldTerminate: true) }
                     let failedNames = manager.profiles.filter { failed.contains($0.id) }.map(\.name)
                     // The alert names the failed profiles only while names show.
-                    var message = "Some changes could not be saved"
-                    if manager.showsProfileNames, !failedNames.isEmpty {
-                        let names = ListFormatter.localizedString(byJoining: failedNames)
-                        message = "Some changes in \(names) could not be saved"
-                    }
-                    let quit =
-                        StowAlert.run(
-                            message,
-                            "Keep Stow open to preserve notes currently in memory, or quit without saving those changes.",
-                            buttons: ["Keep open", "Quit without saving"]) == 1
+                    let quit = self.quitsWithoutSaving(manager.showsProfileNames ? failedNames : [])
                     if !quit { manager.cancelTermination() }
                     NSApp.reply(toApplicationShouldTerminate: quit)
                 }
             }
         }
         return .terminateLater
+    }
+
+    /// Asks whether to quit although the named profiles, or some when none is named, couldn't be saved.
+    func quitsWithoutSaving(
+        _ names: [String],
+        ask: @MainActor (_ message: String, _ detail: String, _ buttons: [String]) -> Int = {
+            StowAlert.run($0, $1, buttons: $2)
+        }
+    ) -> Bool {
+        let place = names.isEmpty ? "" : " in \(ListFormatter.localizedString(byJoining: names))"
+        let buttons = ["Keep open", "Quit without saving"]
+        let choice = ask(
+            "Some changes\(place) could not be saved",
+            "Keep Stow open so you don’t lose your latest changes, or quit without saving them.", buttons)
+        return choice == buttons.firstIndex(of: "Quit without saving")
     }
 
     /// Records a moved window's frame through its profile; used by tests.
@@ -426,6 +493,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { await updates.checkAndReport() }
     }
 
+    @objc private func openHelp(_ item: NSMenuItem) {
+        if let url = item.representedObject as? URL { AppStore.openLink(url) }
+    }
+
     private func installMenus() {
         profileTitled = []
         let main = NSMenu()
@@ -457,6 +528,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ] {
             edit.addItem(withTitle: title, action: NSSelectorFromString(selector), keyEquivalent: key)
         }
+        edit.addItem(withTitle: "Open link", action: #selector(NoteTextView.openLinkAtCursor(_:)), keyEquivalent: "")
         // Shown while the active profile has checklists on.
         checklistItems = [.separator()]
         for (title, selector, key) in [
@@ -467,6 +539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         for item in checklistItems { edit.addItem(item) }
         main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        main.addItem(withTitle: "Note", action: nil, keyEquivalent: "").submenu = noteMenu
         let windows = NSMenu(title: "Window")
         item("Show board", #selector(showBoard), "0", in: windows, names: "in")
         windows.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
@@ -477,10 +550,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             withTitle: "Profiles", action: nil, keyEquivalent: "", at: main.items.count - 1)
         profilesItem.submenu = profilesMenu
         profilesMenuItem = profilesItem
-        for menu in [app, file, edit, profilesMenu, windows] { menu.delegate = self }
+        let help = NSMenu(title: "Help")
+        for (title, address) in [
+            ("Stow guide", "https://github.com/byanthny/stow/blob/main/docs/guide.md"),
+            ("Report a bug", "https://github.com/byanthny/stow/issues/new/choose"),
+        ] {
+            item(title, #selector(openHelp(_:)), "", in: help).representedObject = URL(string: address)
+        }
+        main.addItem(withTitle: "Help", action: nil, keyEquivalent: "").submenu = help
+        for menu in [app, file, edit, noteMenu, profilesMenu, windows] { menu.delegate = self }
         rebuildProfilesMenu()
+        rebuildNoteMenu()
         NSApp.mainMenu = main
         NSApp.windowsMenu = windows
+        NSApp.helpMenu = help
     }
 
     @discardableResult

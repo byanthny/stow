@@ -30,7 +30,7 @@ final class SettingsTests: XCTestCase {
             ("blur", "Hide note previews"), ("organization", "Group pull requests by"),
             ("repository", "Group pull requests by"), ("restore", "Dismissed pull requests"),
             ("privacy secure", "Secure notes"), ("show pull requests", "GitHub"),
-            ("import markdown", "Import notes"), ("export all notes", "Export notes"), ("choose gh", "gh location"),
+            ("import markdown", "Import notes"), ("export all notes", "Export notes"), ("choose gh", "GitHub CLI location"),
             ("show data folder", "Data folder"), ("export settings", "Settings file"),
         ] {
             XCTAssertTrue(found(word).contains(title), "\(word) finds \(found(word))")

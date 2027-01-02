@@ -69,7 +69,7 @@ public enum GitHubError: Error, LocalizedError, Sendable, Equatable {
     case accountMismatch(actualLogin: String)
     public var errorDescription: String? {
         switch self {
-        case .executableNotFound: "GitHub CLI was not found. Install gh or choose its executable in settings."
+        case .executableNotFound: "GitHub CLI was not found. Install gh or choose it in Settings → Modules."
         case .authenticationRequired: "GitHub CLI needs authentication. Run gh auth login for github.com."
         case .requestFailed:
             "GitHub could not complete the request. Check your connection and GitHub CLI authentication."

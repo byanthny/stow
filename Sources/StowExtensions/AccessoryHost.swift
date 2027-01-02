@@ -15,7 +15,7 @@ public enum AccessoryFailure: String, Codable, Equatable, Sendable {
         case .invalidSnapshot: "Accessory returned an invalid display value."
         case .providerFailed: "Accessory could not refresh."
         case .timedOut: "Accessory took too long to respond."
-        case .cancelled: "Accessory refresh was cancelled."
+        case .cancelled: "Accessory refresh was canceled."
         }
     }
 }

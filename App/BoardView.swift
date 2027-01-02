@@ -199,7 +199,7 @@ struct BoardView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Show your pull requests?").font(theme.font(size: 13, weight: .medium))
             Text(
-                "Stow can use your existing GitHub CLI login for github.com. Pull request titles and status are stored on this Mac. Notes work either way, and you can change this later in Settings."
+                "Stow can use your existing GitHub CLI login for github.com. Pull request titles, status, and the details you open are stored on this Mac. Notes work either way, and you can change this later in Settings."
             )
             .font(theme.font(size: 11)).foregroundStyle(.stowMuted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {

@@ -16,11 +16,11 @@ public enum ModuleFailure: Error, Equatable, Sendable {
         case .disabled: "This module is off."
         case .unavailable: "This module isn't available."
         case .unsupportedVersion, .invalidManifest: "This module can't run in this version of Stow."
-        case .timedOut: "The refresh took too long. Cached cards are retained."
-        case .cancelled: "The refresh was cancelled. Cached cards are retained."
+        case .timedOut: "The refresh took too long. The last saved cards still show."
+        case .cancelled: "The refresh was canceled. The last saved cards still show."
         case .staleRevision: "A newer refresh replaced this one."
         case .invalidResult(let problem):
-            "The refresh returned data Stow can't show\(problem.isEmpty ? "" : ": \(problem)"). Cached cards are retained."
+            "The refresh returned data Stow can't show\(problem.isEmpty ? "" : ": \(problem)"). The last saved cards still show."
         case .identityMismatch(let identity): "This module is signed in as \(identity.account)."
         case .failed(let message): message
         }

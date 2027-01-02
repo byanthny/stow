@@ -180,6 +180,38 @@ final class LiveNotesTests: XCTestCase {
         XCTAssertTrue(repository.noteFiles.match(notes), "Files from before the recovery are still recorded")
     }
 
+    func testARecoveryMovesTheNotesFolderWithEveryNoteInIt() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        try await repository.save(state("before the recovery"))
+        let file = await repository.noteFileURL(id: state().notes[0].id)
+        let damaged = Data("damaged".utf8)
+        try damaged.write(to: url)
+        let recovery = try await repository.recoverByBackingUp()
+        let kept = try XCTUnwrap(recovery.notesBackup).appendingPathComponent(file.lastPathComponent)
+        XCTAssertEqual(try Data(contentsOf: kept), Data("before the recovery".utf8))
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(recovery.backup)), damaged)
+    }
+
+    func testANoteFileIsDeletedOnlyOnceTheIndexIsWritten() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        var notes = threeNotes()
+        try await repository.save(notes)
+        let removed = notes.notes.removeLast().id
+        let file = await repository.noteFileURL(id: removed)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path) }
+        do {
+            _ = try await repository.saveMerging(notes, deletedNoteIDs: [removed])
+            XCTFail("The index can't be written")
+        } catch { XCTAssertEqual(error as? StateError, .unwritable) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path)
+        _ = try await repository.saveMerging(notes, deletedNoteIDs: [removed])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     func testCleanExternalAdoptionSurvivesStaleQuitSnapshot() async throws {
         let url = try directory().appendingPathComponent("state.json")
         let repository = StateRepository(url: url)

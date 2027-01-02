@@ -17,7 +17,10 @@ struct NativeEditor: NSViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
     var shouldFocus = false
     var focusRequestID: UUID
+    /// The note the text belongs to, for the Note menu.
+    var noteID: UUID?
     var accessibilityID = "note.source"
+    var accessibilityLabel = "Note text"
     var appearance: AppearanceSettings
     /// Task-list lines show boxes to tick.
     var showsChecklists = false
@@ -56,7 +59,8 @@ struct NativeEditor: NSViewRepresentable {
             coordinator.editingChanged(focused, in: editor)
         }
         editor.setAccessibilityIdentifier(accessibilityID)
-        editor.setAccessibilityLabel("Note Markdown source")
+        editor.setAccessibilityLabel(accessibilityLabel)
+        editor.noteID = noteID
         editor.string = text
         Self.applyAppearance(appearance, to: editor)
         context.coordinator.appliedAppearance = appearance
@@ -71,6 +75,7 @@ struct NativeEditor: NSViewRepresentable {
         guard let editor = scroll.documentView as? NoteTextView else { return }
         editor.isEditable = isEnabled
         editor.showsChecklists = showsChecklists
+        if editor.accessibilityLabel() != accessibilityLabel { editor.setAccessibilityLabel(accessibilityLabel) }
         context.coordinator.parent = self
         // An undo the store hasn't heard about yet keeps the editor's text until it catches up.
         let sourceChanged = !context.coordinator.hasUnreportedEdit && editor.string != text
@@ -498,8 +503,10 @@ struct NativeEditor: NSViewRepresentable {
     }
 }
 
-/// A note's text. ⌘-click on a link, or Open Link in its context menu, opens it; a plain click edits as usual.
+/// A note's text. ⌘-click on a link, or Open link in its context menu, opens it; a plain click edits as usual.
 final class NoteTextView: NSTextView {
+    /// The note this text belongs to.
+    var noteID: UUID?
     /// Told when the text gains or loses focus.
     var onFocusChange: ((Bool) -> Void)?
     /// A click on a task-list box ticks it, and the Checklist commands work.
@@ -584,7 +591,23 @@ final class NoteTextView: NSTextView {
         perform(Checklist.toggledChecks(in: string, selection: selectedRange()))
     }
 
+    /// Edit → Open link: opens the link the cursor is in.
+    @objc func openLinkAtCursor(_ sender: Any?) {
+        if let url = linkAtCursor { AppStore.openLink(url) }
+    }
+
+    /// The link the cursor is in or right after.
+    var linkAtCursor: URL? {
+        guard let storage = textStorage else { return nil }
+        let cursor = selectedRange().location
+        for index in [cursor, cursor - 1] where index >= 0 && index < storage.length {
+            if let url = storage.attribute(.noteLink, at: index, effectiveRange: nil) as? URL { return url }
+        }
+        return nil
+    }
+
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(openLinkAtCursor(_:)) { return linkAtCursor != nil }
         if item.action == #selector(toggleChecklist(_:)) || item.action == #selector(toggleChecked(_:)) {
             return showsChecklists && isEditable
         }
@@ -608,7 +631,7 @@ final class NoteTextView: NSTextView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event)
         guard let url = link(at: event) else { return menu }
-        let open = NSMenuItem(title: "Open Link", action: #selector(openLinkItem(_:)), keyEquivalent: "")
+        let open = NSMenuItem(title: "Open link", action: #selector(openLinkItem(_:)), keyEquivalent: "")
         open.target = self
         open.representedObject = url
         let result = menu ?? NSMenu()

@@ -263,7 +263,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
             window.title = title("settings")
             window.isReleasedWhenClosed = false
             // Reopening Settings brings it to the current desktop instead of switching to its last one.
-            window.collectionBehavior = [.moveToActiveSpace]
+            window.collectionBehavior = [.moveToActiveSpace, .participatesInCycle]
             window.contentView = describedHost(
                 SettingsView(store: store, profile: profile).themed(by: store.theme), label: "Settings")
             window.center()
@@ -283,8 +283,8 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let panel = notification.object as? StowPanel else { return }
         if let id = panel.noteID {
-        store.closeDetachedNote(id)
-        noteWindows[id] = nil
+            store.closeDetachedNote(id)
+            noteWindows[id] = nil
         } else if let id = panel.moduleID {
             moduleWindows[id] = nil
             store.closeModuleWindow(id)
@@ -411,7 +411,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         panel.becomesKeyOnlyIfNeeded = false
         panel.level = .floating
         // Follow every desktop except other apps' full-screen spaces.
-        panel.collectionBehavior = [.canJoinAllSpaces]
+        panel.collectionBehavior = [.canJoinAllSpaces, .participatesInCycle]
         panel.delegate = self
         panel.onPaste = { [weak self] text in self?.store.pasteOutsideEditor(text) }
         return panel

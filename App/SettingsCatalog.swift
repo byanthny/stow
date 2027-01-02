@@ -97,7 +97,7 @@ extension SettingsCatalog {
                     .control(
                         "board.reset", "Reset board layout",
                         hint:
-                            "Defaults: title shown; Needs you, Notes, Waiting, Watching, Merged; 3 cards per section; no module panels or icons; notes start collapsed; organizations A to Z and not grouped; the organization filter shows only when needed; it never hides notes.",
+                            "Puts the sections, card count, title, module panels, and organization options back to their defaults. Your notes don’t change.",
                         keywords: "restore"
                     ) {
                         Button("Reset") { store.resetBoardLayout() }.disabled(layout == BoardLayout())

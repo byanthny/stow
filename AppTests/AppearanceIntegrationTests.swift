@@ -224,7 +224,7 @@ final class AppearanceIntegrationTests: XCTestCase {
         XCTAssertNil(editor.link(at: center(of: "this", in: editor)))
 
         let menu = try XCTUnwrap(editor.menu(for: try rightClick(at: link, in: editor)))
-        XCTAssertEqual(menu.items.first?.title, "Open Link")
+        XCTAssertEqual(menu.items.first?.title, "Open link")
         XCTAssertEqual(menu.items.first?.representedObject as? URL, guide)
     }
 
@@ -238,7 +238,7 @@ final class AppearanceIntegrationTests: XCTestCase {
         // The insertion point nearest the click ends the link, but the click is past its text.
         XCTAssertNil(editor.link(at: beside))
         let menu = try XCTUnwrap(editor.menu(for: try rightClick(at: beside, in: editor)))
-        XCTAssertFalse(menu.items.contains { $0.title == "Open Link" })
+        XCTAssertFalse(menu.items.contains { $0.title == "Open link" })
         XCTAssertEqual(editor.link(at: NSPoint(x: link.maxX - 2, y: link.midY)), guide)
         XCTAssertNotNil(editor.textLayoutManager, "Hit testing keeps the note on TextKit 2")
     }

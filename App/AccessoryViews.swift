@@ -4,6 +4,8 @@ import SwiftUI
 struct AccessoryViews: View {
     let store: AppStore
     var noteID: UUID?
+    @Environment(\.stowTheme) private var theme
+
     var body: some View {
         ForEach(store.base.extensionInstances.filter { $0.isEnabled && $0.noteID == noteID }) { instance in
             HStack(spacing: 6) {
@@ -18,7 +20,7 @@ struct AccessoryViews: View {
                     Text(store.accessoryResults[instance.id]?.error?.message ?? "Loading accessory…").lineLimit(2)
                 }
                 Spacer(minLength: 0)
-            }.font(.system(size: 10)).foregroundStyle(.stowMuted).padding(.horizontal, 12).padding(.bottom, 9)
+            }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).padding(.horizontal, 12).padding(.bottom, 9)
         }
     }
 }

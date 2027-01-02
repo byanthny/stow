@@ -34,7 +34,7 @@ public enum AppearanceError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .unsupportedVersion(let version): "Theme version \(version) is not supported. Stow supports version 1."
-        case .invalidValue(let field): "The theme has an invalid \(field). See the theme format for accepted values."
+        case .invalidValue(let field): "The theme has an invalid \(field). The appearance guide on GitHub lists the accepted values."
         }
     }
 }

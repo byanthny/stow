@@ -80,6 +80,7 @@
 		F42711049E90261D511B21A1 /* SectionsAndAppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DCA4758F822CE8D5E294D8F /* SectionsAndAppearanceTests.swift */; };
 		F5ED1C9F5985FC52D537F1E0 /* ProfileManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 568BD814954ADC74850E3880 /* ProfileManager.swift */; };
 		F8F3CCFB0D12FC4911374969 /* Windows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30BC108E0F506343370A4087 /* Windows.swift */; };
+		F9C5B39047C9E098C109DBC1 /* NoteCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3270BDD83F788E32D9B8D152 /* NoteCommands.swift */; };
 		FE891C4426145EA95DF8BE4B /* Desktop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B0D144BAD4F615EEEFC81F5 /* Desktop.swift */; };
 /* End PBXBuildFile section */
 
@@ -118,6 +119,7 @@
 		309B4B5BE19529C38BF99D39 /* GitHubStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHubStore.swift; sourceTree = "<group>"; };
 		30BC108E0F506343370A4087 /* Windows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Windows.swift; sourceTree = "<group>"; };
 		312B17DFA35F799CCF3057F3 /* DataTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataTransfer.swift; sourceTree = "<group>"; };
+		3270BDD83F788E32D9B8D152 /* NoteCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteCommands.swift; sourceTree = "<group>"; };
 		35CA220B5CE278E5DCF974CE /* AppStore+GitHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+GitHub.swift"; sourceTree = "<group>"; };
 		3727F1F8343238152D9DEA5F /* ProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileTests.swift; sourceTree = "<group>"; };
 		39A7319D2D8E9F3D12867849 /* NotesFolderPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotesFolderPresenter.swift; sourceTree = "<group>"; };
@@ -265,6 +267,7 @@
 				F1B0DF49F90AED3F94940D77 /* ModuleCardView.swift */,
 				555284137D9882526FF0BDA3 /* ModuleRows.swift */,
 				65FE07DEE8B707F6F7A3E21A /* NativeEditor.swift */,
+				3270BDD83F788E32D9B8D152 /* NoteCommands.swift */,
 				39A7319D2D8E9F3D12867849 /* NotesFolderPresenter.swift */,
 				0ADBB4BA961022731A776296 /* NotesFolderWatcher.swift */,
 				AF5ED088B70B60243755E42B /* NoteView.swift */,
@@ -529,6 +532,7 @@
 				584C13288B20BD2E666E5C32 /* ModuleRows.swift in Sources */,
 				D12CFEBEEEF84F38C7D00496 /* Motion.swift in Sources */,
 				A1078DAD5CB22BA84D0CF57C /* NativeEditor.swift in Sources */,
+				F9C5B39047C9E098C109DBC1 /* NoteCommands.swift in Sources */,
 				951157544F8EAEA6A79F588F /* NoteView.swift in Sources */,
 				49A81CA514577E60691BA45C /* NotesFolderPresenter.swift in Sources */,
 				171B0677970FA6787208CA74 /* NotesFolderWatcher.swift in Sources */,

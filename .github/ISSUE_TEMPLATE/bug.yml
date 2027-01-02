@@ -13,7 +13,7 @@ body:
     attributes:
       label: Stow version or commit
       description: The version in Stow → About Stow, or the commit you built from (`git rev-parse --short HEAD`).
-      placeholder: 0.1.0 or 62c227d
+      placeholder: 1.0.0
     validations:
       required: true
   - type: input

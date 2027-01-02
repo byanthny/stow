@@ -50,7 +50,7 @@ extension AppStore {
             "The notes folder is missing or was replaced, and some notes aren’t in it. Put it back and reopen Stow, or recover what’s there."
         case .unreadableNotes:
             "\(error.localizedDescription) Your notes are all still in the notes folder. Save the file as UTF-8 text, up to 8 MiB, and reopen Stow, or recover the other notes."
-        default: "Saved data could not be opened. Your original file has been preserved."
+        default: "Stow couldn’t open its saved data, and left the file as it was. Choose Recover saved data… to keep a copy and start again."
         }
     }
 

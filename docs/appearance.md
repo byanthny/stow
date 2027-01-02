@@ -37,7 +37,7 @@ note = #FFF9E8
 | `preset` | `stow`, `graphite`, or `paper`; default `stow` |
 | `name` | 1–80 characters, no control characters |
 | `color-scheme` | `dark` or `light` |
-| `background`, `surface`, `note`, `text`, `muted`, `amber`, `red`, `green` | `#RRGGBB` |
+| `background`, `surface`, `note`, `text`, `muted`, `amber`, `red`, `green` | `#RRGGBB`; Settings calls `amber` Attention, `red` Failure, and `green` Ready |
 | `panel.<module ID>`, `cards.<module ID>` | `#RRGGBB` for one module's panel, or the cards on it, such as `panel.org.stow.github = #10243A` |
 | `font-family`, `ui-font-family` | installed note or interface font name, or `system`; maximum 200 characters |
 | `font-size` | note size, 10–32 points |

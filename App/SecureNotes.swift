@@ -155,6 +155,8 @@ struct SecureNoteBody: View {
     @State private var shown: String?
     /// Why the last Show or Copy found no secret, so the Keychain is read only when asked.
     @State private var problem: SecretLookup?
+    /// The Copy button says so for a moment.
+    @State private var isCopied = false
     @Environment(\.stowTheme) private var theme
 
     var body: some View {
@@ -170,7 +172,8 @@ struct SecureNoteBody: View {
             .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 Button(action: toggle) {
-                    Text(verbatim: shown ?? "••••••••").font(.system(size: 12, design: .monospaced))
+                    Text(verbatim: shown ?? "••••••••")
+                        .font(.system(size: theme.settings.editorFontSize, design: .monospaced))
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
@@ -181,10 +184,17 @@ struct SecureNoteBody: View {
                 .help(shown == nil ? "The note's text, hidden. Click to show it." : "Click to hide the text again.")
                 .accessibilityIdentifier("secureNote.reveal")
                 Button(shown == nil ? "Show" : "Hide", action: toggle).controlSize(.small)
-                Button("Copy") {
+                Button(isCopied ? "Copied" : "Copy") {
                     let lookup = store.secret(of: note.id)
                     problem = lookup.secret == nil ? lookup : nil
-                    if let secret = lookup.secret { SecretClipboard.copy(secret, noteID: note.id) }
+                    guard let secret = lookup.secret else { return }
+                    SecretClipboard.copy(secret, noteID: note.id)
+                    isCopied = true
+                    Announcement.post("Copied. The clipboard clears in a minute.")
+                }
+                .task(id: isCopied) {
+                    guard isCopied, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+                    isCopied = false
                 }
                 .controlSize(.small).accessibilityIdentifier("secureNote.copy")
                 .help("Copies the note's text and clears it from the clipboard after a minute")

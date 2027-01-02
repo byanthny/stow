@@ -12,6 +12,8 @@ To install Stow, see [installation](install.md).
 | ⌘0 | Show the board |
 | ⌘, | Settings |
 | ⌘F | Search, in Settings |
+| ⌥⌘↓ and ⌥⌘↑ | Open the next or previous note |
+| ⌃Tab | Leave a note's text, as Tab types a tab there |
 | ⇧⌘L | Turn the selected lines into a checklist, or back, when checklists are on |
 | ⇧⌘U | Mark as checked, when checklists are on |
 | ⌃⌥1 to ⌃⌥9 | Switch to that profile, once you have two |
@@ -33,10 +35,10 @@ Cards come from [modules](modules.md), and GitHub is one. Each module can sit on
 
 - Press ⌘N for a new note. Its first line is its title.
 - Markdown shows as you type: headings, bold, italic, strikethrough, quotes, lists, links, and code. The marks stay visible, and the file stays plain Markdown. Inline code and fenced code blocks show in a fixed-width font.
-- Open a link with a ⌘-click, or with **Open Link** in its context menu.
-- Notes show as one-line rows. Click one to open it to a few lines, and keep as many open as you like. The one you type in grows to all of its text. It shrinks back when you click elsewhere or switch to another app, and opens again when you return. Settings → **Notes** has whether notes start folded.
-- An open note's header has its color, export, delete, and a button that gives it a window of its own. **Show Markdown file** is in its ⋯ menu.
-- Each popped-out note has its own pin to stay on top. Closing its window keeps the note. Only deleting it removes it.
+- Open a link with a ⌘-click, with **Open link** in its context menu, or with **Edit → Open link** when the cursor is in it.
+- Notes show as one-line rows. Click one to open it to a few lines, and keep as many open as you like. The one you type in grows to all of its text. It shrinks back when you click elsewhere or switch to another app, and opens again when you return. **Notes start collapsed** in Settings → **Notes** sets how they start.
+- An open note's header has its color, export, delete, and **Detach note**, which gives it a window of its own. **Show Markdown file** is in its ⋯ menu. The **Note** menu in the menu bar has the same actions for the open note.
+- Each detached note has its own pin to stay on top. Closing its window keeps the note. Only deleting it removes it.
 - Drag a folded note to put Notes in your own order, or use **Move Up**, **Move Down**, and **Move to Top** in its ⋯ menu. New notes start at the top.
 - Pick a color with the palette button. It mixes into the theme only as far as the text stays readable, on the board and in the note's own window. The slashed circle, **None**, goes back to the theme's note color.
 - Turn on **Hide note previews** in Settings → **Notes** to blur folded notes until the pointer rests on one. It also keeps note text out of window titles and the menu bar.
@@ -108,7 +110,7 @@ Settings → **General** has four settings for every profile on this Mac. Each i
 
 - **Open at login**.
 - **Show in menu bar** adds an item with **New note**, **Show board**, and the active profile's five most recent notes.
-- **Quick note shortcut** is one you record. It opens a new note in its own window from any app. It uses macOS's hot key API, which sees only that shortcut and needs no Accessibility permission.
+- **Quick note shortcut** is one you record. It opens a new note in its own window from any app. ⌘ needs another modifier beside it, so the shortcut can't take over one that apps use, such as ⌘C. It uses macOS's hot key API, which sees only that shortcut and needs no Accessibility permission.
 - **Check for updates** asks GitHub once a day whether a newer version is out, and again within the hour after a check fails. The board then links to the release page, and nothing is downloaded. **Check for updates…** in the Stow menu asks once, any time. See [privacy](privacy.md#update-check).
 
 For themes, fonts, and opacity, see [appearance](appearance.md). For Markdown files and backups, see [notes, configs, and backups](portability.md).

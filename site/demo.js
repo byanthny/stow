@@ -154,7 +154,7 @@
     note: (button) => toggleNote(button.closest('.note')),
     reveal: (button) => setRevealed(button.closest('.note'), button.textContent === 'Show'),
     copy: () => setHint('In the app, Copy takes the hidden text and clears it from the clipboard after a minute.'),
-    pop: () => setHint('In the app, this note pops out into its own window.'),
+    pop: () => setHint('In the app, this note moves to its own window.'),
   };
 
   board.addEventListener('click', (event) => {

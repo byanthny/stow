@@ -225,7 +225,7 @@ enum DataTransferActions {
     }
 
     private static func showError(_ message: String) {
-        StowAlert.run("Stow could not complete the transfer", message, buttons: ["OK"])
+        StowAlert.run("Stow couldn’t do that", message, buttons: ["OK"])
     }
 }
 

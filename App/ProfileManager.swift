@@ -622,7 +622,7 @@ enum ProfileAlert {
         case .closeWithoutSaving(let entry):
             return StowAlert.run(
                 "Some changes in \(entry.name) could not be saved",
-                "Keep the profile open to preserve notes currently in memory, or close it without saving those changes.",
+                "Keep the profile open so you don’t lose your latest changes, or close it without saving them.",
                 buttons: ["Keep open", "Close without saving"]) == 1
         case .openElsewhere(let entry):
             StowAlert.run(

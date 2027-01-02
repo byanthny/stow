@@ -19,7 +19,7 @@ public enum StateError: Error, LocalizedError, Equatable, Sendable {
         case .corrupt: return "Stow found invalid saved state or Markdown text. The originals have been preserved."
         case .unsupportedVersion(let version):
             return "This saved state uses unsupported version \(version). The original file has been preserved."
-        case .recoveryRequired: return "Saved state must be repaired or explicitly backed up before it can be replaced."
+        case .recoveryRequired: return "Stow won’t save over data it couldn’t read. Choose Recover saved data… to keep a copy and start again."
         case .unwritable: return "Stow could not save state. Check access to the storage folder."
         case .recoveryFailed: return "Stow could not back up the saved state. The originals have been preserved."
         case .notesMissing: return "The notes folder is missing or was replaced, and some notes aren't in it."

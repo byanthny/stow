@@ -43,7 +43,7 @@ enum MoveToApplications {
             detail += " The copy of Stow already in Applications goes to the Trash."
         }
         let choice = StowAlert.run(
-            "Move Stow to Applications?", detail, buttons: ["Move to Applications", "Not Now"], accessory: options)
+            "Move Stow to Applications?", detail, buttons: ["Move to Applications", "Not now"], accessory: options)
         guard choice == 0 else {
             if dontAsk.state == .on { UserDefaults.standard.set(true, forKey: declinedKey) }
             return false

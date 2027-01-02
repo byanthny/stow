@@ -291,14 +291,14 @@ extension SettingsCatalog {
     private var connection: [SettingsEntry] {
         let id = GitHubModuleID.module
         var entries: [SettingsEntry] = [
-            SettingsEntry("github.executable", "gh location", keywords: "choose command line cli path", moduleID: id) {
+            SettingsEntry("github.executable", "GitHub CLI location", keywords: "choose command line cli path", moduleID: id) {
                 let path = store.base.ghExecutablePath
                 let missing = "Stow can’t find gh. Install the GitHub CLI, or choose where it is."
-                SettingsRow("gh location", hint: store.needsGitHubCLI ? missing : path ?? "Find gh automatically") {
+                SettingsRow("GitHub CLI location", hint: store.needsGitHubCLI ? missing : path ?? "Found automatically") {
                     if store.needsGitHubCLI { GitHubCLIButton() }
                     Button("Choose gh…") { store.chooseGH() }
                     if path != nil {
-                        Button("Reset") { store.setExecutablePath(nil) }.accessibilityLabel("Reset gh location")
+                        Button("Reset") { store.setExecutablePath(nil) }.accessibilityLabel("Reset GitHub CLI location")
                     }
                 }
             }
@@ -333,7 +333,7 @@ extension AppStore {
         guard GHClient.isUsableExecutable(atPath: url.path, excluding: dataFolder) else {
             StowAlert.run(
                 "Stow can't use that file",
-                "Choose the gh executable from a GitHub CLI installation, such as /opt/homebrew/bin/gh. It must be named gh, not setuid or setgid, not writable by its group or other users, and outside Stow's data folder.",
+                "Choose the gh executable from a GitHub CLI installation, such as /opt/homebrew/bin/gh. It must be named gh, be changeable only by you or an administrator, and sit outside Stow's data folder.",
                 buttons: ["OK"])
             return
         }

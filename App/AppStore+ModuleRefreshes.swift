@@ -176,7 +176,7 @@ extension AppStore {
         }
         run.isRefreshing = false
         run.isIncomplete = !result.isComplete
-        let incomplete = "Some \(name(of: moduleID)) data is incomplete. Cached cards are retained."
+        let incomplete = "Some \(name(of: moduleID)) data didn’t load. The last saved cards still show."
         run.message = result.warning ?? (result.isComplete ? nil : incomplete)
         changed()
     }
