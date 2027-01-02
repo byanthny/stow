@@ -113,6 +113,8 @@ final class AppStore {
     var loadingDetails: Set<ModuleItemKey> = []
     var accessoryResults: [UUID: AccessoryResult] = [:]
     var focusNoteID: UUID?
+    /// The note opened or shown last, where the Note menu goes on from, and its place in Notes.
+    @ObservationIgnored var lastOpened: (id: UUID, index: Int?)?
     var focusRequestID = UUID()
     var isTerminating = false
     /// True while the profile is hidden, when refreshes and accessories pause.
@@ -295,12 +297,12 @@ final class AppStore {
     /// Replaces the whole state: the notes become new models and the board's frame leaves `base`.
     func adopt(_ state: AppState) {
         for note in notes { note.markRemoved() }
-        let secrets = secrets(in: state.secretScope)
         // Text another app wrote into a secure note's file is kept as a note of its own.
         notes = state.notes.flatMap { note -> [NoteModel] in
             guard note.secure != nil, !note.markdown.isEmpty else { return [NoteModel(note)] }
-            // Text left there when Stow stopped before emptying the file is already the note's secret.
-            if (try? secrets.secret(for: note.id)) == note.markdown { return [NoteModel(note)] }
+            // Text left there when Stow stopped before emptying the file is already in the note's secret.
+            let secret = try? secrets(in: state.secretScope).secret(for: note.id)
+            if let secret, secretHolds(secret, text: note.markdown) { return [NoteModel(note)] }
             return [NoteModel(Note(markdown: note.markdown)), NoteModel(note)]
         }
         boardFrame = state.boardFrame

@@ -156,21 +156,6 @@ extension AppStore {
     /// The notes the Notes section lists.
     var visibleNotes: [NoteModel] { boardNotes.listed }
 
-    /// The board's notes from top to bottom, those under its cards too.
-    var noteIDsInBoardOrder: [UUID] {
-        let placed = boardNotes
-        return boardRows().flatMap { row -> [NoteModel] in
-            switch row {
-            case .notes: placed.listed
-            case .window: []
-            case .cards(let section):
-                SectionCards(
-                    section.cards, layout: base.boardLayout, keeping: Set(placed.underCards.keys), expanded: true
-                ).groups.flatMap(\.cards).flatMap { placed.underCards[$0.id] ?? [] }
-            }
-        }.map(\.id)
-    }
-
     /// The card on the board, or in a module's own window, that the note sits under.
     func card(holding id: UUID) -> BoardCard? {
         note(id)?.link?.item.flatMap { item in boardCards.first { $0.id == item } }

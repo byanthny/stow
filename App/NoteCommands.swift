@@ -124,9 +124,11 @@ import StowCore
 
     private func copySecret() {
         guard let secret = store.secret(of: note.id).secret else {
-            store.noteFileMessage = "The note’s text couldn’t be read from the Keychain."
+            // An expired note is gone instead.
+            if !note.isRemoved { store.report(.notCopied) }
             return
         }
+        store.clearKeychainProblem()
         SecretClipboard.copy(secret, noteID: note.id)
         Announcement.post(SecretClipboard.copied)
     }

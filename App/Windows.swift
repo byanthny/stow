@@ -105,8 +105,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The menu bar's Note menu: Next note and Previous note, then what the current note offers.
     private let noteMenu = NSMenu(title: "Note")
     private let noteMenuItems = PullDownMenu.Coordinator()
-    /// The note Next note and Previous note last opened.
-    private var steppedNote: (id: UUID, index: Int)?
 
     /// The active profile's store and windows.
     var store: AppStore! { manager?.activeSession?.store }
@@ -271,14 +269,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if menu === noteMenu { rebuildNoteMenu() }
     }
 
-    /// The note the Note menu acts on: a detached note in front, or the board note typed in or stepped to.
+    /// The note the Note menu acts on: a detached note in front, or the board note typed in or opened last.
     func currentNote(in window: NSWindow? = NSApp.keyWindow) -> NoteCommands? {
         guard let window, let store = manager?.session(owning: window)?.store else { return nil }
         if let id = (window as? StowPanel)?.noteID {
             return store.note(id).map { NoteCommands(store: store, note: $0, detached: true) }
         }
         let typedIn = (window.firstResponder as? NoteTextView)?.noteID
-        guard let id = typedIn ?? steppedNote.flatMap({ store.isNoteExpanded($0.id) ? $0.id : nil }),
+        guard let id = typedIn ?? store.lastOpened.flatMap({ store.isNoteExpanded($0.id) ? $0.id : nil }),
             let note = store.note(id), !note.isDetached
         else { return nil }
         return NoteCommands(store: store, note: note, detached: false)
@@ -293,9 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         guard let current = currentNote() else { return }
         // Stepping goes on from here once the menu collapses or deletes the note.
-        if !current.detached, let index = current.store.noteIDsInBoardOrder.firstIndex(of: current.note.id) {
-            steppedNote = (current.note.id, index)
-        }
+        if !current.detached { current.store.rememberOpened(current.note.id) }
         noteMenu.addItem(.separator())
         noteMenu.addItem(.sectionHeader(title: current.store.shownTitle(current.note)))
         let sections = current.menuBar
@@ -310,25 +306,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func stepNote(by offset: Int) {
         guard let session = NSApp.keyWindow.flatMap({ manager?.session(owning: $0) }) ?? manager?.activeSession
         else { return }
-        let ids = session.store.noteIDsInBoardOrder
+        let store = session.store
+        let ids = store.visibleNotes.map(\.id)
         guard !ids.isEmpty else { return NSSound.beep() }
         var target = offset > 0 ? 0 : ids.count - 1
-        if let index = (currentNote()?.note.id ?? steppedNote?.id).flatMap(ids.firstIndex(of:)) {
+        if let index = (currentNote()?.note.id ?? store.lastOpened?.id).flatMap(ids.firstIndex(of:)) {
             target = index + offset
-        } else if let gone = steppedNote?.index {
+        } else if let gone = store.lastOpened?.index {
             // The note after a deleted one took its place.
             target = offset > 0 ? gone : gone - 1
         }
         target = (target + ids.count) % ids.count
         let next = ids[target]
-        steppedNote = (next, target)
-        if session.store.note(next)?.isDetached == true {
+        store.lastOpened = (next, target)
+        if store.note(next)?.isDetached == true {
             session.showNote(next)
         } else {
             session.showBoard()
             // A secure note has no text to type in, so the note before it would keep the cursor.
             session.board?.makeFirstResponder(nil)
-            session.store.requestFocus(next)
+            store.requestFocus(next)
         }
     }
 

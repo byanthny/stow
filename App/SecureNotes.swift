@@ -233,6 +233,7 @@ struct SecureNoteBody: View {
             shown = nil
             return
         }
+        store.rememberOpened(note.id)
         let lookup = store.secret(of: note.id)
         shown = lookup.secret
         problem = lookup.secret == nil ? lookup : nil

@@ -77,7 +77,8 @@ final class SavedDataTests: XCTestCase {
 
     func testASecretLeftInItsNotesFileAddsNoNote() async throws {
         let first = await open()
-        let id = try XCTUnwrap(first.addSecureNote(title: "Synthetic", secret: "synthetic secret", expiry: .never))
+        let id = first.addNote("synthetic secret", link: .web(try XCTUnwrap(WebLink("https://example.com/spec"))))
+        XCTAssertTrue(first.makeSecure(id, title: "Synthetic", expiry: .never))
         _ = await first.flush()
         first.stop()
         let file = first.notesDirectory.appendingPathComponent("\(id.uuidString).md")
@@ -86,7 +87,7 @@ final class SavedDataTests: XCTestCase {
         let store = await open()
         defer { store.stop() }
         XCTAssertEqual(store.notes.map(\.id), [id])
-        XCTAssertEqual(store.secret(of: id), .found("synthetic secret"))
+        XCTAssertEqual(store.secret(of: id), .found("synthetic secret\n\nhttps://example.com/spec"))
         XCTAssertEqual(try Data(contentsOf: file), Data())
 
         store.stop()

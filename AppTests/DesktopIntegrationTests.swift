@@ -140,6 +140,8 @@ final class DesktopIntegrationTests: XCTestCase {
         for id in [last, middle, first] where store.isNoteExpanded(id) { store.toggleNoteExpanded(id) }
         XCTAssertNil(app.currentNote(in: app.board), "A folded note is not the current one")
 
+        app.stepNote(by: -1)
+        XCTAssertEqual(store.focusNoteID, last, "Previous note goes around to the last one")
         app.stepNote(by: 1)
         XCTAssertEqual(store.focusNoteID, first)
         let current = try XCTUnwrap(app.currentNote(in: app.board))
@@ -148,14 +150,16 @@ final class DesktopIntegrationTests: XCTestCase {
         for title in ["Collapse note", "Detach note", "Color", "Add link…", "Move Down", "Delete note…"] {
             XCTAssertTrue(titles.contains(title), title)
         }
-        app.stepNote(by: -1)
-        XCTAssertEqual(store.focusNoteID, last, "Previous note goes around to the last one")
 
+        let other = try XCTUnwrap(store.addSecureNote(title: "Synthetic other note", secret: "synthetic", expiry: .never))
         let secure = try XCTUnwrap(store.addSecureNote(title: "Synthetic secure note", secret: "synthetic", expiry: .never))
         app.stepNote(by: 1)
-        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, secure)
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, other, "Next note goes on past a secure note")
+        store.rememberOpened(secure)
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, secure, "The note shown last is the current one")
+        store.deleteNote(other)
         app.stepNote(by: 1)
-        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, first, "Next note goes on past a secure note")
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, first)
 
         store.deleteNote(first)
         app.stepNote(by: 1)

@@ -64,6 +64,12 @@ public func textWithLink(_ markdown: String, link: NoteLink?) -> String {
     return text.isEmpty ? address : "\(text)\n\n\(address)"
 }
 
+/// Whether `secret` is the note's text, alone or with a link's address after it as `textWithLink` adds it.
+public func secretHolds(_ secret: String, text markdown: String) -> Bool {
+    let text = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+    return secret == markdown || (!text.isEmpty && secret.hasPrefix("\(text)\n\n"))
+}
+
 /// An item a module shows, by the module's ID and the item's ID within it.
 public struct ModuleItemLink: Codable, Hashable, Sendable {
     public var moduleID: String

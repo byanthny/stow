@@ -149,7 +149,7 @@ struct NoteView: View {
             onEditingChange: { editing in
                 // Growing to the whole text and folding back animate; growth while typing doesn't.
                 withAnimation(motion) { isEditing = editing }
-                if editing { store.focusTaken(by: note.id) }
+                if editing { store.focusTaken() }
             }
         )
         .frame(minHeight: detached ? 120 : nil, maxHeight: detached ? .infinity : nil)

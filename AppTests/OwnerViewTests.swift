@@ -219,9 +219,6 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertEqual(store.boardNotes.underCards[pinned.reference.item]?.map(\.id), [pinnedNote.id])
         // Off by default: the selection never hides notes.
         XCTAssertEqual(store.visibleNotes.map(\.id), [standalone.id, betaNote.id, detached.id])
-        // Stepping reaches every note the board shows, those under cards too.
-        XCTAssertEqual(Set(store.noteIDsInBoardOrder), Set(notes.map(\.id)))
-        XCTAssertEqual(store.noteIDsInBoardOrder.count, notes.count)
         XCTAssertEqual(NotesHeading(store: store), NotesHeading(count: 3, hiddenCount: 0))
         XCTAssertNil(NotesHeading(store: store).detail)
 
