@@ -265,7 +265,12 @@ extension AppStore {
         switch parsePaste(text) {
         case .pin(let reference, let note):
             pin(reference)
-            if let note, !note.isEmpty { addNote(note, reference: reference) }
+            if let note, !note.isEmpty {
+                addNote(note, reference: reference)
+            } else if !base.githubEnabled {
+                // The pin's card shows only once GitHub is on.
+                addNote(text)
+            }
         case .linkedNote(let link, let note): addNote(note, link: .web(link))
         case .note(let markdown): addNote(markdown)
         }
