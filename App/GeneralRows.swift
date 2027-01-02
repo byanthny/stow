@@ -111,7 +111,8 @@ struct ShortcutRecorder: View {
     let shortcut: Shortcut?
     let onRecord: (Shortcut) -> Void
     @State private var isRecording = false
-    @State private var needsModifier = false
+    /// What the last key pressed still needs.
+    @State private var advice: String?
     @State private var monitor: Any?
 
     var body: some View {
@@ -121,24 +122,35 @@ struct ShortcutRecorder: View {
             .accessibilityHint(isRecording ? "Press the shortcut, or Escape to stop" : "Records a new shortcut")
             .accessibilityIdentifier("desktop.quickNoteShortcut")
             .onDisappear { stop() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in stop() }
     }
 
     private var title: String {
-        if isRecording { return needsModifier ? "Add ⌘, ⌥, or ⌃" : "Press a shortcut…" }
+        if isRecording { return advice ?? "Press a shortcut…" }
         return shortcut?.title ?? "Record shortcut"
     }
 
     private func start() {
         isRecording = true
-        needsModifier = false
+        advice = nil
+        let window = NSApp.keyWindow
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // Keys typed in another window are that window's.
+            guard event.window === window else {
+                stop()
+                return event
+            }
             if event.keyCode == UInt16(kVK_Escape) {
                 stop()
             } else if let recorded = Self.shortcut(from: event) {
-                stop()
-                onRecord(recorded)
+                if let needed = Self.advice(for: recorded) {
+                    advice = needed
+                } else {
+                    stop()
+                    onRecord(recorded)
+                }
             } else {
-                needsModifier = true
+                advice = "Add ⌘, ⌥, or ⌃"
             }
             return nil
         }
@@ -161,6 +173,11 @@ struct ShortcutRecorder: View {
         return nil
     }
 
+    /// What to add to a shortcut every app already uses, such as ⌘C, or nil when it can be recorded.
+    static func advice(for shortcut: Shortcut) -> String? {
+        shortcut.modifiers == .command ? "Add ⌥, ⌃, or ⇧" : nil
+    }
+
     /// The pressed key as a shortcut, or nil without Command, Option, or Control.
     static func shortcut(from event: NSEvent) -> Shortcut? {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
@@ -177,9 +194,14 @@ struct ShortcutRecorder: View {
             kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
             kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓", kVK_F1: "F1",
             kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6", kVK_F7: "F7", kVK_F8: "F8",
-            kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
+            kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12", kVK_F13: "F13", kVK_F14: "F14",
+            kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17", kVK_F18: "F18", kVK_F19: "F19", kVK_F20: "F20",
+            kVK_Home: "Home", kVK_End: "End", kVK_PageUp: "Page Up", kVK_PageDown: "Page Down", kVK_Help: "Help",
+            kVK_ANSI_KeypadEnter: "Enter", kVK_ANSI_KeypadClear: "Clear",
         ]
         if let name = named[Int(event.keyCode)] { return name }
-        return (event.charactersIgnoringModifiers ?? "").uppercased()
+        let typed = (event.charactersIgnoringModifiers ?? "").uppercased()
+        // A key macOS gives a private character has no name to show, so it can't be recorded.
+        return typed.unicodeScalars.contains { $0.properties.generalCategory == .privateUse } ? "" : typed
     }
 }

@@ -87,14 +87,39 @@ extension SettingsCatalog {
                 Button("Export…") { transfer.exportTheme() }.accessibilityIdentifier("appearance.export")
             },
             .control("appearance.reset", "Reset appearance", keywords: "default restore") {
-                Button("Reset") { store.applyAppearance(.default) }.help("Restore all default appearance settings")
+                Button("Reset") { store.replaceTheme(with: .default) }.help("Restore all default appearance settings")
                     .accessibilityLabel("Reset appearance")
             },
         ]
     }
 }
 
+extension AppearanceSettings {
+    /// True while the colors are a preset's, so replacing them loses nothing.
+    var hasPresetColors: Bool {
+        [.default, .graphite, .paper].contains { (preset: AppearanceSettings) in
+            preset.colors == colors && preset.moduleColors == moduleColors && preset.colorScheme == colorScheme
+        }
+    }
+}
+
 extension AppStore {
+    /// Applies a preset, an imported theme, or the defaults, asking first when that loses colors chosen by hand.
+    func replaceTheme(
+        with settings: AppearanceSettings,
+        ask: @MainActor (NSAppearance?) -> Bool = { appearance in
+            StowAlert.run(
+                "Replace your theme?",
+                "Your own colors aren’t kept. To save them first, cancel and choose Export… under Share a theme.",
+                buttons: ["Replace", "Cancel"], appearance: appearance) == 0
+        }
+    ) {
+        let current = base.appearance
+        let keepsColors = settings.colors == current.colors && settings.moduleColors == current.moduleColors
+        guard current.hasPresetColors || keepsColors || ask(theme.snapshot.appKitAppearance) else { return }
+        applyAppearance(settings)
+    }
+
     /// One appearance setting, applied to every window as it changes.
     fileprivate func appearance<Value>(_ keyPath: WritableKeyPath<AppearanceSettings, Value>) -> Binding<Value> {
         Binding(
@@ -131,7 +156,7 @@ private struct ThemePresetMenu: View {
         updated.colors = preset.colors
         updated.moduleColors = preset.moduleColors
         updated.colorScheme = preset.colorScheme
-        store.applyAppearance(updated)
+        store.replaceTheme(with: updated)
     }
 }
 
@@ -220,7 +245,7 @@ final class ThemeTransfer {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let imported = try ThemeConfigTransfer.decode(ThemeConfigTransfer.read(url))
-            store.applyAppearance(imported)
+            store.replaceTheme(with: imported)
         } catch {
             problem = "Your current appearance has been kept. \(error.localizedDescription)"
         }

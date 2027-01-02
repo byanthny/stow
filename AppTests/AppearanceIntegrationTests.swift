@@ -7,6 +7,24 @@ import XCTest
 
 @MainActor
 final class AppearanceIntegrationTests: XCTestCase {
+    func testAThemeMadeByHandIsReplacedOnlyAfterAsking() throws {
+        let store = AppStore(
+            stateURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                .appendingPathComponent("state.json"), accessoryProviders: [])
+        store.replaceTheme(with: .paper) { _ in
+            XCTFail("A preset replaces a preset without asking")
+            return false
+        }
+        XCTAssertEqual(store.base.appearance.colors, AppearanceSettings.paper.colors)
+        var custom = AppearanceSettings.paper
+        custom.colors.note = "#123456"
+        store.applyAppearance(custom)
+        store.replaceTheme(with: .graphite) { _ in false }
+        XCTAssertEqual(store.base.appearance.colors.note, "#123456")
+        store.replaceTheme(with: .graphite) { _ in true }
+        XCTAssertEqual(store.base.appearance.colors, AppearanceSettings.graphite.colors)
+    }
+
     func testAnEditFitsOnlyWhileTheNoteStaysWithinItsLimit() {
         let limit = MarkdownTransfer.maximumNoteByteCount
         let full = String(repeating: "a", count: limit) as NSString
