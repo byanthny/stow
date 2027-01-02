@@ -78,6 +78,8 @@ extension AppStore {
                     return false
                 }
             } while persistedRevision != changeRevision
+            // A quit's final save closes the repository, and a closed one answers without saving.
+            if !isTerminating { removeSecretsOfPlainNotes() }
             return true
         }
         persistenceTask = task
@@ -91,16 +93,8 @@ extension AppStore {
             guard let index = notes.firstIndex(where: { $0.id == id }), let original = previous[id] else {
                 continue
             }
-            if notes[index].markdown == original.markdown {
-                if notes[index].secure != nil {
-                    // As with deleting it here, the note stays until its secret is gone.
-                    do { try secrets.removeSecret(for: id) } catch {
-                        noteFileMessage =
-                            "A secure note’s file was deleted, but its text couldn’t be removed from the Keychain, so the note stays."
-                        continue
-                    }
-                    SecretClipboard.clear(noteID: id)
-                }
+            // A note that turned secure during the save stays: its text is in the Keychain, not in the file.
+            if notes[index].markdown == original.markdown, notes[index].secure == nil {
                 notes.remove(at: index).markRemoved()
                 base.extensionInstances.removeAll { $0.noteID == id }
                 onDelete?(id)
@@ -245,10 +239,11 @@ extension AppStore {
         isRestoringBackup = true
         sessionGeneration += 1
         cancelDetails()
-        if let previous = coordinator { await previous.cancel() }
-        coordinator = nil
+        for (id, run) in moduleRuns {
+            await modules.cancel(moduleID: id, instanceID: run.instanceID)
+            run.isRefreshing = false
+        }
         githubClient = nil
-        isRefreshing = false
         for task in accessoryRuns.values { task.cancel() }
         accessoryRuns.removeAll()
         accessoryTokens.removeAll()
@@ -270,12 +265,7 @@ extension AppStore {
             let backup = folder.appendingPathComponent("pre-restore-\(UUID().uuidString).stowbackup")
             try DataTransferFiles.writePrivateAtomically(StowBackup.encode(snapshot()), to: backup)
             // A received backup never chooses this Mac's GitHub CLI or turns GitHub access on.
-            var restored = replacement.keepingMachineLocalSettings(from: base)
-            for index in restored.pullRequests.indices {
-                restored.pullRequests[index].markStale()
-                restored.pullRequests[index].readinessIsComplete = false
-            }
-            let result = try await repository.restore(restored)
+            let result = try await repository.restore(replacement.keepingMachineLocalSettings(from: base))
             sessionGeneration += 1
             cancelDetails()
             for task in accessoryRuns.values { task.cancel() }
@@ -283,7 +273,7 @@ extension AppStore {
             accessoryTokens.removeAll()
             accessoryResults.removeAll()
             adopt(result.state)
-            memoryOnlyPullRequests = []
+            for run in moduleRuns.values { run.forget() }
             deletedNoteIDs.removeAll()
             conflictNoteIDs.removeAll()
             noteFileMessage = nil

@@ -71,9 +71,12 @@ enum SecretClipboard {
         pasteboard.prepareForNewContents(with: .currentHostOnly)
         pasteboard.setString(secret, forType: .string)
         pasteboard.setData(Data(), forType: concealedType)
-        pending = (pasteboard, pasteboard.changeCount, noteID)
+        let changeCount = pasteboard.changeCount
+        pending = (pasteboard, changeCount, noteID)
         return Task { @MainActor in
             try? await Task.sleep(for: delay)
+            // A secret copied since has its own minute.
+            guard pending?.changeCount == changeCount else { return }
             clear(pasteboard: pasteboard)
         }
     }
@@ -165,7 +168,8 @@ struct SecureNoteBody: View {
             .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 Button(action: toggle) {
-                    Text(verbatim: shown ?? "••••••••").font(.system(size: 12, design: .monospaced)).lineLimit(3)
+                    Text(verbatim: shown ?? "••••••••").font(.system(size: 12, design: .monospaced))
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(.stowText)

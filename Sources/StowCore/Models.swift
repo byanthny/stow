@@ -6,6 +6,8 @@ public struct PullRequestReference: Codable, Hashable, Sendable, Identifiable {
     public var owner: String
     public var repository: String
     public var number: Int
+    /// The numbers a pull request on GitHub can have.
+    static let numbers = 1...Int(Int32.max)
     public var id: String { "\(host.lowercased())/\(owner.lowercased())/\(repository.lowercased())/\(number)" }
     /// The pull request on github.com, the only host Stow reads, whatever `host` says.
     public var url: URL {
@@ -230,6 +232,36 @@ public struct ExtensionInstanceState: Codable, Equatable, Sendable, Identifiable
     }
 }
 
+/// A module turned on in a profile, with its settings. Off unless the person turns it on on this Mac.
+public struct ModuleInstanceState: Codable, Equatable, Sendable, Identifiable {
+    public var id: UUID
+    public var moduleID: String
+    public var isEnabled: Bool
+    public var configuration: JSONValue
+
+    public init(id: UUID = UUID(), moduleID: String, isEnabled: Bool = false, configuration: JSONValue = .object([:])) {
+        self.id = id
+        self.moduleID = moduleID
+        self.isEnabled = isEnabled
+        self.configuration = configuration
+    }
+}
+
+/// A module's own window, apart from the board.
+public struct ModuleWindow: Codable, Equatable, Sendable {
+    /// The module's sections show in the window instead of on the board.
+    public var isOpen: Bool
+    public var isAlwaysOnTop: Bool
+    /// Where the window was last, also while it's closed.
+    public var frame: WindowFrame?
+
+    public init(isOpen: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil) {
+        self.isOpen = isOpen
+        self.isAlwaysOnTop = isAlwaysOnTop
+        self.frame = frame
+    }
+}
+
 /// The owners whose pull requests a profile shows. Empty means every owner.
 public struct OwnerSelection: Codable, Equatable, Sendable {
     /// Unique ignoring case, sorted ignoring case, keeping the first spelling given.
@@ -334,6 +366,18 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedKeepsReviewedPullRequests = newValue ? true : nil }
     }
     private var storedKeepsReviewedPullRequests: Bool?
+    /// Modules other than GitHub, such as the sample cards. Older versions drop it when they save.
+    public var moduleInstances: [ModuleInstanceState] {
+        get { storedModuleInstances ?? [] }
+        set { storedModuleInstances = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedModuleInstances: [ModuleInstanceState]?
+    /// The windows modules have been given, by module ID. Older versions drop them when they save.
+    public var moduleWindows: [String: ModuleWindow] {
+        get { storedModuleWindows ?? [:] }
+        set { storedModuleWindows = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedModuleWindows: [String: ModuleWindow]?
     /// Task-list lines in notes show boxes to tick, until turned off. Older versions drop it when they save.
     public var showsChecklists: Bool {
         get { storedShowsChecklists ?? true }
@@ -371,6 +415,14 @@ public struct AppState: Codable, Equatable, Sendable {
         case storedShowsChecklists = "showsChecklists"
         case storedSecureNotesEnabled = "secureNotesEnabled"
         case storedHidesNotePreviews = "hidesNotePreviews"
+        case storedModuleInstances = "moduleInstances"
+        case storedModuleWindows = "moduleWindows"
+    }
+
+    /// One saved module instance; an unreadable one reads as nil and is dropped.
+    private struct SavedModuleInstance: Decodable {
+        let instance: ModuleInstanceState?
+        init(from decoder: any Decoder) throws { instance = try? ModuleInstanceState(from: decoder) }
     }
 
     public init(from decoder: any Decoder) throws {
@@ -378,9 +430,12 @@ public struct AppState: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         notes = try container.decode([Note].self, forKey: .notes)
+        // A number GitHub never gives would keep the whole board from being drawn.
         pins = try container.decode([PullRequestReference].self, forKey: .pins)
+            .filter { PullRequestReference.numbers.contains($0.number) }
         dismissedIDs = try container.decode([String].self, forKey: .dismissedIDs)
         pullRequests = try container.decode([PullRequestSnapshot].self, forKey: .pullRequests)
+            .filter { PullRequestReference.numbers.contains($0.reference.number) }
         boardFrame = try container.decodeIfPresent(WindowFrame.self, forKey: .boardFrame)
         boardAlwaysOnTop = try container.decodeIfPresent(Bool.self, forKey: .boardAlwaysOnTop) ?? true
         githubEnabled = try container.decode(Bool.self, forKey: .githubEnabled)
@@ -406,6 +461,13 @@ public struct AppState: Codable, Equatable, Sendable {
         // A missing or unreadable value reads as off.
         keepsReviewedPullRequests =
             (try? container.decodeIfPresent(Bool.self, forKey: .storedKeepsReviewedPullRequests)) == true
+        // An unreadable list reads as none; an unreadable entry is dropped.
+        moduleInstances =
+            ((try? container.decodeIfPresent([SavedModuleInstance].self, forKey: .storedModuleInstances)) ?? [])
+            .compactMap(\.instance)
+        // Unreadable windows read as none, which leaves their modules on the board.
+        moduleWindows =
+            (try? container.decodeIfPresent([String: ModuleWindow].self, forKey: .storedModuleWindows)) ?? [:]
         // An unreadable value reads as none.
         secretScope = try? container.decodeIfPresent(UUID.self, forKey: .secretScope)
         // A missing or unreadable value reads as on; only a saved off stays off.

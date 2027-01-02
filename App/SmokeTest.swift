@@ -1,6 +1,7 @@
 #if DEBUG
     import AppKit
     import StowCore
+    import StowSampleExtension
 
     extension AppDelegate {
         /// Exercises only synthetic state in a caller-selected directory; never touches the normal data folder.
@@ -12,16 +13,27 @@
                 isHeld(StateLock.acquire(named: StateLock.instanceFilename, in: directory))
                 && isHeld(StateLock.acquire(forStateAt: store.stateURL))
             try? await Task.sleep(for: .milliseconds(500))
-            // README captures use this same fresh synthetic state, before any acceptance mutations.
-            store.toggleSection(AttentionSection.waiting.rawValue)
+            // README captures, before any acceptance mutations. Both board pictures have one size, to fit every section.
+            let frame = board.frame
+            board.setFrame(
+                NSRect(x: frame.minX, y: frame.maxY - 800, width: frame.width, height: 800), display: true)
+            store.toggleSection(BoardLayout.Section.waiting.rawValue)
             try? await Task.sleep(for: .milliseconds(250))
             capture(board.contentView, to: directory.appendingPathComponent("board.png"))
             showSettings()
             try? await Task.sleep(for: .milliseconds(250))
             let settings = NSApp.windows.first { $0.title == "Stow settings" }
+            capture(settings?.contentView, to: directory.appendingPathComponent("settings.png"))
+            // A search for Appearance shows only that part.
+            settings?.makeFirstResponder(firstField(in: settings?.contentView))
+            (settings?.firstResponder as? NSTextView)?.insertText(
+                "Appearance", replacementRange: NSRange(location: NSNotFound, length: 0))
+            try? await Task.sleep(for: .milliseconds(250))
             capture(settings?.contentView, to: directory.appendingPathComponent("appearance.png"))
             settings?.close()
-            store.toggleSection(AttentionSection.waiting.rawValue)
+            await capturePanels(to: directory.appendingPathComponent("panels.png"))
+            board.setFrame(frame, display: true)
+            store.toggleSection(BoardLayout.Section.waiting.rawValue)
             let noteID = store.addNote("# Smoke note\n\n- **bold**\n- `code`\n\n[link](https://example.com)")
             store.editNote(noteID, markdown: "# Last keystroke\n\n**Saved before quit.**")
             checks["lastEditFlushed"] = await store.flush()
@@ -55,7 +67,8 @@
             store.detachNote(temporary)
             store.deleteNote(temporary)
             checks["explicitDelete"] = store.note(temporary) == nil && noteWindows[temporary] == nil
-            store.expandedPRs.insert("github.com/example/desktop/27")
+            store.expandedItems.insert(
+                ModuleItemKey(moduleID: GitHubModuleID.module, itemID: "github.com/example/desktop/27"))
             try? await Task.sleep(for: .milliseconds(800))
             if let content = board.contentView, let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)
             {
@@ -82,10 +95,31 @@
             DispatchQueue.main.async { NSApp.terminate(nil) }
         }
 
+        /// The board with module panels, while Waiting is folded. Puts back every switch it turns.
+        private func capturePanels(to url: URL) async {
+            let folded = [BoardLayout.Section.notes.rawValue, SyntheticModule.sectionID]
+            store.setShowsModulePanels(true)
+            store.setModule(SyntheticModule.id, on: true)
+            await store.refreshModule(SyntheticModule.id)
+            folded.forEach(store.toggleSection)
+            try? await Task.sleep(for: .milliseconds(500))
+            capture(board.contentView, to: url)
+            folded.forEach(store.toggleSection)
+            store.setModule(SyntheticModule.id, on: false)
+            store.setShowsModulePanels(false)
+        }
+
         /// A second lock on the same file is refused even within one process, so a lock held here reads as held.
         private func isHeld(_ outcome: StateLock.Outcome) -> Bool {
             if case .heldByAnotherProcess = outcome { return true }
             return false
+        }
+
+        /// In Settings, the search.
+        private func firstField(in view: NSView?) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            for subview in view?.subviews ?? [] { if let field = firstField(in: subview) { return field } }
+            return nil
         }
 
         private func capture(_ content: NSView?, to url: URL) {

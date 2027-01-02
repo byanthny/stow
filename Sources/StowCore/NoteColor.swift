@@ -25,15 +25,7 @@ public enum NoteColor: String, Codable, CaseIterable, Sendable {
     public func mixed(into background: String, text: String, muted: String, isDark: Bool) -> String {
         guard let base = RGBColor(hex: background), let text = RGBColor(hex: text), let muted = RGBColor(hex: muted)
         else { return background }
-        let textFloor = min(4.5, base.contrast(with: text))
-        let mutedFloor = min(3, base.contrast(with: muted))
-        for step in stride(from: isDark ? 30 : 45, to: 0, by: -1) {
-            let candidate = base.mixed(with: tint, amount: Double(step) / 100).rounded
-            if candidate.contrast(with: text) >= textFloor, candidate.contrast(with: muted) >= mutedFloor {
-                return candidate.hex
-            }
-        }
-        return base.hex
+        return base.tinted(with: tint, upTo: isDark ? 30 : 45, text: text, muted: muted).hex
     }
 }
 
@@ -43,5 +35,19 @@ extension RGBColor {
         RGBColor(
             red: red + (other.red - red) * amount, green: green + (other.green - green) * amount,
             blue: blue + (other.blue - blue) * amount)
+    }
+
+    /// This background with up to `percent` of `tint` mixed in, as far as text keeps 4.5:1 and muted text 3:1, or
+    /// what it had.
+    func tinted(with tint: RGBColor, upTo percent: Int, text: RGBColor, muted: RGBColor) -> RGBColor {
+        let textFloor = min(4.5, contrast(with: text))
+        let mutedFloor = min(3, contrast(with: muted))
+        for step in stride(from: percent, to: 0, by: -1) {
+            let candidate = mixed(with: tint, amount: Double(step) / 100).rounded
+            if candidate.contrast(with: text) >= textFloor, candidate.contrast(with: muted) >= mutedFloor {
+                return candidate
+            }
+        }
+        return self
     }
 }

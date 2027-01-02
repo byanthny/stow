@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import StowCore
+import StowSampleExtension
 import SwiftUI
 import XCTest
 
@@ -51,6 +52,27 @@ final class SectionsAndAppearanceTests: XCTestCase {
         let persisted = try await StateRepository(url: stateURL(directory)).load()
         XCTAssertEqual(persisted.notes.first { $0.id == typed }?.markdown, "Typed straight into the Notes area")
         XCTAssertNil(persisted.notes.first { $0.id == first })
+    }
+
+    func testTheBoardLeavesGitHubOutOfItsWordsWhileItIsOff() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: stateURL(directory))
+        store.base.githubEnabled = false
+        XCTAssertEqual(BoardFooter(store: store), .notesOnly)
+        XCTAssertEqual(NoteComposerRow.prompt(isEmpty: true, linksPullRequests: false), "Click here and start typing.")
+
+        // Another module is on: the board has more than notes, and GitHub's last refresh says nothing about it.
+        let refreshed = Date(timeIntervalSince1970: 1_000)
+        store.base.lastRefreshAt = refreshed
+        store.base.moduleInstances = [.init(moduleID: SyntheticModule.id, isEnabled: true)]
+        XCTAssertEqual(BoardFooter(store: store), .saved)
+
+        store.base.githubEnabled = true
+        XCTAssertEqual(BoardFooter(store: store), .updated(refreshed))
+        XCTAssertTrue(
+            NoteComposerRow.prompt(isEmpty: true, linksPullRequests: true).contains("paste a pull request link"))
+        XCTAssertEqual(NoteComposerRow.prompt(isEmpty: false, linksPullRequests: true), "Start typing a note…")
     }
 
     func testBoardHeaderSharesTheTitleBarWithTheWindowButtons() async throws {
@@ -117,7 +139,7 @@ final class SectionsAndAppearanceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let app = try await prepare(directory)
         defer { dispose(app) }
-        let sectionIDs = [AttentionSection.needsYou.rawValue, AttentionSection.waiting.rawValue, "notes"]
+        let sectionIDs = [BoardLayout.Section.needsYou.rawValue, BoardLayout.Section.waiting.rawValue, "notes"]
         XCTAssertTrue(app.store.base.collapsedSections.isEmpty)
         for section in sectionIDs { XCTAssertFalse(app.store.sectionIsCollapsed(section)) }
         let originalNotes = app.store.snapshot().notes
@@ -136,7 +158,7 @@ final class SectionsAndAppearanceTests: XCTestCase {
         let newID = restored.store.addNote("New synthetic note opens the notes section")
         XCTAssertFalse(restored.store.sectionIsCollapsed("notes"))
         XCTAssertEqual(restored.store.focusNoteID, newID)
-        XCTAssertTrue(restored.store.sectionIsCollapsed(AttentionSection.waiting.rawValue))
+        XCTAssertTrue(restored.store.sectionIsCollapsed(BoardLayout.Section.waiting.rawValue))
         restored.store.toggleSection("notes")
         XCTAssertTrue(restored.store.sectionIsCollapsed("notes"))
         let notesBeforeFocus = restored.store.snapshot().notes
@@ -147,7 +169,7 @@ final class SectionsAndAppearanceTests: XCTestCase {
         XCTAssertTrue(savedExpanded)
         let persisted = try await StateRepository(url: stateURL(directory)).load()
         XCTAssertFalse(persisted.collapsedSections.contains("notes"))
-        XCTAssertTrue(persisted.collapsedSections.contains(AttentionSection.waiting.rawValue))
+        XCTAssertTrue(persisted.collapsedSections.contains(BoardLayout.Section.waiting.rawValue))
         XCTAssertEqual(persisted.notes.first { $0.id == newID }?.markdown, "New synthetic note opens the notes section")
     }
 

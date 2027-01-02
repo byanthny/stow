@@ -3,7 +3,7 @@ import StowCore
 
 /// Where the board shows the notes: under cards by card ID, in the Notes section, or hidden by an owner filter.
 struct BoardNotes {
-    var underCards: [String: [NoteModel]] = [:]
+    var underCards: [ModuleItemKey: [NoteModel]] = [:]
     var listed: [NoteModel] = []
     var hiddenCount = 0
 }
@@ -50,6 +50,7 @@ extension AppStore {
             noteFileMessage = "The note couldn’t be saved to the Keychain, so it stays as it was."
             return false
         }
+        madePlainIDs.remove(id)
         if draftNoteID == id { draftNoteID = nil }
         let now = Date.now
         note.secure = SecureNote(title: title, expiresAt: expiry.expiry(from: now))
@@ -60,8 +61,9 @@ extension AppStore {
     }
 
     /// Makes a secure note plain again: its secret becomes the note's text, and leaves the Keychain only once that
-    /// text is saved.
+    /// text is saved. While Stow quits nothing more is saved, so the note stays secure.
     @discardableResult func makePlain(_ id: UUID) async -> Bool {
+        guard !isTerminating else { return false }
         guard let note = note(id), note.secure != nil, case .found(let secret) = secret(of: id) else {
             noteFileMessage = "The note’s text couldn’t be read from the Keychain, so the note stays secure."
             return false
@@ -69,14 +71,22 @@ extension AppStore {
         note.secure = nil
         note.markdown = secret
         note.updatedAt = .now
+        madePlainIDs.insert(id)
         changed()
         SecretClipboard.clear(noteID: id)
-        guard await flush() else { return true }
-        do { try secrets.removeSecret(for: id) } catch {
-            noteFileMessage = "The note is plain now, but the copy of its text in the Keychain couldn’t be removed."
-        }
+        _ = await flush()
         SecretClipboard.clear(noteID: id)
         return true
+    }
+
+    /// Takes the text of notes made plain out of the Keychain. Called once everything in memory is saved.
+    func removeSecretsOfPlainNotes() {
+        for id in madePlainIDs {
+            do { try secrets.removeSecret(for: id) } catch {
+                noteFileMessage = "The note is plain now, but the copy of its text in the Keychain couldn’t be removed."
+            }
+        }
+        madePlainIDs = []
     }
 
     /// A secure note's secret. An expired note is deleted instead of read.
@@ -256,11 +266,21 @@ extension AppStore {
         changed()
     }
 
+    func saveFrame(_ frame: WindowFrame, moduleID: String) {
+        moduleFrames[moduleID] = frame
+        changed()
+    }
+
     func pasteOutsideEditor(_ text: String) {
         switch parsePaste(text) {
         case .pin(let reference, let note):
             pin(reference)
-            if let note, !note.isEmpty { addNote(note, reference: reference) }
+            if let note, !note.isEmpty {
+                addNote(note, reference: reference)
+            } else if !base.githubEnabled {
+                // The pin's card shows only once GitHub is on.
+                addNote(text)
+            }
         case .linkedNote(let link, let note): addNote(note, link: .web(link))
         case .note(let markdown): addNote(markdown)
         }

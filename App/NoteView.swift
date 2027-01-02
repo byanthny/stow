@@ -104,8 +104,12 @@ struct NoteView: View {
             }
 
             if note.secure != nil {
-                SecureNoteBody(store: store, note: note)
-                    .frame(maxHeight: detached ? .infinity : nil, alignment: .top)
+                // Shown text can be longer than a note's own window.
+                if detached {
+                    ScrollView { SecureNoteBody(store: store, note: note) }.frame(maxHeight: .infinity)
+                } else {
+                    SecureNoteBody(store: store, note: note)
+                }
             } else {
                 editor
             }
@@ -348,7 +352,7 @@ enum AddLinkPrompt {
 struct DetachedNoteLauncher: View {
     let note: NoteModel
     let clock: MinuteClock
-    /// Settings → Board → Hide note previews.
+    /// Settings → Notes → Hide note previews.
     var hidesPreview = false
     @Environment(\.stowTheme) private var theme
     var action: () -> Void
@@ -382,6 +386,8 @@ struct DetachedNoteLauncher: View {
 struct NoteComposerRow: View {
     /// With no notes yet, the row also explains what the area is for.
     let isEmpty: Bool
+    /// GitHub is on, so a pasted pull request link becomes a card.
+    let linksPullRequests: Bool
     /// Set while secure notes are on: a lock beside the row makes one.
     var startSecure: (() -> Void)?
     var start: () -> Void
@@ -405,7 +411,7 @@ struct NoteComposerRow: View {
                     Text("A little room to think.").font(theme.font(size: 13, weight: .medium))
                         .foregroundStyle(.stowText)
                 }
-                Text(isEmpty ? "Click here and start typing, or paste a pull request link." : "Start typing a note…")
+                Text(Self.prompt(isEmpty: isEmpty, linksPullRequests: linksPullRequests))
                     .font(theme.font(size: isEmpty ? 11 : 12)).foregroundStyle(.stowMuted)
             }
             .padding(isEmpty ? 14 : 12).frame(maxWidth: .infinity, alignment: .leading)
@@ -416,6 +422,12 @@ struct NoteComposerRow: View {
         .accessibilityLabel("Start a note")
         .accessibilityHint("Starts a note you can type into right away")
         .accessibilityIdentifier("notes.composer")
+    }
+
+    static func prompt(isEmpty: Bool, linksPullRequests: Bool) -> String {
+        guard isEmpty else { return "Start typing a note…" }
+        return linksPullRequests
+            ? "Click here and start typing, or paste a pull request link." : "Click here and start typing."
     }
 }
 

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import XCTest
 
-/// Runs Xcode's accessibility audit against the real Debug app with synthetic demo state.
+/// Runs Xcode's accessibility audit against the real Debug app with synthetic demo state, and clicks a switch.
 ///
 /// This has to be UI automation: SwiftUI builds its accessibility tree only for a connected assistive client,
 /// so a hosted test that inspects `NSHostingView` sees an empty group.
@@ -40,14 +40,70 @@ final class AccessibilityAuditTests: XCTestCase {
     @MainActor
     func testSettingsPassesAccessibilityAudit() throws {
         try withSyntheticApp { app in
-            app.buttons["Settings"].click()
-            let settings = app.windows["Stow settings"]
-            XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings did not open")
-            XCTAssertTrue(settings.checkBoxes["Show pull requests"].exists, "Settings controls are not visible")
-            try closeBoard(app)
+            let settings = try openSettings(app)
             try audit(settings, in: app)
         }
     }
+
+    /// A row's text toggles its switch too, so a click on the switch must not count twice.
+    @MainActor
+    func testOneClickChangesAModuleSwitchOnce() throws {
+        try withSyntheticApp { app in
+            let settings = try openSettings(app)
+            let control = settings.descendants(matching: .any).matching(identifier: "org.stow.github").firstMatch
+            XCTAssertTrue(control.exists, "GitHub has no switch")
+            let before = Self.value(of: control)
+            let center = CGVector(dx: 0.5, dy: 0.5)
+
+            reveal(control, in: settings)
+            control.coordinate(withNormalizedOffset: center).click()
+            XCTAssertTrue(changes(control, from: before), "A click on the switch changes it once")
+            let after = Self.value(of: control)
+            reveal(control, in: settings)
+            control.coordinate(withNormalizedOffset: center).click()
+            XCTAssertTrue(changes(control, from: after), "A second click changes it back")
+            XCTAssertEqual(Self.value(of: control), before)
+
+            reveal(control, in: settings)
+            // The title, which the audit hides, is just above the hint.
+            let hint = settings.staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Your pull requests'"))
+                .firstMatch
+            hint.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: -10)).click()
+            XCTAssertTrue(changes(control, from: before), "A click on the row's title changes it once")
+        }
+    }
+
+    @MainActor
+    private func openSettings(_ app: XCUIApplication) throws -> XCUIElement {
+        app.buttons["Settings"].click()
+        let settings = app.windows["Stow settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings did not open")
+        XCTAssertTrue(settings.checkBoxes["Check for updates"].exists, "Settings controls are not visible")
+        try closeBoard(app)
+        return settings
+    }
+
+    /// Scrolls until `element` is clear of the window's edges.
+    @MainActor
+    private func reveal(_ element: XCUIElement, in window: XCUIElement) {
+        for _ in 0..<20 {
+            if window.frame.insetBy(dx: 0, dy: 120).contains(element.frame) { return }
+            let distance = element.frame.midY - window.frame.midY
+            window.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -distance)
+        }
+        XCTFail("The switch did not scroll into view")
+    }
+
+    /// Whether the value leaves `old` and is still changed a second later.
+    @MainActor
+    private func changes(_ element: XCUIElement, from old: String) -> Bool {
+        for _ in 0..<30 where Self.value(of: element) == old { Thread.sleep(forTimeInterval: 0.1) }
+        Thread.sleep(forTimeInterval: 1)
+        return Self.value(of: element) != old
+    }
+
+    @MainActor
+    private static func value(of element: XCUIElement) -> String { element.value.map { "\($0)" } ?? "" }
 
     /// Launches Stow against a new synthetic state folder that never touches the normal data folder.
     ///

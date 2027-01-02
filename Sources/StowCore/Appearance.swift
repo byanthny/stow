@@ -51,12 +51,22 @@ public struct AppearanceSettings: Codable, Equatable, Sendable {
     public var editorFontSize = 13.0
     public var editorLineHeight = 1.3
     public var backgroundOpacity = 1.0
+    /// The colors chosen for modules' panels and cards, by module ID. Themes without any write no key.
+    public var moduleColors: [String: ModuleColors] {
+        get { storedModuleColors ?? [:] }
+        set {
+            let chosen = newValue.filter { !$0.value.isEmpty }
+            storedModuleColors = chosen.isEmpty ? nil : chosen
+        }
+    }
+    private var storedModuleColors: [String: ModuleColors]?
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, name, colorScheme, colors, interfaceFontName, editorFontName
         case interfaceFontSize, editorFontSize, editorLineHeight, backgroundOpacity
+        case storedModuleColors = "moduleColors"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -71,6 +81,7 @@ public struct AppearanceSettings: Codable, Equatable, Sendable {
         editorFontSize = try container.decode(Double.self, forKey: .editorFontSize)
         editorLineHeight = try container.decode(Double.self, forKey: .editorLineHeight)
         backgroundOpacity = try container.decode(Double.self, forKey: .backgroundOpacity)
+        moduleColors = try container.decodeIfPresent([String: ModuleColors].self, forKey: .storedModuleColors) ?? [:]
         try validated()
     }
 
@@ -114,8 +125,12 @@ public struct AppearanceSettings: Codable, Equatable, Sendable {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 80,
             !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { throw AppearanceError.invalidValue("name") }
-        guard colors.values.allSatisfy(AppearanceColors.isValidHex) else {
+        let chosen = moduleColors.values.flatMap { [$0.panel, $0.cards].compactMap(\.self) }
+        guard (colors.values + chosen).allSatisfy(AppearanceColors.isValidHex) else {
             throw AppearanceError.invalidValue("color; use #RRGGBB")
+        }
+        guard moduleColors.keys.allSatisfy(ModuleColors.isValidID) else {
+            throw AppearanceError.invalidValue("module ID")
         }
         for (name, value, range) in [
             ("interface font size", interfaceFontSize, 10.0...22.0),

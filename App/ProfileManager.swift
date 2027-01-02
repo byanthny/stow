@@ -28,9 +28,9 @@ final class ProfileManager {
     private(set) var indexIsNewer = false
     /// The profile whose Settings shows the New profile sheet.
     var newProfileRequest: UUID?
-    /// Settings → Updates and the board's update notice, shared by every profile.
+    /// Settings → General → Check for updates and the board's update notice, shared by every profile.
     let updates: UpdateMonitor
-    /// Settings → Desktop, shared by every profile.
+    /// The desktop settings in Settings → General, shared by every profile.
     let desktop: DesktopController
     /// Set once `start()` has shown a profile. From then on a quit records which profiles are open, even none.
     @ObservationIgnored private(set) var hasStarted = false

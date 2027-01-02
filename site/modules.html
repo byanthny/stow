@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Modules · Stow</title>
+  <meta name="description" content="Pick what your Stow board shows, or build a module of your own: one Swift file and one line. With every module off, Stow is a notes app.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0E0F11">
+  <link rel="canonical" href="https://stow.byanthny.com/modules">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://stow.byanthny.com/modules">
+  <meta property="og:site_name" content="Stow">
+  <meta property="og:title" content="Stow modules">
+  <meta property="og:description" content="Pick what your board shows, or build a module of your own: one Swift file and one line.">
+  <meta property="og:image" content="https://stow.byanthny.com/assets/og-0.9.0.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/assets/icon-128.png" type="image/png" sizes="128x128">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/copy.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header wrap" id="top">
+    <a class="brand" href="/">
+      <img src="/assets/icon-128.png" alt="" width="32" height="32">
+      <span>Stow</span>
+    </a>
+    <nav class="site-nav" aria-label="Main">
+      <a href="/#features">Features</a>
+      <a href="/modules" aria-current="page">Modules</a>
+      <a class="nav-wide" href="/#install">Install</a>
+      <a href="https://github.com/byanthny/stow">GitHub</a>
+      <a class="nav-cta" href="/#install"><span>Get Stow</span></a>
+    </nav>
+  </header>
+
+  <main id="main" class="wrap">
+    <section class="page-head" aria-labelledby="modules-title">
+      <h1 id="modules-title">Modules</h1>
+      <p class="lede">A module fills sections of your board with cards. Turn on the ones you want. With every one off, Stow is a notes app.</p>
+    </section>
+
+    <section class="band" aria-labelledby="use-title">
+      <h2 id="use-title">Use a module</h2>
+      <p class="intro">Every module is listed under Settings → <strong>Modules</strong> with a switch and its own settings. All of them start off, and each profile has its own switches.</p>
+      <ul class="features" role="list">
+        <li class="card">
+          <h3>GitHub</h3>
+          <p>Your pull requests, sorted by what needs you. It needs the <a href="https://cli.github.com/">GitHub CLI</a> and asks before it uses your login.</p>
+        </li>
+        <li class="card">
+          <h3>Sample cards</h3>
+          <p>Made-up cards in a section of their own. They use no network, so they're a safe way to see what a module does.</p>
+        </li>
+        <li class="card">
+          <h3>One of your own</h3>
+          <p>A weather station, a site you look after, your builds: anything your Mac can read can be a card.</p>
+        </li>
+      </ul>
+      <p class="after">A module that's off does nothing and keeps its settings. <strong>Refresh board</strong> (<kbd>⌘R</kbd>) refreshes every module that's on. When a refresh fails, the last cards stay, marked with a clock.</p>
+      <p class="after">With a few modules on, tell them apart your way: a panel in its own color behind each one, a small icon beside each section's name, or a window of its own. Panels and icons are switches under Settings → <strong>Modules</strong>, where you can also pick each panel's and its cards' colors. For a window, point at a section's name and click the arrow.</p>
+    </section>
+
+    <section class="band" id="build" aria-labelledby="build-title">
+      <h2 id="build-title">Build your own</h2>
+      <p class="intro">A module is one Swift file, compiled into your own copy of Stow. There's no way yet to install one that someone else built. You need Xcode 16.4 or later. This example reads a weather station on your network that runs <a href="https://esphome.io/web-api">ESPHome</a> with its web server on.</p>
+      <ol class="steps">
+        <li>
+          <h3>Get the source</h3>
+          <pre class="code" translate="no" data-copy="Copy commands"><code><span class="line">git clone <span class="cont" aria-hidden="true">\
+</span>https://github.com/<wbr>byanthny/stow.git</span><span class="line">cd stow</span></code></pre>
+        </li>
+        <li>
+          <h3>Add the file</h3>
+          <p>Save this as <code>Sources/<wbr>StowSampleExtension/<wbr>WeatherStationModule.swift</code>. Change the address, the sensor names, and <code>org.example</code> to your own.</p>
+          <pre class="code code-file" translate="no" data-copy="Copy module" tabindex="0" role="region" aria-label="WeatherStationModule.swift"><code>import Foundation
+import StowExtensionSDK
+
+/// Readings from a weather station that runs ESPHome with its web server on.
+public struct WeatherStationModule: StowModule {
+    static let id = "org.example.weather-station"
+    static let station = URL(string: "http://weather-station.local")!
+    static let sensors = ["Outside Temperature", "Outside Humidity", "Wind Speed"]
+
+    struct Reading: Codable {
+        var sensor: String
+        var text: String
+        var value: Double
+        var readAt: Date
+    }
+
+    public init() {}
+
+    public let descriptor = AccessoryDescriptor.module(id: id, name: "Weather station")
+    public let manifest = ModuleManifest(
+        enableTitle: "Show weather station", summary: "The latest readings from the station outside.",
+        symbol: "cloud.sun", refresh: RefreshPolicy(intervalSeconds: 300, timeoutSeconds: 10),
+        sections: [ModuleSectionSpec(id: id, title: "Weather", emptyText: "No readings yet.")],
+        settings: [
+            ModuleSettingSpec(id: "coldBelow", title: "Warn below (°C)", kind: .number(range: -20...20, default: 3))
+        ])
+
+    /// Asks the station for each sensor. An error leaves the last readings on the board, marked as old.
+    public func refresh(_ request: ModuleRequest) async throws -&gt; ModuleRefreshResult {
+        struct Answer: Decodable {
+            var state: String
+            var value: Double
+        }
+        var readings: [Reading] = []
+        for sensor in Self.sensors {
+            let url = Self.station.appending(path: "sensor/\(sensor)")
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200,
+                let answer = try? JSONDecoder().decode(Answer.self, from: data)
+            else { throw ModuleError.failed("The station didn't answer for \(sensor).") }
+            readings.append(Reading(sensor: sensor, text: answer.state, value: answer.value, readAt: .now))
+        }
+        let state = ModuleState(data: try JSONValue(encoding: readings))
+        return ModuleRefreshResult(revision: request.revision, data: ModuleData(state: state))
+    }
+
+    /// Turns the kept readings into cards.
+    public func render(_ request: ModuleRequest) throws -&gt; ModuleBoard {
+        let readings = (try? request.data.state.data.decoded(as: [Reading].self)) ?? []
+        guard case .number(let coldBelow) = setting("coldBelow", in: request) else { return ModuleBoard() }
+        let cards = readings.map { reading in
+            let isCold = reading.sensor == "Outside Temperature" &amp;&amp; reading.value &lt; coldBelow
+            return ModuleCard(
+                id: reading.sensor, sectionID: Self.id, eyebrow: [TextRun(reading.sensor)], title: reading.text,
+                status: isCold &amp;&amp; !request.isStale ? StatusLine(headline: "Cold out", tone: .pending) : nil,
+                timestamp: Timestamp("Read", reading.readAt), isStale: request.isStale,
+                actions: CardActions(pin: false, dismiss: false, addNote: false))
+        }
+        return ModuleBoard(cards: cards)
+    }
+}</code></pre>
+        </li>
+        <li>
+          <h3>Name it in the list</h3>
+          <p>Add one line to <code>BuiltInModules.swift</code> in the same folder.</p>
+          <pre class="code code-file" translate="no" data-copy="Copy list" tabindex="0" role="region" aria-label="BuiltInModules.swift"><code>    public static let all: [any StowModule] = [
+        SyntheticModule(),
+        WeatherStationModule(),
+    ]</code></pre>
+        </li>
+        <li>
+          <h3>Check it</h3>
+          <p>This finds the mistakes that would leave a module off the board, such as an ID used twice.</p>
+          <pre class="code" translate="no" data-copy="Copy command"><code><span class="line">swift test --filter BuiltInModules</span></code></pre>
+        </li>
+        <li>
+          <h3>Try it</h3>
+          <p>This opens a second copy of Stow with an empty folder of its own, so your notes stay out of it. Turn the module on under Settings → Modules.</p>
+          <pre class="code" translate="no" data-copy="Copy commands"><code><span class="line">./scripts/build.sh Debug</span><span class="line">open -n build/<wbr>DerivedData/<wbr>Debug/<wbr>Build/<wbr>Products/<wbr>Debug/<wbr>Stow.app <span class="flag">--args</span> <span class="flag">--stow-testing-state</span> /tmp/stow-try</span></code></pre>
+          <p>macOS can ask whether Stow may find devices on your local network. Choose Allow for a device at home. Plain <code>http://</code> works for a <code>.local</code> name or an IP address; for anything else, use <code>https://</code>.</p>
+          <p>To use it every day, run <code>./scripts/package.sh</code>, quit Stow, unzip <code>build/Stow.zip</code>, and move Stow.app to Applications.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="band" aria-labelledby="know-title">
+      <h2 id="know-title">Good to know</h2>
+      <ul class="features features-after" role="list">
+        <li class="card">
+          <h3>You describe, Stow draws</h3>
+          <p>A card says what things mean, such as <em>failure</em> or <em>pending</em>. Stow picks the colors and icons, so your module fits every theme. It draws the module's settings too.</p>
+        </li>
+        <li class="card">
+          <h3>Not there yet</h3>
+          <p>Except for GitHub's, a module's cards last until Stow quits and come back with the first refresh. Pins and dismissals aren't saved yet, and settings have no text field.</p>
+        </li>
+        <li class="card">
+          <h3>Read before you add</h3>
+          <p>A module is ordinary code with everything Stow can reach, including your notes. Read a file someone gives you before you build it in.</p>
+        </li>
+      </ul>
+      <p class="after">The <a href="https://github.com/byanthny/stow/blob/main/docs/modules.md">full guide</a> has how often modules refresh, the limits, settings, and card details.</p>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <div class="footer-row">
+      <p>Stow is free software under GPL-3.0-or-later.</p>
+      <nav class="footer-nav" aria-label="Footer">
+        <a href="https://github.com/byanthny/stow">Source</a>
+        <a href="https://github.com/byanthny/stow/releases">Releases</a>
+        <a href="https://github.com/byanthny/stow/blob/main/SECURITY.md">Security</a>
+        <a href="https://github.com/byanthny/stow/blob/main/docs/privacy.md">Privacy</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

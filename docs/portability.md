@@ -12,7 +12,7 @@ The first save of an older JSON-based setup migrates its notes to managed Markdo
 
 You can edit a managed note in another editor. Stow reloads external changes. When it detects a conflict with unsaved edits, it preserves both versions as separate notes. This does not guarantee race-free behavior with an editor that writes concurrently without coordination.
 
-Use Stow's import action for arbitrary external Markdown files instead of dropping them into the managed folder. Deleting a note in Stow removes both the note and its managed file. A clean external file deletion removes the note from Stow; pending unsaved changes are preserved instead of silently discarded.
+Use Stow's import action for arbitrary external Markdown files instead of dropping them into the managed folder. Deleting a note in Stow removes both the note and its managed file. A clean external file deletion removes the note from Stow, unless the note is secure; pending unsaved changes are preserved instead of silently discarded.
 
 ## Import and export
 

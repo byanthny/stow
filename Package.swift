@@ -15,13 +15,14 @@ let package = Package(
     targets: [
         .target(name: "StowExtensionSDK"),
         .target(name: "StowCore", dependencies: ["StowExtensionSDK"]),
-        .target(name: "StowGitHub", dependencies: ["StowCore"]),
+        .target(name: "StowGitHub", dependencies: ["StowCore", "StowExtensionSDK"]),
         .target(name: "StowUpdates", dependencies: ["StowCore"]),
         .target(name: "StowExtensions", dependencies: ["StowExtensionSDK"]),
         .target(name: "StowSampleExtension", dependencies: ["StowExtensionSDK"]),
-        .testTarget(name: "StowCoreTests", dependencies: ["StowCore"]),
+        .testTarget(name: "StowCoreTests", dependencies: ["StowCore", "StowExtensionSDK"]),
         .testTarget(
-            name: "StowGitHubTests", dependencies: ["StowGitHub", "StowCore"], resources: [.process("Fixtures")]),
+            name: "StowGitHubTests", dependencies: ["StowGitHub", "StowCore", "StowExtensionSDK", "StowExtensions"],
+            resources: [.process("Fixtures")]),
         .testTarget(name: "StowUpdatesTests", dependencies: ["StowUpdates", "StowCore"]),
         .testTarget(
             name: "StowExtensionTests", dependencies: ["StowExtensionSDK", "StowExtensions", "StowSampleExtension"]),

@@ -1144,7 +1144,7 @@ struct GitHubTests {
     }
 }
 
-/// A synthetic `gh` shell script in a new temporary folder.
+/// A synthetic `gh` shell script in a new temporary folder. One that answers reads its input first, as `gh` does.
 private func fakeGH(_ body: String) throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StowFakeGH-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1201,7 +1201,7 @@ struct GHProcessTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func theCheckedFileIsLaunchedRatherThanTheLink() async throws {
-        let gh = try fakeGH(#"printf 'HTTP/2.0 200 OK\r\n\r\n%s' "$0""#)
+        let gh = try fakeGH(#"cat >/dev/null; printf 'HTTP/2.0 200 OK\r\n\r\n%s' "$0""#)
         defer { cleanUp(gh) }
         let link = gh.deletingLastPathComponent().appendingPathComponent("bin/gh")
         try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1222,7 +1222,8 @@ struct GHProcessTests {
 
     @Test(.timeLimit(.minutes(1))) func childLeftBehindIsLeftAloneWhenGHExits() async throws {
         // The child holds gh's output open past the deadline.
-        let gh = try fakeGH(#"sleep 120 & echo $! > "$0.children"; printf 'HTTP/2.0 200 OK\r\n\r\n{"data":{}}'"#)
+        let gh = try fakeGH(
+            #"sleep 120 & echo $! > "$0.children"; cat >/dev/null; printf 'HTTP/2.0 200 OK\r\n\r\n{"data":{}}'"#)
         defer { cleanUp(gh) }
         let response = try await request(gh, timeout: 30)
         #expect(response.body == Data(#"{"data":{}}"#.utf8))
@@ -1239,6 +1240,7 @@ struct GHProcessTests {
             perl -MPOSIX -e 'POSIX::setsid(); open(my $f, ">", $ARGV[0]); print $f "$$\n"; close($f); sleep 120' \
               "$0.children" &
             while [ ! -s "$0.children" ]; do sleep 0.01; done
+            cat >/dev/null
             printf 'HTTP/2.0 200 OK\r\n\r\n{"data":{}}'
             """#)
         defer { cleanUp(gh) }
@@ -1250,7 +1252,10 @@ struct GHProcessTests {
     @Test(.timeLimit(.minutes(1))) func ordinaryRequestsLeaveGHsOtherChildrenAlone() async throws {
         // Each child holds none of gh's pipes.
         let gh = try fakeGH(
-            #"sleep 120 </dev/null >/dev/null 2>&1 & echo $! >> "$0.children"; printf 'HTTP/2.0 200 OK\r\n\r\n{}'"#)
+            #"""
+            sleep 120 </dev/null >/dev/null 2>&1 & echo $! >> "$0.children"; cat >/dev/null
+            printf 'HTTP/2.0 200 OK\r\n\r\n{}'
+            """#)
         defer { cleanUp(gh) }
         for _ in 0..<20 { _ = try await request(gh, timeout: 30) }
         try await Task.sleep(for: .milliseconds(300))
@@ -1314,7 +1319,10 @@ struct GHProcessTests {
         // Each request read two pipes.
         #expect(await eventually { openPipes() - pipes < requests }, "Every pipe is closed once its request ends")
         let big = try fakeGH(
-            #"printf 'HTTP/2.0 200 OK\r\n\r\n{"data":"'; head -c 200000 /dev/zero | tr '\0' a; printf '"}'"#)
+            #"""
+            cat >/dev/null
+            printf 'HTTP/2.0 200 OK\r\n\r\n{"data":"'; head -c 200000 /dev/zero | tr '\0' a; printf '"}'
+            """#)
         defer { cleanUp(big) }
         let response = try await request(big, timeout: 30)
         #expect(response.body.count == 200_000 + #"{"data":""}"#.utf8.count)

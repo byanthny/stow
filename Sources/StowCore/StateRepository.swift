@@ -45,6 +45,8 @@ public actor StateRepository {
     public private(set) var foundSavedIndex = false
     private var hasLoaded = false
     private var expectsNotesDirectory = false
+    /// A save found the notes folder missing. Until one works, a file that isn't back yet doesn't mean a deleted note.
+    private var notesDirectoryWentMissing = false
     private var requiresRecovery = false
     private var isClosed = false
     private var baselines: [UUID: Data] = [:]
@@ -157,6 +159,7 @@ public actor StateRepository {
             locations = files
             lastState = state
             expectsNotesDirectory = try LiveNoteIO.exists(notesDirectory)
+            notesDirectoryWentMissing = false
             hasLoaded = true
             noteFiles.replace(with: signatures)
             return state
@@ -220,7 +223,10 @@ public actor StateRepository {
         var diskData: [UUID: Data] = [:]
         do {
             let directoryExists = try LiveNoteIO.exists(notesDirectory)
-            if expectsNotesDirectory && !directoryExists { throw StateError.unreadable }
+            if expectsNotesDirectory && !directoryExists {
+                notesDirectoryWentMissing = true
+                throw StateError.unreadable
+            }
             currentFiles = try LiveNoteIO.files(in: notesDirectory)
             // Validate every managed file before writing any metadata or source.
             for (id, file) in currentFiles {
@@ -231,7 +237,7 @@ public actor StateRepository {
                 }
             }
         } catch {
-            requiresRecovery = true
+            // Nothing is written yet, so the next save may succeed once the folder is right again.
             throw (error as? StateError) ?? StateError.unreadable
         }
         let candidateIDs = Set(candidates.map(\.id))
@@ -276,7 +282,8 @@ public actor StateRepository {
             var disk = diskData[note.id]
             if disk == nil, migrationSource != nil, migrationIDs.contains(note.id) { disk = baseline }
             if let baseline {
-                if disk == nil {
+                // A secure note's file is always empty, so a missing one is written again, as on load.
+                if disk == nil, note.secure == nil, !notesDirectoryWentMissing {
                     if local == baseline {
                         externallyDeletedIDs.append(note.id)
                         pendingDeletions[note.id] = baseline
@@ -347,18 +354,23 @@ public actor StateRepository {
                 try LiveNoteIO.write(migrationSource, to: backup, replace: false)
                 migrationBackup = backup
             }
-            for note in merged {
-                let data = Data(note.markdown.utf8)
-                // Skip unchanged files, preserving external editor replacement/mtime information.
-                let target = currentFiles[note.id] ?? noteFileURL(id: note.id)
-                if diskData[note.id] != data {
-                    try LiveNoteIO.write(data, to: target, expectedData: diskData[note.id], checkExpected: true) {
-                        noteFiles.record($0, for: target)
-                        signatures[target.lastPathComponent] = $0
+            func writeFiles(of notes: [Note]) throws {
+                for note in notes {
+                    let data = Data(note.markdown.utf8)
+                    // Skip unchanged files, preserving external editor replacement/mtime information.
+                    let target = currentFiles[note.id] ?? noteFileURL(id: note.id)
+                    if diskData[note.id] != data {
+                        try LiveNoteIO.write(data, to: target, expectedData: diskData[note.id], checkExpected: true) {
+                            noteFiles.record($0, for: target)
+                            signatures[target.lastPathComponent] = $0
+                        }
                     }
                 }
             }
+            try writeFiles(of: merged.filter { $0.secure == nil })
             try LiveNoteIO.write(indexData, to: url)
+            // A secure note's file is emptied only once the index says where its text went.
+            try writeFiles(of: merged.filter { $0.secure != nil })
             // Deletions are last: a failed metadata write never destroys note source.
             for id in removedIDs {
                 guard let file = currentFiles[id] else { continue }
@@ -379,6 +391,7 @@ public actor StateRepository {
         migrationIDs = []
         lastState = result
         expectsNotesDirectory = true
+        notesDirectoryWentMissing = false
         return LiveSaveResult(state: result, conflictNoteIDs: conflictIDs, externallyDeletedIDs: externallyDeletedIDs)
     }
 
@@ -438,6 +451,7 @@ public actor StateRepository {
         notesDirectory = newDirectory
         noteFiles.replace(with: signatures)
         expectsNotesDirectory = true
+        notesDirectoryWentMissing = false
         baselines = Dictionary(uniqueKeysWithValues: state.notes.map { ($0.id, Data($0.markdown.utf8)) })
         baselineNotes = Dictionary(uniqueKeysWithValues: state.notes.map { ($0.id, $0) })
         locations = Dictionary(
@@ -490,6 +504,7 @@ public actor StateRepository {
         migrationBackup = nil
         lastState = AppState()
         expectsNotesDirectory = false
+        notesDirectoryWentMissing = false
         return backup
     }
 }

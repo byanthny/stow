@@ -32,6 +32,18 @@ public struct BoardLayout: Codable, Equatable, Sendable {
         set { storedGroupByRepository = newValue ? true : nil }
     }
     private var storedGroupByRepository: Bool?
+    /// Each module's sections sit on a faint background of its own. Older versions drop it when they save.
+    public var showsModulePanels: Bool {
+        get { storedShowsModulePanels ?? false }
+        set { storedShowsModulePanels = newValue ? true : nil }
+    }
+    private var storedShowsModulePanels: Bool?
+    /// Sections show their module's icon beside their name. Older versions drop it when they save.
+    public var showsModuleIcons: Bool {
+        get { storedShowsModuleIcons ?? false }
+        set { storedShowsModuleIcons = newValue ? true : nil }
+    }
+    private var storedShowsModuleIcons: Bool?
     public var ownerOrder: OwnerOrder = .alphabetical
     public var alwaysShowOwnerControl = false
     public var hidesNotesForHiddenOwners = false
@@ -50,6 +62,8 @@ public struct BoardLayout: Codable, Equatable, Sendable {
         case order, visiblePullRequests, notesStartCollapsed, showsTitle
         case groupByOwner, ownerOrder, alwaysShowOwnerControl, hidesNotesForHiddenOwners
         case storedGroupByRepository = "groupByRepository"
+        case storedShowsModulePanels = "showsModulePanels"
+        case storedShowsModuleIcons = "showsModuleIcons"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -66,8 +80,10 @@ public struct BoardLayout: Codable, Equatable, Sendable {
         notesStartCollapsed = try container.decodeIfPresent(Bool.self, forKey: .notesStartCollapsed) ?? true
         showsTitle = try container.decodeIfPresent(Bool.self, forKey: .showsTitle) ?? true
         groupByOwner = try container.decodeIfPresent(Bool.self, forKey: .groupByOwner) ?? false
-        // A missing or unreadable value reads as off.
+        // Missing or unreadable values read as off.
         groupByRepository = (try? container.decodeIfPresent(Bool.self, forKey: .storedGroupByRepository)) == true
+        showsModulePanels = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsModulePanels)) == true
+        showsModuleIcons = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsModuleIcons)) == true
         // A name from a newer version, or a value that is not a name, falls back to the default rather than
         // rejecting the whole state.
         let ownerOrderName = try? container.decodeIfPresent(String.self, forKey: .ownerOrder)

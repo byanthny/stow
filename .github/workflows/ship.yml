@@ -86,7 +86,7 @@ jobs:
               gh api -H 'Accept: application/vnd.github.raw+json' \
                 "repos/$GH_REPO/contents/docs/releases/$STOW_VERSION.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
               gh release create "$STOW_TAG" --target "$GITHUB_SHA" --prerelease \
-                --title "Stow $STOW_VERSION (alpha)" --notes-file "$RUNNER_TEMP/notes.md"
+                --title "Stow $STOW_VERSION (beta)" --notes-file "$RUNNER_TEMP/notes.md"
               ;;
           esac
       - name: build and attach the DMG

@@ -125,6 +125,21 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(settings.level, .normal, "So does deleting its note")
     }
 
+    func testOpeningSettingsStartsNoTextEntry() async throws {
+        let folder = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await seed(folder)
+        let manager = makeManager(folder)
+        defer { stop(manager) }
+        let started = await manager.start()
+        XCTAssertTrue(started)
+        let session = try XCTUnwrap(manager.activeSession)
+        session.showSettings()
+        let settings = try XCTUnwrap(session.settingsWindow)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(settings.firstResponder is NSText, "The search waits for a click or ⌘F")
+    }
+
     func testTwoProfilesStayIsolated() async throws {
         let folder = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -177,7 +192,9 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(store.accountMismatch, "other-account")
         XCTAssertEqual(store.base.viewerLogin, "old-account")
         XCTAssertEqual(store.base.pullRequests.map(\.title), ["Synthetic cached card"])
-        XCTAssertTrue(store.base.pullRequests.allSatisfy { $0.isStale && !$0.readinessIsComplete })
+        let cards = store.cards(of: GitHubModuleID.module).map(\.card)
+        XCTAssertEqual(cards.map(\.title), ["Synthetic cached card"])
+        XCTAssertTrue(cards.allSatisfy { $0.isStale && $0.outline == nil && $0.status?.tone != .success })
         XCTAssertEqual(store.base.dismissedIDs, ["dismissed"])
         // Refreshes keep checking while mismatched.
         await store.refresh()
@@ -204,12 +221,12 @@ final class ProfileTests: XCTestCase {
         await client.set(login: "other-account")
         await store.refresh()
         let pin = try XCTUnwrap(store.base.pins.first)
-        store.expandedPRs = [pin.id]
-        await store.useCurrentAccount()
+        store.expandedItems = [pin.item]
+        await store.useCurrentAccount(of: GitHubModuleID.module)
         XCTAssertNil(store.accountMismatch)
         XCTAssertEqual(store.base.viewerLogin, "other-account")
         XCTAssertTrue(store.base.dismissedIDs.isEmpty)
-        XCTAssertTrue(store.expandedPRs.isEmpty)
+        XCTAssertTrue(store.expandedItems.isEmpty)
         XCTAssertEqual(store.base.pullRequests.map(\.title), ["Synthetic card of the other account"])
         XCTAssertEqual(store.base.pins, [pin])
         XCTAssertEqual(store.snapshot().notes.map(\.markdown), ["Synthetic profile note"])
@@ -268,7 +285,7 @@ final class ProfileTests: XCTestCase {
         let slow = Task { await store.refresh() }
         let holding = await waitUntil { await client.isHolding }
         XCTAssertTrue(holding)
-        let adopting = Task { await store.useCurrentAccount() }
+        let adopting = Task { await store.useCurrentAccount(of: GitHubModuleID.module) }
         // The new account's refresh does not join the slow one.
         let refreshedApart = await waitUntil { await client.refreshes == 3 }
         XCTAssertTrue(refreshedApart)
@@ -368,10 +385,10 @@ final class ProfileTests: XCTestCase {
         await a.refresh()
         let afterA = transport.calls
         XCTAssertGreaterThan(afterA, 0)
-        XCTAssertEqual(a.githubMessage?.hasPrefix("GitHub requests are paused"), true)
+        XCTAssertEqual(a.github.message?.hasPrefix("GitHub requests are paused"), true)
         await b.refresh()
         XCTAssertEqual(transport.calls, afterA, "B must not reach GitHub while A's backoff holds")
-        XCTAssertEqual(b.githubMessage?.hasPrefix("GitHub requests are paused"), true)
+        XCTAssertEqual(b.github.message?.hasPrefix("GitHub requests are paused"), true)
     }
 
     func testActivationRefreshesOnlyAMinuteAfterTheLastAttempt() async throws {
@@ -421,13 +438,13 @@ final class ProfileTests: XCTestCase {
         store.now = { start + elapsed }
         await client.set(error: .requestFailed)
         await store.refresh()
-        XCTAssertNotNil(store.githubMessage)
+        XCTAssertNotNil(store.github.message)
         await client.set(error: nil)
         elapsed = .seconds(10)
         await store.refreshOnActivation()
         var refreshes = await client.refreshes
         XCTAssertEqual(refreshes, 2, "An activation right after a failed attempt tries again")
-        XCTAssertNil(store.githubMessage)
+        XCTAssertNil(store.github.message)
         elapsed = .seconds(20)
         await store.refreshOnActivation()
         refreshes = await client.refreshes
@@ -1713,7 +1730,27 @@ final class ProfileTests: XCTestCase {
         XCTAssertTrue(opened)
         XCTAssertEqual(newNoteTitle(app), "New note in Work")
         XCTAssertEqual(menu("File", in: app).items.first { $0.action == #selector(AppDelegate.refresh) }?.title,
-            "Refresh GitHub in Work")
+            "Refresh board in Work")
+    }
+
+    func testRefreshShowsInTheFileMenuOnlyWhileAModuleIsOn() async throws {
+        let folder = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await seed(folder)
+        let app = try await makeApp(folder)
+        defer { stop(app) }
+        let store = try XCTUnwrap(app.store)
+        let refresh = try XCTUnwrap(menu("File", in: app).items.first { $0.action == #selector(AppDelegate.refresh) })
+
+        XCTAssertFalse(app.validateMenuItem(refresh), "⌘R does nothing with every module off")
+        XCTAssertTrue(refresh.isHidden)
+        store.setModule(SyntheticModule.id, on: true)
+        XCTAssertTrue(app.validateMenuItem(refresh))
+        XCTAssertFalse(refresh.isHidden)
+        store.setModule(SyntheticModule.id, on: false)
+        XCTAssertFalse(app.validateMenuItem(refresh))
+        store.base.githubEnabled = true
+        XCTAssertTrue(app.validateMenuItem(refresh))
     }
 
     func testDockMenuListsProfilesWithState() async throws {
@@ -2697,7 +2734,7 @@ final class ProfileTests: XCTestCase {
             defer { stop(manager) }
             let opened = await manager.start()
             XCTAssertTrue(opened)
-            // Settings → Updates → Check for updates reads this.
+            // Settings → General → Check for updates reads this.
             XCTAssertFalse(manager.updates.settings.checksForUpdates)
             // A launch check would have run by now. None does, the board offers nothing, and nothing is saved.
             try await Task.sleep(for: .milliseconds(200))
@@ -3162,7 +3199,7 @@ private final class ReleaseFeed: @unchecked Sendable {
         }
     }
 
-    /// Answers with these tags as pre-releases, as every Stow release is during the alpha.
+    /// Answers with these tags as pre-releases, as every Stow release is before 1.0.
     func answer(_ tags: [String]) {
         let releases = tags.compactMap { tag in
             ReleaseVersion(tag).flatMap {

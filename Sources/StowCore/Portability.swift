@@ -36,6 +36,7 @@ extension AppState {
         result.secretScope = local.secretScope
         // Accessory configuration travels, but each one comes back off until it is enabled here.
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
+        for index in result.moduleInstances.indices { result.moduleInstances[index].isEnabled = false }
         return result
     }
 
@@ -49,6 +50,7 @@ extension AppState {
         result.ghExecutablePath = nil
         if !keepingSecretScope { result.secretScope = nil }
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
+        for index in result.moduleInstances.indices { result.moduleInstances[index].isEnabled = false }
         return result
     }
 }

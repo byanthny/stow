@@ -1,6 +1,8 @@
-# Accessory providers
+# Accessories
 
-Accessories provide small display values for `boardAccessory` and `noteAccessory` slots. They are optional and independent of notes or GitHub. The bundled provider, `org.stow.sample`, is disabled until enabled from Settings or a note’s actions menu.
+An accessory adds a small value to the board or a note. To add cards to the board, build a [module](modules.md) instead. Both are Swift code compiled into the app.
+
+Accessories provide small display values for `boardAccessory` and `noteAccessory` slots. They are optional and independent of notes or GitHub. The bundled provider, `org.stow.sample`, is off until you turn on **Sample board accessory** under Settings → **Modules**, or add it from a note’s actions menu.
 
 ## Contract
 
@@ -44,4 +46,4 @@ Unavailable providers retain their saved instance configuration. Disabling or re
 
 Current modules are statically linked trusted Swift code running with the app’s permissions. Stow is not sandboxed. Do not load an untrusted provider on the assumption that the contract restricts what its implementation can access.
 
-Installable packaging, discovery, signing policy, process transport, and permission isolation are future design work. API version 1 does not guarantee Swift binary compatibility or drop-in plugin loading. Keep provider logic independent of the macOS host so another host can reuse the source and serialized values.
+Installable packaging, discovery, signing policy, process transport, and permission isolation are future design work. The API versions, 1 for accessories and 2 for modules, do not guarantee Swift binary compatibility or drop-in plugin loading. Keep provider logic independent of the macOS host so another host can reuse the source and serialized values.

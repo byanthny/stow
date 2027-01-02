@@ -55,7 +55,7 @@ extension AppearanceSettings {
                 throw AppearanceConfigError.invalidLine(number, "Use key = value.")
             }
             let key = line[..<separator].trimmingCharacters(in: .whitespaces)
-            guard ConfigEntry.keys.contains(key) else {
+            guard ConfigEntry.keys.contains(key) || ConfigEntry.modulePart(of: key) != nil else {
                 throw AppearanceConfigError.invalidLine(number, "Unknown setting ‘\(key.prefix(80))’.")
             }
             guard seen.insert(key).inserted else {
@@ -106,7 +106,11 @@ extension AppearanceSettings {
             case "amber": result.colors.amber = entry.value
             case "red": result.colors.red = entry.value
             case "green": result.colors.green = entry.value
-            default: preconditionFailure("Config keys are checked before applying overrides")
+            default:
+                guard let (part, id) = ConfigEntry.modulePart(of: entry.key) else {
+                    preconditionFailure("Config keys are checked before applying overrides")
+                }
+                result.moduleColors[id, default: ModuleColors()][keyPath: part] = entry.value
             }
             do { try result.validated() } catch {
                 throw AppearanceConfigError.invalidLine(entry.line, error.localizedDescription)
@@ -159,6 +163,10 @@ extension AppearanceSettings {
         ] where value != original {
             lines.append("\(key) = \(value)")
         }
+        for (id, chosen) in moduleColors.sorted(by: { $0.key < $1.key }) {
+            if let panel = chosen.panel { lines.append("panel.\(id) = \(panel)") }
+            if let cards = chosen.cards { lines.append("cards.\(id) = \(cards)") }
+        }
         return lines
     }
 }
@@ -176,6 +184,17 @@ private struct ConfigEntry {
     static let presets: [(key: String, settings: AppearanceSettings)] = [
         ("stow", .default), ("graphite", .graphite), ("paper", .paper),
     ]
+
+    /// The color that `panel.<module ID>` or `cards.<module ID>` sets, and the module's ID.
+    static func modulePart(of key: String) -> (part: WritableKeyPath<ModuleColors, String?>, id: String)? {
+        let pieces = key.split(separator: ".", maxSplits: 1).map(String.init)
+        guard pieces.count == 2, ModuleColors.isValidID(pieces[1]) else { return nil }
+        switch pieces[0] {
+        case "panel": return (\.panel, pieces[1])
+        case "cards": return (\.cards, pieces[1])
+        default: return nil
+        }
+    }
 
     var fontName: String? { !quoted && value == "system" ? nil : value }
 
