@@ -6,15 +6,18 @@ public enum PortabilityError: Error, LocalizedError, Equatable, Sendable {
     case unsupportedBackupVersion(Int)
     case unsupportedStateVersion(Int)
     case invalidBackup
+    /// A repository's name, as owner/name, that isn't one on GitHub.
+    case invalidRepository(String)
     case invalidUTF8
 
     public var errorDescription: String? {
         switch self {
         case .backupTooLarge: return "The backup exceeds the 64 MiB size limit."
-        case .noteTooLarge: return "The Markdown file exceeds the 8 MiB size limit."
+        case .noteTooLarge: return "A note exceeds the 8 MiB size limit."
         case .unsupportedBackupVersion(let version): return "Backup format version \(version) is not supported."
         case .unsupportedStateVersion(let version): return "Saved state version \(version) is not supported."
         case .invalidBackup: return "The backup is incomplete or invalid. No saved data has been changed."
+        case .invalidRepository(let name): return "“\(name)” isn’t the name of a GitHub repository."
         case .invalidUTF8: return "The Markdown file must contain valid UTF-8 text."
         }
     }
@@ -24,14 +27,26 @@ extension AppState {
     /// Settings that describe this Mac rather than the portable setup, taken from `local`.
     ///
     /// Backups are written with `AppState()` defaults in these fields, and a restore keeps the values
-    /// this Mac already uses. A received backup therefore cannot choose which program Stow launches
-    /// or turn GitHub access or accessories on, and backups never carry a machine-specific path.
+    /// this Mac already uses. A received backup therefore cannot choose which program Stow launches,
+    /// turn GitHub access or accessories on, or turn a privacy setting off, and backups never carry a
+    /// machine-specific path.
     public func keepingMachineLocalSettings(from local: AppState) -> AppState {
         var result = self
         // Only the person at this Mac turns things on; a backup never does.
         result.ghExecutablePath = local.ghExecutablePath
         result.githubEnabled = local.githubEnabled
         result.keepsReviewedPullRequests = local.keepsReviewedPullRequests
+        result.hidesNotePreviews = hidesNotePreviews || local.hidesNotePreviews
+        if local.keepsOnlySelectedOwners {
+            result.keepsOnlySelectedOwners = true
+            if !local.ownerSelection.isAll { result.ownerSelection = local.ownerSelection }
+        }
+        if result.keepsOnlySelectedOwners {
+            let (selection, pinned) = (result.ownerSelection, Set(result.pins))
+            result.pullRequests.removeAll {
+                !selection.isAll && !selection.contains($0.reference.owner) && !pinned.contains($0.reference)
+            }
+        }
         // Secrets stay with this Mac's profile, so a backup never points at another profile's Keychain items.
         result.secretScope = local.secretScope
         // Accessory configuration travels, but each one comes back off until it is enabled here.
@@ -89,7 +104,9 @@ public enum StowBackup {
     private static func validateNotes(_ state: AppState) throws {
         guard Set(state.notes.map(\.id)).count == state.notes.count else { throw PortabilityError.invalidBackup }
         let references = state.pins + state.notes.compactMap(\.pullRequest) + state.pullRequests.map(\.reference)
-        guard references.allSatisfy(validReference) else { throw PortabilityError.invalidBackup }
+        if let bad = references.first(where: { !validReference($0) }) {
+            throw PortabilityError.invalidRepository("\(bad.owner)/\(bad.repository)")
+        }
         guard state.notes.allSatisfy({ $0.markdown.utf8.count <= MarkdownTransfer.maximumNoteByteCount }) else {
             throw PortabilityError.noteTooLarge
         }
@@ -101,7 +118,7 @@ public enum StowBackup {
         }
         guard reference.host.lowercased() == "github.com", reference.number > 0,
             let first = reference.owner.unicodeScalars.first, alphanumeric(first),
-            reference.owner.unicodeScalars.allSatisfy({ alphanumeric($0) || $0 == "-" }),
+            reference.owner.unicodeScalars.allSatisfy({ alphanumeric($0) || $0 == "-" || $0 == "_" }),
             !reference.repository.isEmpty, reference.repository != ".", reference.repository != "..",
             reference.repository.unicodeScalars.allSatisfy({ alphanumeric($0) || $0 == "-" || $0 == "_" || $0 == "." })
         else {

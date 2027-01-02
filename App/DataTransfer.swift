@@ -52,7 +52,7 @@ final class DataTransfer {
             }
             guard !sources.isEmpty else { return }
             store.importMarkdown(sources)
-            status = "Imported \(sources.count) \(sources.count == 1 ? "note" : "notes")."
+            status = "Imported \(Self.counted(sources.count, "note"))."
         } catch {
             self.error = "No notes were imported. Each file must be readable UTF-8 Markdown, up to 8 MiB."
         }
@@ -72,8 +72,7 @@ final class DataTransfer {
                 let snapshot = try await store.portableSnapshot()
                 let files = MarkdownTransfer.files(for: snapshot.notes)
                 let folder = try DataTransferFiles.exportMarkdown(files, into: parent)
-                status =
-                    "Exported \(files.count) \(files.count == 1 ? "note" : "notes") to \(folder.lastPathComponent)."
+                status = "Exported \(Self.counted(files.count, "note")) to \(folder.lastPathComponent)."
                 NSWorkspace.shared.activateFileViewerSelecting([folder])
             } catch DataTransferFileError.cannotSynchronize {
                 error =
@@ -97,14 +96,22 @@ final class DataTransfer {
                 let data = try StowBackup.encode(snapshot, createdAt: .now)
                 try DataTransferFiles.writePrivateAtomically(data, to: url)
                 status = "Saved backup to \(url.lastPathComponent)."
+                let secure = snapshot.notes.count { $0.secure != nil }
+                if secure > 0 {
+                    status? += " It has only the \(secure == 1 ? "title" : "titles") of \(Self.counted(secure, "secure note"))."
+                }
             } catch DataTransferFileError.cannotSynchronize {
                 error =
                     "Recover the saved data first. Your notes in memory have been kept."
             } catch {
-                self.error = "The backup could not be saved. Check the selected folder and available disk space."
+                let reason = (error as? PortabilityError)?.localizedDescription
+                self.error =
+                    "The backup could not be saved. \(reason ?? "Check the selected folder and available disk space.")"
             }
         }
     }
+
+    private static func counted(_ count: Int, _ noun: String) -> String { "\(count) \(noun)\(count == 1 ? "" : "s")" }
 
     private func restoreBackup() {
         let panel = NSOpenPanel()
@@ -124,7 +131,7 @@ final class DataTransfer {
         }
         let choice = StowAlert.run(
             "Replace current notes and settings?",
-            "“\(url.lastPathComponent)” contains \(restored.notes.count) notes and \(restored.pullRequests.count) cached pull requests. Restoring replaces current notes and settings. This Mac's GitHub settings stay as they are, and accessories come back turned off. Your current data and old notes folder are kept as backups. Reopen the new notes folder in external editors afterward; the old folder will no longer be watched.",
+            "“\(url.lastPathComponent)” contains \(Self.counted(restored.notes.count, "note")) and \(Self.counted(restored.pullRequests.count, "cached pull request")). Restoring replaces current notes and settings. GitHub stays as it is here, privacy settings you’ve turned on stay on, and accessories come back turned off. Your current data and old notes folder are kept as backups. Reopen the new notes folder in external editors afterward; the old folder will no longer be watched.",
             buttons: ["Cancel", "Replace and restore"])
         guard choice == 1 else { return }
         isRestoring = true
@@ -132,7 +139,7 @@ final class DataTransfer {
             let success = await store.restoreBackup(restored)
             isRestoring = false
             if success {
-                status = "Restored \(restored.notes.count) notes from \(url.lastPathComponent)."
+                status = "Restored \(Self.counted(restored.notes.count, "note")) from \(url.lastPathComponent)."
             } else {
                 error = "The backup could not be restored. Check the storage folder and try again."
             }

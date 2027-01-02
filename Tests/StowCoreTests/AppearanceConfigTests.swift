@@ -27,6 +27,18 @@ struct AppearanceConfigTests {
         #expect(throws: AppearanceConfigError.self) { try AppearanceSettings.decodeConfig("purple = #6E4FA3") }
     }
 
+    @Test func aThemeColorsAtMostTwoHundredModules() throws {
+        func config(_ count: Int) -> String {
+            (0..<count).map { "panel.m\($0) = #112233\ncards.m\($0) = #112233" }.joined(separator: "\n")
+        }
+        #expect(try AppearanceSettings.decodeConfig(config(200)).moduleColors.count == 200)
+        let started = ContinuousClock.now
+        #expect(throws: AppearanceConfigError.invalidLine(401, "A theme colors at most 200 modules.")) {
+            try AppearanceSettings.decodeConfig(config(10_000))
+        }
+        #expect(started.duration(to: .now) < .seconds(5))
+    }
+
     @Test func presetOrderDoesNotChangeTheResult() throws {
         let first = try AppearanceSettings.decodeConfig("preset = paper\nfont-size = 16\nbackground = #FFFFFF")
         let last = try AppearanceSettings.decodeConfig("background = #FFFFFF\nfont-size = 16\npreset = paper")

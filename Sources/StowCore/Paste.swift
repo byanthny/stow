@@ -16,7 +16,7 @@ extension PullRequestReference {
             components.user == nil, components.password == nil, components.port == nil
         else { return nil }
         let pattern =
-            #"\Ahttps://github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]+)/pull/([0-9]+)/?(?:[?#][^\s]*)?\z"#
+            #"\Ahttps://github\.com/([A-Za-z0-9][A-Za-z0-9_-]*)/([A-Za-z0-9_.-]+)/pull/([0-9]+)/?(?:[?#][^\s]*)?\z"#
         guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
             let match = regex.firstMatch(in: candidate, range: NSRange(candidate.startIndex..., in: candidate)),
             let ownerRange = Range(match.range(at: 1), in: candidate),
@@ -34,7 +34,7 @@ extension PullRequestReference {
 
 public func parsePaste(_ text: String) -> PasteContent {
     // More than one URL is ambiguous even when the first is a valid PR.
-    let urlPattern = #"(?i)(?:\b[a-z][a-z0-9+.-]*://|\bwww\.)"#
+    let urlPattern = #"(?i)(?:\b[a-z][a-z0-9+.-]{0,31}://|\bwww\.)"#
     let urlRegex = try? NSRegularExpression(pattern: urlPattern)
     let entireRange = NSRange(text.startIndex..., in: text)
     guard urlRegex?.numberOfMatches(in: text, range: entireRange) == 1 else { return .note(text) }

@@ -216,7 +216,7 @@ extension SettingsCatalog {
                     .transfer(
                         .saveBackup, "Save a backup", button: "Save backup…", in: state.data,
                         hint:
-                            "Backups include note text, settings, and cached pull requests. Keep them private. GitHub credentials are not included.",
+                            "Backups include note text, settings, and cached pull requests. Keep them private. Secure notes keep only their titles, and GitHub credentials are not included.",
                         keywords: "export copy"),
                     .transfer(
                         .restoreBackup, "Restore a backup", button: "Restore backup…", in: state.data,

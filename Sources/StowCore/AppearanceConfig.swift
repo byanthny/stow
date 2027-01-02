@@ -48,6 +48,10 @@ extension AppearanceSettings {
 
     init(entries: [ConfigEntry]) throws {
         var result = AppearanceSettings.default
+        let moduleColors = entries.filter { ConfigEntry.modulePart(of: $0.key) != nil }
+        if moduleColors.count > 400 {
+            throw AppearanceConfigError.invalidLine(moduleColors[400].line, "A theme colors at most 200 modules.")
+        }
         if let preset = entries.first(where: { $0.key == "preset" }) {
             guard let theme = ConfigEntry.presets.first(where: { $0.key == preset.value })?.settings else {
                 throw AppearanceConfigError.invalidLine(preset.line, "Preset must be stow, graphite, or paper.")

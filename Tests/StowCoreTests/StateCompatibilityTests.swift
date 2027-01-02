@@ -362,10 +362,10 @@ final class StateCompatibilityTests: XCTestCase {
     }
 
     func testLoginValidation() {
-        for valid in ["a", "acme-labs", "A1", "a-b-c", String(repeating: "a", count: 39)] {
+        for valid in ["a", "acme-labs", "A1", "a-b-c", "a_b", String(repeating: "a", count: 39)] {
             XCTAssertTrue(OwnerSelection.isValidLogin(valid), valid)
         }
-        let invalid = ["", "-acme", "acme-", "a--b", "a_b", "a b", "caf\u{E9}", String(repeating: "a", count: 40)]
+        let invalid = ["", "-acme", "acme-", "a--b", "_a", "a_", "a-_b", "a b", "caf\u{E9}", String(repeating: "a", count: 40)]
         for login in invalid { XCTAssertFalse(OwnerSelection.isValidLogin(login), login) }
     }
 

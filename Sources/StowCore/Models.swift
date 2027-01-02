@@ -307,7 +307,7 @@ public struct OwnerSelection: Codable, Equatable, Sendable {
         owners.contains { $0.caseInsensitiveCompare(owner) == .orderedSame }
     }
 
-    /// A GitHub login: 1 to 39 ASCII letters, digits, or single hyphens, not at either end.
+    /// A GitHub login: 1 to 39 ASCII letters, digits, or single hyphens or underscores, not at either end.
     public static func isValidLogin(_ login: String) -> Bool {
         let bytes = Array(login.utf8)
         guard (1...39).contains(bytes.count) else { return false }
@@ -316,7 +316,7 @@ public struct OwnerSelection: Codable, Equatable, Sendable {
         }
         guard isAlphanumeric(bytes[0]), isAlphanumeric(bytes[bytes.count - 1]) else { return false }
         for index in bytes.indices where !isAlphanumeric(bytes[index]) {
-            guard bytes[index] == 0x2D, isAlphanumeric(bytes[index - 1]), isAlphanumeric(bytes[index + 1]) else {
+            guard [0x2D, 0x5F].contains(bytes[index]), isAlphanumeric(bytes[index - 1]), isAlphanumeric(bytes[index + 1]) else {
                 return false
             }
         }

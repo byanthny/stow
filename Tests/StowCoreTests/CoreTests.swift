@@ -28,6 +28,14 @@ final class PasteTests: XCTestCase {
         }
     }
 
+    func testALongUnbrokenPasteIsReadQuickly() {
+        let started = ContinuousClock.now
+        for text in [String(repeating: "a.", count: 40_000), String(repeating: "ab-", count: 40_000)] {
+            XCTAssertEqual(parsePaste(text), .note(text))
+        }
+        XCTAssertLessThan(started.duration(to: .now), .seconds(5))
+    }
+
     func testUnrecognizedAndAmbiguousPasteRemainsIntact() {
         let cases = [
             "a normal note", "", "https://github.com.evil.test/o/r/pull/1",
