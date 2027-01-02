@@ -35,7 +35,8 @@
     </a>
     <nav class="site-nav" aria-label="Main">
       <a href="#features">Features</a>
-      <a href="#install">Install</a>
+      <a href="/modules">Modules</a>
+      <a class="nav-wide" href="#install">Install</a>
       <a href="https://github.com/byanthny/stow">GitHub</a>
       <a class="nav-cta" href="#install"><span>Get Stow</span></a>
     </nav>
@@ -65,7 +66,7 @@
           <div class="board-bar">
             <svg class="board-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l2.5-7h11L20 13"/><path d="M4 13v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/><path d="M4 13h4.5l1 2h5l1-2H20"/></svg>
             <span class="board-name">Stow</span>
-            <button type="button" class="icon-btn" data-action="refresh" aria-label="Refresh GitHub">
+            <button type="button" class="icon-btn" data-action="refresh" aria-label="Refresh board">
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
             </button>
             <button type="button" class="icon-btn" data-action="pin" aria-label="Pin board on top" aria-pressed="true">
@@ -308,6 +309,19 @@ npm test -- --grep upload
 <span class="tok-key">font-family</span> <span class="tok-mark">=</span> <span class="tok-value">Menlo</span>
 <span class="tok-key">font-size</span> <span class="tok-mark">=</span> <span class="tok-value">14</span>
 <span class="tok-key">background-opacity</span> <span class="tok-mark">=</span> <span class="tok-value">0.85</span></code></pre>
+    </section>
+
+    <section class="band split" id="modules" aria-labelledby="modules-title">
+      <div class="split-copy">
+        <h2 id="modules-title">Only the parts you want</h2>
+        <p>What fills your board comes from modules, each with its own switch. Pull requests are one. Turn it off and Stow is a notes app.</p>
+        <p>You can also build your own, such as one that reads a weather station at home. It's one Swift file and one line, compiled into your own copy.</p>
+        <p><a href="/modules">How modules work and how to build one</a></p>
+      </div>
+      <pre class="code code-lg" translate="no"><code><span class="tok-key">public static let</span> all: [any StowModule] = [
+    SyntheticModule(),
+    <span class="tok-heading">WeatherStationModule()</span>,
+]</code></pre>
     </section>
 
     <section class="band" id="install" aria-labelledby="install-title">

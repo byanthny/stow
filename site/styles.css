@@ -602,6 +602,95 @@ p kbd {
   }
 }
 
+/* Modules page */
+
+.page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-block: 56px 72px;
+}
+
+.features-after {
+  margin-top: 32px;
+}
+
+.after {
+  max-width: 40rem;
+  margin: 28px 0 0;
+  color: var(--text-2);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding-left: 48px;
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--outline);
+  border-radius: 50%;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 28px;
+  text-align: center;
+}
+
+.steps h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.steps p {
+  max-width: 40rem;
+  margin: 0;
+  color: var(--text-2);
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+/* Source keeps its lines, and scrolls inside its own block. */
+.code-file {
+  overflow: auto;
+  max-height: 32rem;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+@media (max-width: 480px) {
+  .steps li {
+    padding-left: 0;
+  }
+
+  .steps li::before {
+    position: static;
+  }
+}
+
 /* 404 page */
 
 .not-found {
@@ -1224,6 +1313,13 @@ p kbd {
   .install-grid .code.has-copy {
     padding-top: 44px;
     padding-right: 12px;
+  }
+}
+
+/* Get Stow leads to the same place, and the header has room for one of them on a phone. */
+@media (max-width: 480px) {
+  .site-nav a.nav-wide {
+    display: none;
   }
 }
 

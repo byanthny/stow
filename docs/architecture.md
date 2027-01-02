@@ -45,7 +45,7 @@ Every card on the board comes from a module: GitHub, or the sample cards that ar
 
 The app holds what belongs to a card rather than to its source: pins, dismissals, the owner selection, when the card was last seen, and the account the profile uses. It keeps them per module in a `ModuleSlot`. GitHub's slot and data still live in the `state.json` keys they always had, so older versions read them. A module's data has a part that is saved and a part that stays in memory, where GitHub puts other owners' cards while a profile keeps only its selected owners on disk.
 
-Saved cards show at launch, but until a refresh confirms them, and again after one fails, the app draws them as stale: they carry a clock, and none says that it is ready. `ModuleHost` runs one refresh at a time for each module in a profile, with a timeout, and refuses a result that is out of date, comes from another account, breaks a limit, or can't be drawn. The last good cards then stay. See [modules and accessories](providers.md).
+Saved cards show at launch, but until a refresh confirms them, and again after one fails, the app draws them as stale: they carry a clock, and none says that it is ready. `ModuleHost` runs one refresh at a time for each module in a profile, with a timeout, and refuses a result that is out of date, comes from another account, breaks a limit, or can't be drawn. The last good cards then stay. See [modules](modules.md).
 
 ## GitHub reads
 
