@@ -21,6 +21,8 @@ A module that's off does nothing and shows nothing. It keeps its settings for wh
 
 Both switches start off. A module's window remembers its place, and it comes back the next time Stow opens.
 
+<img src="images/panels.png" width="380" alt="Stow board with a colored panel behind each module">
+
 ## Build your own
 
 A module is one Swift file, compiled into your own copy of Stow. There's no way yet to install one that someone else built. To share a module today, share its file.

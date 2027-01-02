@@ -6,16 +6,7 @@ A small native macOS board for your notes and GitHub pull requests.
 
 [Download](https://github.com/byanthny/stow/releases) · [Website](https://stow.byanthny.com) · [Guide](docs/guide.md) · [Roadmap](docs/roadmap.md)
 
-<table>
-  <tr>
-    <td valign="top"><img src="docs/images/board.png" width="360" alt="Stow board with pull requests and notes"></td>
-    <td valign="top"><img src="docs/images/panels.png" width="360" alt="Stow board with a colored panel behind each module"></td>
-  </tr>
-  <tr>
-    <td align="center">Pull requests and notes on one board</td>
-    <td align="center">With a panel behind each module</td>
-  </tr>
-</table>
+<p align="center"><img src="docs/images/board.png" width="380" alt="Stow board with pull requests and notes"></p>
 
 ## Features
 
