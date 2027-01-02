@@ -123,7 +123,20 @@ import Testing
         var config = start
         #expect(config.changes(from: start) == [])
         try config.apply("preset = paper\nchecklists = false\nboard-title = true\nmodule.org.example.readings.count = 4")
-        #expect(config.changes(from: start) == ["Checklists in notes", "Readings: Cards", "Theme"])
+        #expect(config.changes(from: start) == ["Checklists in notes: off", "Readings → Cards: 4", "Theme"])
+    }
+
+    @Test func turningOffPrivacySettingsIsNamed() throws {
+        var config = start
+        config.hidesNotePreviews = true
+        config.keepsOnlySelectedOwners = true
+        let before = config
+        #expect(start.privacyTurnedOff(from: start) == [])
+        try config.apply(start.encoded())
+        #expect(
+            config.privacyTurnedOff(from: before)
+                == ["Hide note previews", "Keep only selected organizations on disk"])
+        #expect(before.privacyTurnedOff(from: start) == [])
     }
 
     @Test func aThemeConfigReplacesOnlyTheTheme() throws {
@@ -134,12 +147,40 @@ import Testing
         #expect(config == expected)
     }
 
-    @Test func aModuleThatIsNotHereIsSkipped() throws {
+    @Test func settingsThatAreNotInThisStowAreSkipped() throws {
         var config = start
         #expect(
-            try config.apply("module.org.example.other.count = 4\nmodule.org.example.readings.count = 4")
-                == ["module.org.example.other.count"])
-        #expect(config.modules[0].values == ["count": .number(4)])
+            try config.apply(
+                "module.org.example.other.count = 4\nmodule.org.example.readings.count = 4\nlater-setting = 1\ngithub = true\ngh-location = /synthetic/gh"
+            ) == ["module.org.example.other.count", "later-setting", "github", "gh-location"])
+        var expected = start
+        expected.modules[0].values = ["count": .number(4)]
+        #expect(config == expected)
+    }
+
+    @Test func aNumberWithoutAnIntegerIsWritten() {
+        #expect(ConfigEntry.number(7) == "7")
+        #expect(ConfigEntry.number(1.3) == "1.3")
+        #expect(!ConfigEntry.number(Double(Int.max)).isEmpty)
+    }
+
+    @Test(arguments: ["name", "font-family", "ui-font-family"])
+    func aNameOfManyCombiningMarksIsRefused(key: String) throws {
+        let long = "a" + String(repeating: "\u{301}", count: 1000)
+        let error = #expect(throws: AppearanceConfigError.self) {
+            try AppearanceSettings.decodeConfig("\(key) = \(long)")
+        }
+        #expect(error?.localizedDescription == "Line 1: ‘\(key)’ is too long.")
+        var theme = AppearanceSettings.paper
+        theme.name = long
+        #expect(throws: AppearanceError.self) { try AppearanceSettings.decodeTheme(theme.encodedTheme()) }
+    }
+
+    @Test(arguments: ["Two\u{2028}lines", "Two\u{2029}lines"])
+    func aNameWithALineBreakRoundTrips(name: String) throws {
+        var theme = AppearanceSettings.paper
+        theme.name = name
+        #expect(try AppearanceSettings.decodeConfig(theme.encodedConfig()) == theme)
     }
 
     @Test(arguments: [
@@ -151,8 +192,6 @@ import Testing
             "Line 1: ‘keep-finished-pull-requests’ takes no, hour, day, or week, not ‘month’."
         ),
         ("module.org.example.readings.count = 21", "Line 1: ‘module.org.example.readings.count’ takes 0 to 20, not ‘21’."),
-        ("github = true", "Line 1: Unknown setting ‘github’."),
-        ("gh-location = /synthetic/gh", "Line 1: Unknown setting ‘gh-location’."),
         ("board-title = true\nboard-title = false", "Line 2: ‘board-title’ appears more than once."),
     ])
     func aMistakeChangesNothing(text: String, message: String) throws {

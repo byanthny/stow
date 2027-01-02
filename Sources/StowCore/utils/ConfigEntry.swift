@@ -8,12 +8,12 @@ struct ConfigEntry {
     let quoted: Bool
 
     /// The lines that set something. Blank lines and lines that start with # are skipped.
-    static func parse(_ text: String, isKnown: (String) -> Bool) throws -> [ConfigEntry] {
+    static func parse(_ text: String, isKnown: (String) -> Bool = { _ in true }) throws -> [ConfigEntry] {
         guard text.utf8.count <= ThemeConfigTransfer.maximumBytes else { throw AppearanceConfigError.tooLarge }
         var entries: [ConfigEntry] = []
         var seen: Set<String> = []
-        for (offset, rawLine) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated()
-        {
+        let lines = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
+        for (offset, rawLine) in lines.enumerated() {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty, !line.hasPrefix("#") else { continue }
             let number = offset + 1
@@ -35,7 +35,7 @@ struct ConfigEntry {
             let value: String
             if quoted {
                 do { value = try JSONDecoder().decode(String.self, from: Data(rawValue.utf8)) } catch {
-                    throw AppearanceConfigError.invalidLine(number, "Use a complete JSON-quoted string.")
+                    throw AppearanceConfigError.invalidLine(number, "Close the quotation marks, or leave them out.")
                 }
             } else {
                 value = rawValue
@@ -70,18 +70,18 @@ struct ConfigEntry {
 
     func number() throws -> Double {
         guard let number = Double(value), number.isFinite else {
-            throw AppearanceConfigError.invalidLine(line, "‘\(key)’ needs a finite number.")
+            throw AppearanceConfigError.invalidLine(line, "‘\(key)’ needs a number.")
         }
         return number
     }
 
     static func number(_ value: Double) -> String {
-        value.rounded(.towardZero) == value ? String(Int(value)) : String(value)
+        Int(exactly: value).map { String($0) } ?? String(value)
     }
 
     static func string(_ value: String) throws -> String {
         guard
-            value.hasPrefix("\"") || value == "system"
+            value.hasPrefix("\"") || value == "system" || value.contains(where: \.isNewline)
                 || value.trimmingCharacters(in: .whitespacesAndNewlines) != value
         else { return value }
         let encoder = JSONEncoder()

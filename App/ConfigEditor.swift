@@ -16,6 +16,8 @@ struct ConfigEditor: View {
     let error: String?
     /// What applying the text would change, when it says.
     var changes: String?
+    /// What to look at before applying.
+    var warning: String?
     @Environment(\.stowTheme) private var theme
     var apply: () -> Void
     var cancel: () -> Void
@@ -43,6 +45,10 @@ struct ConfigEditor: View {
             if let changes {
                 Text(changes).font(theme.font(size: 11)).foregroundStyle(.stowMuted)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("\(id).changes")
+            }
+            if let warning {
+                Text(warning).font(theme.font(size: 11)).foregroundStyle(.stowAmber)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("\(id).warning")
             }
             HStack {
                 Text("UTF-8 text · maximum 1 MB").font(theme.font(size: 10)).foregroundStyle(.stowMuted)

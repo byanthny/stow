@@ -11,7 +11,7 @@ final class AppearanceIntegrationTests: XCTestCase {
         let store = AppStore(
             stateURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 .appendingPathComponent("state.json"), accessoryProviders: [])
-        store.replaceTheme(with: .paper) { _ in
+        store.replaceTheme(with: .paper) {
             XCTFail("A preset replaces a preset without asking")
             return false
         }
@@ -19,9 +19,17 @@ final class AppearanceIntegrationTests: XCTestCase {
         var custom = AppearanceSettings.paper
         custom.colors.note = "#123456"
         store.applyAppearance(custom)
-        store.replaceTheme(with: .graphite) { _ in false }
+        store.replaceTheme(with: .graphite) { false }
         XCTAssertEqual(store.base.appearance.colors.note, "#123456")
-        store.replaceTheme(with: .graphite) { _ in true }
+        custom.colors.text = "#102030"
+        XCTAssertTrue(
+            store.mayReplaceTheme(with: custom, isEdit: true) {
+                XCTFail("Editing a theme's text asks nothing")
+                return false
+            })
+        store.applyAppearance(custom)
+        XCTAssertFalse(store.mayReplaceTheme(with: .graphite, isEdit: true) { false })
+        store.replaceTheme(with: .graphite) { true }
         XCTAssertEqual(store.base.appearance.colors, AppearanceSettings.graphite.colors)
     }
 

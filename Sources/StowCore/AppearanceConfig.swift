@@ -59,6 +59,9 @@ extension AppearanceSettings {
             result = theme
         }
         for entry in entries where entry.key != "preset" {
+            if ["name", "font-family", "ui-font-family"].contains(entry.key), entry.value.utf8.count > Self.maximumNameBytes {
+                throw AppearanceConfigError.invalidLine(entry.line, "‘\(entry.key)’ is too long.")
+            }
             switch entry.key {
             case "name": result.name = entry.value
             case "color-scheme":
@@ -105,41 +108,45 @@ extension AppearanceSettings {
     }
 
     private func configLines(preset: String, base: AppearanceSettings) throws -> [String] {
-        var lines = ["preset = \(preset)"]
-        if name != base.name { lines.append("name = \(try ConfigEntry.string(name))") }
-        if colorScheme != base.colorScheme { lines.append("color-scheme = \(colorScheme.rawValue)") }
-        if editorFontName != base.editorFontName {
-            lines.append("font-family = \(try editorFontName.map(ConfigEntry.string) ?? "system")")
+        let original = try base.valuesByKey()
+        return try ["preset = \(preset)"]
+            + configValues().filter { original[$0.key] != $0.value }.map { "\($0.key) = \($0.value)" }
+    }
+
+    /// Every value as a config writes it, in order.
+    private func configValues() throws -> [(key: String, value: String)] {
+        let values = [
+            ("name", try ConfigEntry.string(name)), ("color-scheme", colorScheme.rawValue),
+            ("font-family", try editorFontName.map(ConfigEntry.string) ?? "system"),
+            ("font-size", ConfigEntry.number(editorFontSize)),
+            ("ui-font-family", try interfaceFontName.map(ConfigEntry.string) ?? "system"),
+            ("ui-font-size", ConfigEntry.number(interfaceFontSize)),
+            ("line-height", ConfigEntry.number(editorLineHeight)),
+            ("background-opacity", ConfigEntry.number(backgroundOpacity)),
+            ("background", colors.background), ("surface", colors.surface), ("note", colors.note),
+            ("text", colors.text), ("muted", colors.muted), ("amber", colors.amber), ("red", colors.red),
+            ("green", colors.green),
+        ]
+        let modules = moduleColors.sorted { $0.key < $1.key }.flatMap { id, chosen in
+            [("panel.\(id)", chosen.panel), ("cards.\(id)", chosen.cards)].compactMap { key, color in
+                color.map { (key, $0) }
+            }
         }
-        if editorFontSize != base.editorFontSize { lines.append("font-size = \(ConfigEntry.number(editorFontSize))") }
-        if interfaceFontName != base.interfaceFontName {
-            lines.append("ui-font-family = \(try interfaceFontName.map(ConfigEntry.string) ?? "system")")
-        }
-        if interfaceFontSize != base.interfaceFontSize {
-            lines.append("ui-font-size = \(ConfigEntry.number(interfaceFontSize))")
-        }
-        if editorLineHeight != base.editorLineHeight {
-            lines.append("line-height = \(ConfigEntry.number(editorLineHeight))")
-        }
-        if backgroundOpacity != base.backgroundOpacity {
-            lines.append("background-opacity = \(ConfigEntry.number(backgroundOpacity))")
-        }
-        for (key, value, original) in [
-            ("background", colors.background, base.colors.background),
-            ("surface", colors.surface, base.colors.surface),
-            ("note", colors.note, base.colors.note),
-            ("text", colors.text, base.colors.text),
-            ("muted", colors.muted, base.colors.muted),
-            ("amber", colors.amber, base.colors.amber),
-            ("red", colors.red, base.colors.red),
-            ("green", colors.green, base.colors.green),
-        ] where value != original {
-            lines.append("\(key) = \(value)")
-        }
-        for (id, chosen) in moduleColors.sorted(by: { $0.key < $1.key }) {
-            if let panel = chosen.panel { lines.append("panel.\(id) = \(panel)") }
-            if let cards = chosen.cards { lines.append("cards.\(id) = \(cards)") }
-        }
-        return lines
+        return (values + modules).map { (key: $0.0, value: $0.1) }
+    }
+
+    private func valuesByKey() throws -> [String: String] {
+        Dictionary(try configValues().map { ($0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// How many values were set by hand, beyond the closest preset and not counting the name, and how many of them
+    /// `other` replaces.
+    public func ownValues(replacedBy other: AppearanceSettings) -> (replaced: Int, total: Int) {
+        guard let values = try? valuesByKey(), let others = try? other.valuesByKey() else { return (0, 0) }
+        let own = ConfigEntry.presets.compactMap { preset -> [String: String]? in
+            guard let original = try? preset.settings.valuesByKey() else { return nil }
+            return values.filter { $0.key != "name" && original[$0.key] != $0.value }
+        }.min { $0.count < $1.count } ?? [:]
+        return (own.filter { others[$0.key] != $0.value }.count, own.count)
     }
 }

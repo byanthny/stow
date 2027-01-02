@@ -113,7 +113,7 @@ extension SettingsConfig {
     }
 
     /// Takes the settings in `text`. Any theme setting in it replaces the whole theme, as a theme config does. A
-    /// mistake changes nothing. Returns the settings of modules that aren't here, which change nothing either.
+    /// mistake changes nothing. Returns the settings that aren't in this Stow, which change nothing either.
     @discardableResult
     public mutating func apply(_ text: String) throws -> [String] {
         var result = self
@@ -121,10 +121,7 @@ extension SettingsConfig {
             Self.sections(for: self).flatMap(\.settings).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         var theme: [ConfigEntry] = []
         var missing: [String] = []
-        let entries = try ConfigEntry.parse(text) {
-            settings[$0] != nil || ConfigEntry.isThemeKey($0) || $0.hasPrefix(Self.modulePrefix)
-        }
-        for entry in entries {
+        for entry in try ConfigEntry.parse(text) {
             if let setting = settings[entry.key] {
                 guard setting.set(&result, entry.value) else {
                     throw AppearanceConfigError.invalidLine(
@@ -141,14 +138,27 @@ extension SettingsConfig {
         return missing
     }
 
-    /// The titles of the settings that differ from `other`'s.
+    /// The settings that differ from `other`'s, each with its new value.
     public func changes(from other: SettingsConfig) -> [String] {
         let names = Set(modules.map(\.name))
-        let titles = Self.sections(for: self).flatMap { section in
-            section.settings.filter { $0.get(self) != $0.get(other) }
-                .map { names.contains(section.title) ? "\(section.title): \($0.title)" : $0.title }
+        var changes: [String] = []
+        for (title, settings) in Self.sections(for: self) {
+            let prefix = names.contains(title) ? "\(title) → " : ""
+            for setting in settings {
+                guard let value = setting.get(self), value != setting.get(other) else { continue }
+                let shown = setting.accepts == Self.onOff ? (value == "true" ? "on" : "off") : value
+                changes.append("\(prefix)\(setting.title): \(shown)")
+            }
         }
-        return titles + (appearance == other.appearance ? [] : ["Theme"])
+        if appearance != other.appearance { changes.append("Theme") }
+        return changes
+    }
+
+    /// The privacy settings that are on in `other` and off here. A restore keeps them on.
+    public func privacyTurnedOff(from other: SettingsConfig) -> [String] {
+        let keys = ["hide-note-previews", "keep-only-selected-organizations"]
+        let settings = Self.sections(for: self).flatMap(\.settings).filter { keys.contains($0.key) }
+        return settings.filter { $0.get(other) == "true" && $0.get(self) == "false" }.map(\.title)
     }
 
     private static let modulePrefix = "module."
@@ -215,7 +225,7 @@ extension SettingsConfig {
         ]
         let pullRequests = [
             choice(
-                "keep-finished-pull-requests", "Keep finished pull requests", \.terminalCardKeepTime,
+                "keep-finished-pull-requests", "Keep merged and closed", \.terminalCardKeepTime,
                 [("no", .dontKeep), ("hour", .hour), ("day", .day), ("week", .week)]),
             choice(
                 "group-pull-requests-by", "Group pull requests by", \.boardLayout.grouping,

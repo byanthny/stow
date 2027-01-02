@@ -94,30 +94,25 @@ extension SettingsCatalog {
     }
 }
 
-extension AppearanceSettings {
-    /// True while the colors are a preset's, so replacing them loses nothing.
-    var hasPresetColors: Bool {
-        [.default, .graphite, .paper].contains { (preset: AppearanceSettings) in
-            preset.colors == colors && preset.moduleColors == moduleColors && preset.colorScheme == colorScheme
-        }
-    }
-}
-
 extension AppStore {
-    /// Applies a preset, an imported theme, or the defaults, asking first when that loses colors chosen by hand.
-    func replaceTheme(
-        with settings: AppearanceSettings,
-        ask: @MainActor (NSAppearance?) -> Bool = { appearance in
-            StowAlert.run(
-                "Replace your theme?",
-                "Your own colors aren’t kept. To save them first, cancel and choose Export… under Share a theme.",
-                buttons: ["Replace", "Cancel"], appearance: appearance) == 0
-        }
-    ) {
-        let current = base.appearance
-        let keepsColors = settings.colors == current.colors && settings.moduleColors == current.moduleColors
-        guard current.hasPresetColors || keepsColors || ask(theme.snapshot.appKitAppearance) else { return }
+    /// Applies a preset, an imported theme, or the defaults, asking first when that loses what was set by hand.
+    func replaceTheme(with settings: AppearanceSettings, ask: (@MainActor () -> Bool)? = nil) {
+        guard mayReplaceTheme(with: settings, ask: ask) else { return }
         applyAppearance(settings)
+    }
+
+    /// Asks before `settings` replaces colors, fonts, or sizes set by hand. Text edited by hand asks only when it
+    /// replaces most of them, as a pasted theme does.
+    func mayReplaceTheme(
+        with settings: AppearanceSettings, isEdit: Bool = false, ask: (@MainActor () -> Bool)? = nil
+    ) -> Bool {
+        let own = base.appearance.ownValues(replacedBy: settings)
+        guard isEdit ? own.total > 1 && own.replaced * 2 > own.total : own.replaced > 0 else { return true }
+        if let ask { return ask() }
+        return StowAlert.run(
+            "Replace your theme?",
+            "The colors, fonts, and sizes you set aren’t kept. To save them first, cancel and choose Export… under Share a theme.",
+            buttons: ["Replace", "Cancel"], appearance: theme.snapshot.appKitAppearance) == 0
     }
 
     /// One appearance setting, applied to every window as it changes.
@@ -332,6 +327,7 @@ final class ThemeConfigDraft {
     func apply(to store: AppStore) -> Bool {
         do {
             let settings = try ThemeConfigTransfer.decode(Data(source.utf8))
+            guard store.mayReplaceTheme(with: settings, isEdit: true) else { return false }
             guard store.applyAppearance(settings) else {
                 throw AppearanceError.invalidValue("appearance settings")
             }

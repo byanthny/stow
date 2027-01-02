@@ -10,7 +10,7 @@ extension SettingsCatalog {
             .control(
                 "settings.config", "Settings",
                 hint:
-                    "Every setting and its default, to keep or share. It holds no notes, pull requests, or account details.",
+                    "Your settings and their defaults, to keep or share. It holds no notes, pull requests, or account details, but names the modules you added and their choices.",
                 keywords: "config text dotfiles copy edit paste"
             ) {
                 Button("Copy") { transfer.copy(from: profile) }.accessibilityIdentifier("settings.copyConfig")
@@ -43,7 +43,7 @@ extension SettingsCatalog {
 /// Copies, edits, imports and exports settings as text for Settings → Backup.
 @MainActor @Observable
 final class SettingsTransfer {
-    private(set) var status: String?
+    private(set) var status: String? { didSet { if let status { Announcement.post(status) } } }
     private(set) var problem: String?
     var isEditing = false
     /// The text in the editor, and why it wasn't applied.
@@ -68,14 +68,25 @@ final class SettingsTransfer {
         isEditing = true
     }
 
-    /// The settings the editor's text would change, or nil while it has a mistake.
-    var changes: String? {
+    /// What the editor's text would change, and the privacy settings it would turn off. Nil while it has a mistake.
+    var preview: (changes: String, warning: String?)? {
         guard let profile else { return nil }
         let current = store.settingsConfig(for: profile.manager)
         var config = current
-        guard (try? config.apply(source)) != nil else { return nil }
-        let titles = config.changes(from: current)
-        return titles.isEmpty ? "Changes nothing." : "Changes: \(titles.joined(separator: ", "))."
+        guard let missing = try? config.apply(source) else { return nil }
+        let changes = config.changes(from: current)
+        let off = config.privacyTurnedOff(from: current)
+        return (
+            (changes.isEmpty ? "Changes nothing." : "Changes: \(changes.joined(separator: "; ")).") + Self.leftOut(missing),
+            off.isEmpty ? nil : "This turns off \(ListFormatter.localizedString(byJoining: off))."
+        )
+    }
+
+    /// Names the first few settings that aren't in this Stow.
+    private static func leftOut(_ keys: [String]) -> String {
+        guard !keys.isEmpty else { return "" }
+        let names = keys.prefix(3).map { String($0.prefix(80)) } + (keys.count > 3 ? ["\(keys.count - 3) more"] : [])
+        return " Not in this Stow, so left out: \(ListFormatter.localizedString(byJoining: names))."
     }
 
     /// Applies what's in the editor and closes it, or says what's wrong and changes nothing.
@@ -84,14 +95,12 @@ final class SettingsTransfer {
         var config = store.settingsConfig(for: profile.manager)
         let current = config
         do {
-            let missing = try config.apply(source)
+            let leftOut = Self.leftOut(try config.apply(source))
             mistake = nil
+            guard store.mayReplaceTheme(with: config.appearance, isEdit: true) else { return }
             isEditing = false
             let refused = await store.apply(config, over: current, in: profile.manager)
-            let skipped =
-                missing.isEmpty
-                ? "" : " \(missing.count) for modules that aren’t in this Stow \(missing.count == 1 ? "was" : "were") skipped."
-            report(config == current ? "Nothing changed.\(skipped)" : "Settings applied.\(skipped)", problem: refused)
+            report((config == current ? "Nothing changed." : "Settings applied.") + leftOut, problem: refused)
         } catch { mistake = "Nothing has changed. \(error.localizedDescription)" }
     }
 
@@ -214,6 +223,8 @@ extension AppStore {
             let shortcut = mac.quickNoteShortcut.flatMap(ShortcutRecorder.shortcut(named:))
             if let name = mac.quickNoteShortcut, shortcut == nil {
                 problems.append("This keyboard has no key for the shortcut \(name.text).")
+            } else if let shortcut, ShortcutRecorder.advice(for: shortcut) != nil {
+                problems.append("\(shortcut.title) is a shortcut apps use, so it wasn’t set. Add ⌥, ⌃, or ⇧ to it.")
             } else {
                 await desktop.setQuickNoteShortcut(shortcut)
                 if desktop.settings.quickNoteShortcut != shortcut { problems.append(desktop.problem) }
@@ -240,12 +251,13 @@ private struct SettingsTransferPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $transfer.isEditing) {
+            let preview = transfer.preview
             ConfigEditor(
                 title: "Settings",
                 hint:
                     "Edit the values or paste settings from someone else, then apply. A setting that isn’t here stays as it is.",
                 id: "settings.config", source: $transfer.source, error: transfer.mistake,
-                changes: transfer.changes
+                changes: preview?.changes, warning: preview?.warning
             ) {
                 Task { await transfer.applyDraft() }
             } cancel: {

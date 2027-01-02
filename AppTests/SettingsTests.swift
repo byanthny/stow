@@ -73,9 +73,10 @@ final class SettingsTests: XCTestCase {
         transfer.begin(text + "always-show-profile-name = true\n", in: profile)
         XCTAssertFalse(second.hidesNotePreviews, "Opening settings changes nothing")
         XCTAssertEqual(
-            transfer.changes,
-            "Changes: Always show profile name, Hide note previews, Panels behind modules, Module icons, Group pull requests by, Sample cards: Cards, Theme."
+            transfer.preview?.changes,
+            "Changes: Always show profile name: on; Hide note previews: on; Panels behind modules: on; Module icons: on; Group pull requests by: repository; Sample cards → Cards: 7; Theme."
         )
+        XCTAssertNil(transfer.preview?.warning)
         await transfer.applyDraft()
         XCTAssertNil(transfer.mistake)
         XCTAssertNil(transfer.problem)
@@ -90,6 +91,20 @@ final class SettingsTests: XCTestCase {
         XCTAssertNotNil(transfer.mistake)
         XCTAssertTrue(transfer.isEditing, "The editor stays open with the mistake")
         XCTAssertTrue(second.hidesNotePreviews)
+
+        transfer.begin("hide-note-previews = false\nlater-setting = 1", in: profile)
+        XCTAssertEqual(
+            transfer.preview?.changes, "Changes: Hide note previews: off. Not in this Stow, so left out: later-setting.")
+        XCTAssertEqual(transfer.preview?.warning, "This turns off Hide note previews.")
+    }
+
+    func testSettingsAsTextDoNotTakeAShortcutAppsUse() async throws {
+        let manager = ProfileManager(dataFolder: try makeFolder(), isDemo: false, updateFetch: { [] })
+        let transfer = SettingsTransfer(store: try makeStore())
+        transfer.begin("quick-note-shortcut = command+C", in: ProfileHandle(id: UUID(), manager: manager))
+        await transfer.applyDraft()
+        XCTAssertNotNil(transfer.problem)
+        XCTAssertNil(manager.desktop.settings.quickNoteShortcut)
     }
 
     func testAShortcutNameFindsItsKey() throws {
