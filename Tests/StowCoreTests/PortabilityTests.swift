@@ -210,9 +210,49 @@ final class PortabilityTests: XCTestCase {
             var invalid = fixture()
             invalid.pins = [reference]
             XCTAssertThrowsError(try StowBackup.encode(invalid, createdAt: time)) {
-                XCTAssertEqual($0 as? PortabilityError, .invalidBackup)
+                XCTAssertEqual(
+                    $0 as? PortabilityError, .invalidRepository("\(reference.owner)/\(reference.repository)"))
             }
         }
+    }
+
+    func testACompanyManagedLoginIsBackedUp() throws {
+        var state = fixture()
+        let link = "https://github.com/synthetic_corp/app/pull/3"
+        let reference = try XCTUnwrap(PullRequestReference.parse(link))
+        XCTAssertEqual(reference.owner, "synthetic_corp")
+        XCTAssertEqual(parsePaste(link), .pin(reference, note: nil))
+        state.pullRequests.append(.init(reference: reference, title: "Synthetic"))
+        XCTAssertEqual(try StowBackup.decode(StowBackup.encode(state, createdAt: time)).pullRequests.count, 2)
+    }
+
+    func testARestoreNeverTurnsAPrivacySettingOff() {
+        var local = AppState()
+        local.hidesNotePreviews = true
+        local.keepsOnlySelectedOwners = true
+        local.ownerSelection = OwnerSelection(["acme"])
+        var backup = AppState()
+        backup.ownerSelection = OwnerSelection(["other"])
+        backup.pullRequests = ["acme", "other", "pinned"].map {
+            .init(reference: .init(owner: $0, repository: "app", number: 1), title: "Synthetic")
+        }
+        backup.pins = [backup.pullRequests[2].reference]
+        var restored = backup.keepingMachineLocalSettings(from: local)
+        XCTAssertTrue(restored.hidesNotePreviews)
+        XCTAssertTrue(restored.keepsOnlySelectedOwners)
+        XCTAssertEqual(restored.ownerSelection, local.ownerSelection)
+        XCTAssertEqual(restored.pullRequests.map(\.reference.owner), ["acme", "pinned"])
+
+        // On only in the backup, they come with it.
+        backup.hidesNotePreviews = true
+        backup.keepsOnlySelectedOwners = true
+        restored = backup.keepingMachineLocalSettings(from: AppState())
+        XCTAssertTrue(restored.hidesNotePreviews)
+        XCTAssertEqual(restored.ownerSelection, backup.ownerSelection)
+        XCTAssertEqual(restored.pullRequests.map(\.reference.owner), ["other", "pinned"])
+        // Off in both, every card stays.
+        backup.keepsOnlySelectedOwners = false
+        XCTAssertEqual(backup.keepingMachineLocalSettings(from: AppState()).pullRequests.count, 3)
     }
 
     func testBackupsNeverCarryTheSourceMacsGitHubCLILocation() throws {

@@ -7,6 +7,66 @@ import XCTest
 
 @MainActor
 final class AppearanceIntegrationTests: XCTestCase {
+    func testAThemeMadeByHandIsReplacedOnlyAfterAsking() throws {
+        let store = AppStore(
+            stateURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                .appendingPathComponent("state.json"), accessoryProviders: [])
+        store.replaceTheme(with: .paper) {
+            XCTFail("A preset replaces a preset without asking")
+            return false
+        }
+        XCTAssertEqual(store.base.appearance.colors, AppearanceSettings.paper.colors)
+        var custom = AppearanceSettings.paper
+        custom.colors.note = "#123456"
+        store.applyAppearance(custom)
+        store.replaceTheme(with: .graphite) { false }
+        XCTAssertEqual(store.base.appearance.colors.note, "#123456")
+        custom.colors.text = "#102030"
+        XCTAssertTrue(
+            store.mayReplaceTheme(with: custom, isEdit: true) {
+                XCTFail("Editing a theme's text asks nothing")
+                return false
+            })
+        store.applyAppearance(custom)
+        XCTAssertFalse(store.mayReplaceTheme(with: .graphite, isEdit: true) { false })
+        store.replaceTheme(with: .graphite) { true }
+        XCTAssertEqual(store.base.appearance.colors, AppearanceSettings.graphite.colors)
+    }
+
+    func testAnEditFitsOnlyWhileTheNoteStaysWithinItsLimit() {
+        let limit = MarkdownTransfer.maximumNoteByteCount
+        let full = String(repeating: "a", count: limit) as NSString
+        XCTAssertTrue(NativeEditor.fits("b", in: "a", replacing: NSRange(location: 0, length: 0)))
+        XCTAssertFalse(NativeEditor.fits("b", in: full, replacing: NSRange(location: 0, length: 0)))
+        XCTAssertTrue(NativeEditor.fits("b", in: full, replacing: NSRange(location: 0, length: 1)))
+        XCTAssertFalse(NativeEditor.fits("é", in: full, replacing: NSRange(location: 0, length: 1)))
+        XCTAssertTrue(NativeEditor.fits("", in: full, replacing: NSRange(location: 0, length: limit)))
+    }
+
+    func testTextChangedOutsideTheEditorClearsItsUndo() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered,
+            defer: true)
+        window.isReleasedWhenClosed = false
+        let editor = NoteTextView(frame: window.contentLayoutRect)
+        editor.allowsUndo = true
+        window.contentView = editor
+        let undo = try XCTUnwrap(editor.undoManager)
+        undo.groupsByEvent = false
+        func type(_ text: String) {
+            undo.beginUndoGrouping()
+            editor.insertText(text, replacementRange: NSRange(location: (editor.string as NSString).length, length: 0))
+            undo.endUndoGrouping()
+        }
+        type("Synthetic milk, eggs")
+        XCTAssertTrue(undo.canUndo)
+        NativeEditor.replaceText(of: editor, with: "Another synthetic text from outside")
+        XCTAssertFalse(undo.canUndo)
+        type(" and more")
+        undo.undo()
+        XCTAssertEqual(editor.string, "Another synthetic text from outside")
+    }
+
     func testNativeEditorAppearancePreservesSourceAndSelection() throws {
         let editor = NSTextView()
         editor.isRichText = false
@@ -172,7 +232,7 @@ final class AppearanceIntegrationTests: XCTestCase {
         XCTAssertNil(editor.link(at: center(of: "this", in: editor)))
 
         let menu = try XCTUnwrap(editor.menu(for: try rightClick(at: link, in: editor)))
-        XCTAssertEqual(menu.items.first?.title, "Open Link")
+        XCTAssertEqual(menu.items.first?.title, "Open link")
         XCTAssertEqual(menu.items.first?.representedObject as? URL, guide)
     }
 
@@ -186,7 +246,7 @@ final class AppearanceIntegrationTests: XCTestCase {
         // The insertion point nearest the click ends the link, but the click is past its text.
         XCTAssertNil(editor.link(at: beside))
         let menu = try XCTUnwrap(editor.menu(for: try rightClick(at: beside, in: editor)))
-        XCTAssertFalse(menu.items.contains { $0.title == "Open Link" })
+        XCTAssertFalse(menu.items.contains { $0.title == "Open link" })
         XCTAssertEqual(editor.link(at: NSPoint(x: link.maxX - 2, y: link.midY)), guide)
         XCTAssertNotNil(editor.textLayoutManager, "Hit testing keeps the note on TextKit 2")
     }
@@ -497,6 +557,8 @@ final class AppearanceIntegrationTests: XCTestCase {
         let (host, first) = try await showNote()
         let focused = await waitUntil(host) { window.firstResponder === first }
         XCTAssertTrue(focused, "A new note takes focus")
+        let taken = await waitUntil(host) { store.focusNoteID == nil }
+        XCTAssertTrue(taken)
         window.makeFirstResponder(nil)
 
         // Rebuilt, as collapsing and expanding Notes does, the note leaves focus where it is.

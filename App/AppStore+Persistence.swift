@@ -25,7 +25,7 @@ extension AppStore {
         do {
             notesWatcher = try NotesFolderWatcher(directory: notesDirectory, changed: filesChanged)
         } catch {
-            noteFileMessage = "Automatic file watching is unavailable. Return to Stow to reload external edits."
+            noteFileMessage = "Stow can’t see changes from other apps right away. They show when you come back to Stow."
         }
     }
 
@@ -40,6 +40,30 @@ extension AppStore {
                 try Task.checkCancellation()
                 _ = await self?.persist()
             } catch {}
+        }
+    }
+
+    /// What to say when a profile's saved data doesn't open.
+    func openingFailure(_ error: any Error) -> String {
+        switch error as? StateError {
+        case .unsupportedVersion where needsNewerStow:
+            "A newer version of Stow saved this profile. Nothing was changed. Update Stow to open it. Notes you write here can’t be saved."
+        case .notesMissing:
+            "The notes folder is missing or was replaced, and some notes aren’t in it. Put it back and reopen Stow, or recover what’s there."
+        case .unreadableNotes:
+            "\(error.localizedDescription) Your notes are all still in the notes folder. Save the file as UTF-8 text, up to 8 MiB, and reopen Stow, or recover the other notes."
+        default: "Stow couldn’t open its saved data, and left the file as it was. Choose Recover saved data… to keep a copy and start again."
+        }
+    }
+
+    private func savingFailure(_ error: any Error) -> String {
+        switch error as? StateError {
+        case .unreadableNotes:
+            "Nothing is being saved. \(error.localizedDescription) Save the file as UTF-8 text, up to 8 MiB, or move it out of the notes folder. Your changes are kept in memory."
+        case .noteTooLarge:
+            "Nothing is being saved. \(error.localizedDescription) Shorten or split it. Your changes are kept in memory."
+        default:
+            "Changes are in memory. Saving failed; check the notes folder, available space, and file permissions."
         }
     }
 
@@ -73,8 +97,7 @@ extension AppStore {
                     persistedRevision = revision
                     if saveError != nil { saveError = nil }
                 } catch {
-                    saveError =
-                        "Changes are in memory. Saving failed; check the notes folder, available space, and file permissions."
+                    saveError = savingFailure(error)
                     return false
                 }
             } while persistedRevision != changeRevision
@@ -100,7 +123,7 @@ extension AppStore {
                 onDelete?(id)
                 changeRevision &+= 1
             } else {
-                noteFileMessage = "An external deletion conflicted with unsaved text. Your text has been kept."
+                noteFileMessage = "Another app deleted a note’s file while you were typing. Your text is kept."
             }
         }
         for incoming in result.state.notes {
@@ -110,6 +133,8 @@ extension AppStore {
                     if incoming.markdown != original.markdown {
                         note.markdown = incoming.markdown
                         note.updatedAt = incoming.updatedAt
+                        // One more save tells the repository the board has this text, so what's typed next is no conflict.
+                        changeRevision &+= 1
                     }
                 } else if incoming.markdown != original.markdown, incoming.markdown != note.markdown {
                     // Text written outside while the note turned secure is kept as a secure note of its own.
@@ -126,7 +151,7 @@ extension AppStore {
                     conflictNoteIDs.insert(preserved.id)
                     changeRevision &+= 1
                     noteFileMessage =
-                        "An external edit conflicted with unsaved text. Both versions have been kept as notes."
+                        "Another app changed a note while you were typing. Both versions are kept as notes."
                 }
             } else if previous[incoming.id] == nil, !deletedNoteIDs.contains(incoming.id) {
                 notes.append(NoteModel(incoming))
@@ -134,27 +159,30 @@ extension AppStore {
         }
         if !result.conflictNoteIDs.isEmpty {
             conflictNoteIDs.formUnion(result.conflictNoteIDs)
-            noteFileMessage = "An external edit conflicted with unsaved text. Both versions have been kept as notes."
+            noteFileMessage = "Another app changed a note while you were typing. Both versions are kept as notes."
         }
     }
 
-    /// The final save at quit, from the state in memory now. From here on edits schedule no saves. A save that
-    /// succeeds closes the repository, so a save still running cannot write an older state over it.
+    /// The final save at quit. It closes the repository when it succeeds.
     func terminationSave() -> Task<Bool, Never> {
         isTerminating = true
         saveTask?.cancel()
         let snapshot = self.snapshot()
         let deletions = deletedNoteIDs
+        let (madePlain, secrets) = (madePlainIDs, secrets)
         let writer = repository
         let reopening = reopenTask
         // An empty state saved before the profile loads would delete its notes.
         let blocked = !isLoaded || storageNeedsRecovery || isRestoringBackup || isStopped
+        // Saved data that didn't open stays as it is, so without changes since there is nothing to lose.
+        let losesNothing = storageNeedsRecovery && recoveryTask == nil && changeRevision == persistedRevision
         let save = Task.detached {
-            guard !blocked else { return false }
+            guard !blocked else { return losesNothing }
             // A quit cancelled before this one may still be reopening the repository.
             await reopening?.value
             do {
                 try await writer.saveAndClose(snapshot, deletedNoteIDs: deletions)
+                for id in madePlain { try? secrets.removeSecret(for: id) }
                 return true
             } catch { return false }
         }
@@ -162,8 +190,7 @@ extension AppStore {
         return save
     }
 
-    /// Undoes a quit the person cancelled: edits schedule saves again, and a repository the final save closed
-    /// opens again before the next write, so the profile never silently stops saving.
+    /// Undoes a quit the person cancelled, so edits save again.
     func cancelTermination() {
         isTerminating = false
         guard let save = terminationTask else { return }
@@ -182,8 +209,7 @@ extension AppStore {
         return await persist()
     }
 
-    /// The last write of a closing profile, after `stop()`. Waits for a restore, recovery, or save still running,
-    /// writes the final state, and closes the writer, so nothing writes once the profile releases its lock.
+    /// The last write of a closing profile, after `stop()` and any write still running.
     func saveAndClose() async -> Bool {
         if let restoreTask { _ = await restoreTask.value }
         if let recoveryTask { await recoveryTask.value }
@@ -192,19 +218,22 @@ extension AppStore {
         guard isStopped, isLoaded, !storageNeedsRecovery, !isRestoringBackup else { return false }
         do {
             try await repository.saveAndClose(snapshot(), deletedNoteIDs: deletedNoteIDs)
+            removeSecretsOfPlainNotes()
             return true
         } catch { return false }
     }
 
-    /// Transfers reconcile live files before taking a single in-memory snapshot.
+    /// Transfers reconcile live files before taking a single in-memory snapshot. While saving fails, what is in memory
+    /// can still be carried out of Stow, and `saveError` says so.
     func portableSnapshot() async throws -> AppState {
-        guard !isRestoringBackup, await flush(), !isRestoringBackup else {
+        let saved = await flush()
+        guard saved || (isLoaded && !isStopped && !storageNeedsRecovery), !isRestoringBackup else {
             throw DataTransferFileError.cannotSynchronize
         }
         return snapshot()
     }
 
-    /// Backs up unreadable saved data and starts fresh. A closing profile waits for it to finish.
+    /// Backs up unreadable saved data, then opens what can be read or starts fresh. A closing profile waits for it to finish.
     func recoverState() async {
         guard !isStopped, recoveryTask == nil else { return }
         let recovery = Task { await recover() }
@@ -216,11 +245,42 @@ extension AppStore {
     private func recover() async {
         guard !isStopped else { return }
         do {
-            try await repository.recoverByBackingUp()
+            let recovery = try await repository.recoverByBackingUp()
+            let readable = recovery.state
+            if let readable { adoptRecovered(readable) }
             storageNeedsRecovery = false
+            clearKeychainProblem()
             _ = await flush()
             await watchNotesFolder()
-        } catch { saveError = "Recovery could not create a backup. The original files are unchanged." }
+            noteFileMessage = whatMoved(in: recovery) ?? noteFileMessage
+            guard readable != nil else { return }
+            configureGitHub()
+            onRestoreWindows?()
+        } catch {
+            saveError =
+                "Recovery couldn’t make a backup, so nothing was changed. Check the available space and that no note file is locked, then try again."
+        }
+    }
+
+    /// Where a recovery put what it couldn't read.
+    private func whatMoved(in recovery: StateRecovery) -> String? {
+        let moved = [recovery.state == nil ? recovery.backup : nil, recovery.notesBackup].compactMap { $0?.lastPathComponent }
+        guard !moved.isEmpty else { return nil }
+        let others = recovery.otherNotes.map(\.lastPathComponent)
+        return "What Stow couldn’t read is in \(moved.formatted(.list(type: .and))), in the same folder as your notes folder."
+            + (others.isEmpty ? "" : " Notes from a restored backup are in \(others.formatted(.list(type: .and))).")
+    }
+
+    /// Shows what a recovery read, with the notes written since. A store stopped meanwhile needs it for its final save.
+    private func adoptRecovered(_ state: AppState) {
+        let written = notes
+        notes = []
+        adopt(state)
+        notes.append(contentsOf: written)
+        if isArrival { base = base.preparedForArrival(keepingSecretScope: arrivalKeepsSecrets) }
+        offersGitHubSetup = false
+        theme.apply(base.appearance)
+        if !base.boardLayout.notesStartCollapsed { expandedNoteIDs = Set(notes.map(\.id)) }
     }
 
     /// Replaces the profile's notes and settings with a backup. A closing profile waits for it to finish.
@@ -233,8 +293,15 @@ extension AppStore {
     }
 
     private func replaceState(with replacement: AppState) async -> Bool {
-        guard !isRestoringBackup, !isTerminating, !isStopped, (try? StowBackup.encode(replacement)) != nil else {
-            return false
+        guard !isRestoringBackup, !isTerminating, !isStopped, !needsNewerStow,
+            (try? StowBackup.encode(replacement)) != nil
+        else { return false }
+        // What opens from the saved data has this Mac's settings and the name of its secure notes' secrets.
+        var recovered: String?
+        if storageNeedsRecovery {
+            await recoverState()
+            guard !storageNeedsRecovery, !isTerminating, !isStopped else { return false }
+            recovered = noteFileMessage
         }
         isRestoringBackup = true
         sessionGeneration += 1
@@ -265,7 +332,7 @@ extension AppStore {
             let backup = folder.appendingPathComponent("pre-restore-\(UUID().uuidString).stowbackup")
             try DataTransferFiles.writePrivateAtomically(StowBackup.encode(snapshot()), to: backup)
             // A received backup never chooses this Mac's GitHub CLI or turns GitHub access on.
-            let result = try await repository.restore(replacement.keepingMachineLocalSettings(from: base))
+            let result = try await repository.restore(replacement.keepingMachineLocalSettings(from: snapshot()))
             sessionGeneration += 1
             cancelDetails()
             for task in accessoryRuns.values { task.cancel() }
@@ -276,7 +343,7 @@ extension AppStore {
             for run in moduleRuns.values { run.forget() }
             deletedNoteIDs.removeAll()
             conflictNoteIDs.removeAll()
-            noteFileMessage = nil
+            noteFileMessage = recovered
             storageNeedsRecovery = false
             saveError = nil
             changeRevision &+= 1

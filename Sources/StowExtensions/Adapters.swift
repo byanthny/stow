@@ -10,8 +10,7 @@ public struct InProcessAdapter: AccessoryProvider {
     }
 }
 
-/// Exercises the complete serialized boundary without pretending to launch or sandbox a process.
-/// A future process transport can send these same request and response JSON values.
+/// Passes a provider's requests and results through JSON and back.
 public struct JSONRoundTripAdapter: AccessoryProvider {
     private let provider: any AccessoryProvider
     public var descriptor: AccessoryDescriptor { provider.descriptor }

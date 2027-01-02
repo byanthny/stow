@@ -163,8 +163,7 @@ private struct NewProfilePresenter: ViewModifier {
     }
 }
 
-/// One profile in Settings → Profiles: its color, icon, and name, then its place in the list and Delete…. With one
-/// profile only the color, icon, and name show, since the rest would have nothing to do.
+/// One profile in Settings: its color, icon and name, and with several profiles its place and Delete.
 private struct ProfileRow: View {
     let entry: ProfileEntry
     let position: Int
@@ -278,7 +277,7 @@ private struct ProfileRow: View {
     private func confirmDelete() {
         let choice = StowAlert.run(
             "Delete \(entry.name)?",
-            "Stow closes the profile and moves its folder, with its notes and settings, to the Trash. You can put it back from the Trash until you empty it.",
+            "Stow closes the profile and moves its folder, with its notes and settings, to the Trash. You can put it back from the Trash until you empty it. The text of its secure notes stays in your Keychain; to remove it, delete those notes first.",
             buttons: ["Move to Trash", "Cancel"], firstIsDestructive: true)
         guard choice == 0 else { return }
         // When this window closes with the profile, the manager says why a deletion failed instead.
@@ -475,8 +474,7 @@ struct ProfileIconView: View {
 }
 
 extension ProfileIcon {
-    /// The icon when this Mac can show it: nil for a symbol that macOS does not have, such as one from a newer
-    /// release on a profile copied from another Mac.
+    /// The icon, or nil for a symbol this Mac doesn't have.
     var displayable: ProfileIcon? {
         if case .symbol(let name) = self, NSImage(systemSymbolName: name, accessibilityDescription: nil) == nil {
             return nil
@@ -501,8 +499,7 @@ extension Color {
     }
 }
 
-/// Why a change to profiles failed, as Settings and the deletion alert say it. Nil when there is nothing to say, as
-/// when the person kept a profile open after its changes could not be saved.
+/// Why a change to profiles failed, or nil when there is nothing to say.
 func profileProblem(_ error: any Error, name: String) -> String? {
     if error is CancellationError { return nil }
     switch error as? ProfileError {

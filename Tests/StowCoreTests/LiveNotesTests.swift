@@ -27,7 +27,9 @@ final class LiveNotesTests: XCTestCase {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(state)
+        var legacy = state
+        legacy.schemaVersion = 1
+        return try encoder.encode(legacy)
     }
 
     func testV1MigrationBacksUpExactOriginalBeforePublishingMetadataOnlyIndex() async throws {
@@ -167,13 +169,123 @@ final class LiveNotesTests: XCTestCase {
     }
 
     func testARecoveryClearsTheRecord() async throws {
-        let repository = StateRepository(url: try directory().appendingPathComponent("state.json"))
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
         try await repository.save(state("before the recovery"))
         let notes = await repository.notesDirectory
+        try Data("damaged".utf8).write(to: url)
         try await repository.recoverByBackingUp()
         XCTAssertFalse(FileManager.default.fileExists(atPath: notes.path))
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: false)
         XCTAssertTrue(repository.noteFiles.match(notes), "Files from before the recovery are still recorded")
+    }
+
+    func testARecoveryMovesTheNotesFolderWithEveryNoteInIt() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        try await repository.save(state("before the recovery"))
+        let file = await repository.noteFileURL(id: state().notes[0].id)
+        let damaged = Data("damaged".utf8)
+        try damaged.write(to: url)
+        let recovery = try await repository.recoverByBackingUp()
+        let kept = try XCTUnwrap(recovery.notesBackup).appendingPathComponent(file.lastPathComponent)
+        XCTAssertEqual(try Data(contentsOf: kept), Data("before the recovery".utf8))
+        XCTAssertEqual(try Data(contentsOf: try XCTUnwrap(recovery.backup)), damaged)
+    }
+
+    func testARecoveryNamesTheFoldersOfRestoredBackups() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        try await repository.save(state("before the restore"))
+        _ = try await repository.restore(state("restored"))
+        let restored = await repository.notesDirectory
+        try Data("damaged".utf8).write(to: url)
+        let recovery = try await StateRepository(url: url).recoverByBackingUp()
+        XCTAssertEqual(recovery.otherNotes.map(\.lastPathComponent), [restored.lastPathComponent])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: restored.path).count, 1)
+    }
+
+    func testARecoveryThatCannotMakeItsBackupChangesNothing() async throws {
+        let root = try directory()
+        let url = root.appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        let original = threeNotes()
+        try await repository.save(original)
+        let damaged = await repository.noteFileURL(id: original.notes[1].id)
+        try Data([0xFF]).write(to: damaged)
+        let reopened = StateRepository(url: url)
+        await assertThrows(.unreadableNotes([damaged.lastPathComponent])) { _ = try await reopened.load() }
+        let before = try FileManager.default.contentsOfDirectory(atPath: root.path).sorted()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path) }
+        await assertThrows(.recoveryFailed) { _ = try await reopened.recoverByBackingUp() }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path).sorted(), before)
+        let recovery = try await reopened.recoverByBackingUp()
+        XCTAssertEqual(recovery.state?.notes.map(\.markdown), ["first", "third"])
+    }
+
+    func testARecoveryThatCannotMoveALockedFileChangesNothing() async throws {
+        let root = try directory()
+        let url = root.appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        let original = threeNotes()
+        try await repository.save(original)
+        let folder = await repository.notesDirectory
+        let damaged = original.notes.prefix(2).map { folder.appendingPathComponent("\($0.id.uuidString).md") }
+        for file in damaged { try Data([0xFF]).write(to: file) }
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: damaged[1].path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: damaged[1].path) }
+        func names() throws -> [String] { try FileManager.default.subpathsOfDirectory(atPath: root.path).sorted() }
+        let before = try names()
+        let reopened = StateRepository(url: url)
+        await assertThrows(.recoveryFailed) { _ = try await reopened.recoverByBackingUp() }
+        XCTAssertEqual(try names(), before)
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: damaged[1].path)
+        let recovery = try await reopened.recoverByBackingUp()
+        XCTAssertEqual(recovery.state?.notes.map(\.markdown), ["third"])
+    }
+
+    func testFailedSavesKeepOneCopyOfAnOutsideEdit() async throws {
+        for secure in [false, true] {
+            let url = try directory().appendingPathComponent("state.json")
+            let repository = StateRepository(url: url)
+            var typed = state("one")
+            if secure { typed.notes = [Note(secure: SecureNote(title: "Synthetic")), Note(markdown: "other")] }
+            try await repository.save(typed)
+            let file = await repository.noteFileURL(id: typed.notes[0].id)
+            try Data("outside".utf8).write(to: file)
+            // The copy of the outside text is written, then the note's file or the index can't be.
+            let locked = secure ? url : file
+            try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: locked.path)
+            addTeardownBlock { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: locked.path) }
+            for attempt in 1...3 {
+                typed.notes[secure ? 1 : 0].markdown = "typed \(attempt)"
+                await assertThrows(.unwritable) { _ = try await repository.saveMerging(typed) }
+            }
+            try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: locked.path)
+            let saved = try await repository.saveMerging(typed).state.notes.map(\.markdown).sorted()
+            XCTAssertEqual(saved, secure ? ["", "outside", "typed 3"] : ["outside", "typed 3"])
+        }
+    }
+
+    func testANoteFileIsDeletedOnlyOnceTheIndexIsWritten() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        var notes = threeNotes()
+        try await repository.save(notes)
+        let removed = notes.notes.removeLast().id
+        let file = await repository.noteFileURL(id: removed)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path) }
+        do {
+            _ = try await repository.saveMerging(notes, deletedNoteIDs: [removed])
+            XCTFail("The index can't be written")
+        } catch { XCTAssertEqual(error as? StateError, .unwritable) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path)
+        _ = try await repository.saveMerging(notes, deletedNoteIDs: [removed])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
     func testCleanExternalAdoptionSurvivesStaleQuitSnapshot() async throws {
@@ -364,11 +476,11 @@ final class LiveNotesTests: XCTestCase {
         do {
             _ = try await repository.saveMerging(original)
             XCTFail("Expected invalid UTF8")
-        } catch { XCTAssertEqual(error as? StateError, .corrupt) }
+        } catch { XCTAssertEqual(error as? StateError, .unreadableNotes([sourceURL.lastPathComponent])) }
         do {
             try await repository.save(original)
             XCTFail("Expected invalid UTF8 again")
-        } catch { XCTAssertEqual(error as? StateError, .corrupt) }
+        } catch { XCTAssertEqual(error as? StateError, .unreadableNotes([sourceURL.lastPathComponent])) }
         XCTAssertEqual(try Data(contentsOf: url), index)
         XCTAssertEqual(try Data(contentsOf: sourceURL), invalid)
 
@@ -403,7 +515,10 @@ final class LiveNotesTests: XCTestCase {
             do {
                 _ = try await repository.saveMerging(original)
                 XCTFail("Expected symlink refusal")
-            } catch { XCTAssertEqual(error as? StateError, .unreadable) }
+            } catch {
+                let file = "\(original.notes[0].id.uuidString).md"
+                XCTAssertEqual(error as? StateError, replaceDirectory ? .unreadable : .unreadableNotes([file]))
+            }
             XCTAssertEqual(try Data(contentsOf: url), index)
             if !replaceDirectory { XCTAssertEqual(try Data(contentsOf: target), Data("untouched target".utf8)) }
         }
@@ -426,7 +541,7 @@ final class LiveNotesTests: XCTestCase {
         do {
             _ = try await StateRepository(url: url).load()
             XCTFail("Expected missing directory on restart")
-        } catch { XCTAssertEqual(error as? StateError, .unreadable) }
+        } catch { XCTAssertEqual(error as? StateError, .notesMissing) }
 
         try FileManager.default.moveItem(at: notesDirectory.appendingPathExtension("moved"), to: notesDirectory)
         var edited = original
@@ -487,6 +602,261 @@ final class LiveNotesTests: XCTestCase {
         XCTAssertEqual(result.state.notes, Array(notes.notes.prefix(2)))
     }
 
+    func testANotesFolderReplacedBetweenSavesKeepsEveryNote() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        let notes = threeNotes()
+        try await repository.save(notes)
+        // No save runs while the folder is away.
+        _ = try await replaceFolder(of: repository)
+        let result = try await repository.saveMerging(notes)
+        XCTAssertEqual(result.externallyDeletedIDs, [])
+        XCTAssertEqual(result.state.notes, notes.notes)
+        let saved = try await StateRepository(url: url).load()
+        XCTAssertEqual(saved.notes.map(\.markdown), ["first", "second", "third"])
+    }
+
+    func testADeletedFileDeletesItsNoteInEveryFolderStowKnows() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        let notes = threeNotes()
+        func deletesItsNote(_ repository: StateRepository, _ step: String) async throws {
+            let id = notes.notes[2].id
+            try FileManager.default.removeItem(at: await repository.noteFileURL(id: id))
+            let result = try await repository.saveMerging(notes)
+            XCTAssertEqual(result.externallyDeletedIDs, [id], step)
+            try await repository.save(result.state)
+            try await repository.save(notes)
+        }
+        try await repository.save(notes)
+        try await deletesItsNote(repository, "The folder the first save made")
+        let reopened = StateRepository(url: url)
+        _ = try await reopened.load()
+        try await deletesItsNote(reopened, "The folder a load read")
+        _ = try await reopened.restore(notes)
+        try await deletesItsNote(reopened, "The folder a restore made")
+        try Data("damaged".utf8).write(to: url)
+        try await reopened.recoverByBackingUp()
+        try await reopened.save(notes)
+        try await deletesItsNote(reopened, "The folder made after a recovery")
+    }
+
+    func testANotesFolderReplacedWhileStowWasClosedIsNotRead() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        let notes = threeNotes()
+        try await repository.save(notes)
+        let index = try Data(contentsOf: url)
+        let folder = await repository.notesDirectory
+        let moved = try await replaceFolder(of: repository)
+        await assertThrows(.notesMissing) { _ = try await StateRepository(url: url).load() }
+        XCTAssertEqual(try Data(contentsOf: url), index)
+
+        // A copy of the whole folder is another folder with every note.
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.copyItem(at: moved, to: folder)
+        let reopened = StateRepository(url: url)
+        let loaded = try await reopened.load()
+        XCTAssertEqual(loaded.notes, notes.notes)
+
+        // Once Stow has saved there, a file deleted while it's closed deletes its note.
+        try await reopened.save(loaded)
+        try FileManager.default.removeItem(at: await reopened.noteFileURL(id: notes.notes[1].id))
+        let after = try await StateRepository(url: url).load()
+        XCTAssertEqual(after.notes.map(\.markdown), ["first", "third"])
+    }
+
+    func testAnOldCopyThatComesBackOverNewerTextIsKeptAsACopy() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        var notes = threeNotes()
+        try await repository.save(notes)
+        let moved = try await replaceFolder(of: repository)
+        let id = notes.notes[1].id
+        notes.notes[1].markdown = "typed while the folder was away"
+        _ = try await repository.saveMerging(notes)
+
+        let file = await repository.noteFileURL(id: id)
+        let old = try Data(contentsOf: moved.appendingPathComponent(file.lastPathComponent))
+        try old.write(to: file, options: .atomic)
+        let result = try await repository.saveMerging(notes)
+        XCTAssertEqual(result.state.notes.first { $0.id == id }?.markdown, "typed while the folder was away")
+        let copy = try XCTUnwrap(result.conflictNoteIDs.first)
+        XCTAssertEqual(result.state.notes.first { $0.id == copy }?.markdown, "second")
+
+        // An edit made outside later is read as usual.
+        try Data("edited outside".utf8).write(to: file, options: .atomic)
+        let edited = try await repository.saveMerging(result.state)
+        XCTAssertEqual(edited.conflictNoteIDs, [])
+        XCTAssertEqual(edited.state.notes.first { $0.id == id }?.markdown, "edited outside")
+    }
+
+    func testANoteDeletedOrMadeSecureWhileTheFolderIsAwayStaysSo() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        var notes = threeNotes()
+        try await repository.save(notes)
+        let moved = try await replaceFolder(of: repository)
+        let (deleted, secured) = (notes.notes[1].id, notes.notes[2].id)
+        notes.notes[2].secure = SecureNote(title: "Synthetic")
+        notes.notes[2].markdown = ""
+        notes.notes.remove(at: 1)
+        _ = try await repository.saveMerging(notes, deletedNoteIDs: [deleted])
+        for id in [deleted, secured] {
+            let file = await repository.noteFileURL(id: id)
+            let old = try Data(contentsOf: moved.appendingPathComponent(file.lastPathComponent))
+            try old.write(to: file, options: .atomic)
+        }
+        let result = try await repository.saveMerging(notes)
+        XCTAssertEqual(result.state.notes, notes.notes)
+        XCTAssertEqual(result.conflictNoteIDs, [])
+        let deletedFile = await repository.noteFileURL(id: deleted)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: deletedFile.path))
+        let securedFile = await repository.noteFileURL(id: secured)
+        XCTAssertEqual(try Data(contentsOf: securedFile), Data())
+
+        // Put back a second time, the deleted note's file was meant to come back.
+        try Data("second".utf8).write(to: deletedFile, options: .atomic)
+        let returned = try await repository.saveMerging(notes)
+        XCTAssertEqual(returned.state.notes.first { $0.id == deleted }?.markdown, "second")
+    }
+
+    func testRecoveryWithoutTheNotesFolderKeepsSettingsAndSecureNotes() async throws {
+        for hasEmptyFolder in [false, true] {
+            let url = try directory().appendingPathComponent("state.json")
+            let repository = StateRepository(url: url)
+            var original = threeNotes()
+            let secure = Note(secure: SecureNote(title: "Synthetic"), createdAt: time, updatedAt: time)
+            original.notes.append(secure)
+            original.secretScope = UUID()
+            original.collapsedSections = ["synthetic"]
+            try await repository.save(original)
+            let index = try Data(contentsOf: url)
+            let folder = await repository.notesDirectory
+            let moved = try await replaceFolder(of: repository)
+            if !hasEmptyFolder { try FileManager.default.removeItem(at: folder) }
+
+            let reopened = StateRepository(url: url)
+            await assertThrows(.notesMissing) { _ = try await reopened.load() }
+            let recovery = try await reopened.recoverByBackingUp()
+            XCTAssertEqual(try Data(contentsOf: XCTUnwrap(recovery.backup)), index)
+            let state = try XCTUnwrap(recovery.state)
+            XCTAssertEqual(state.notes, [secure])
+            XCTAssertEqual(state.secretScope, original.secretScope)
+            XCTAssertEqual(state.collapsedSections, ["synthetic"])
+            try await reopened.save(state)
+            let saved = try await StateRepository(url: url).load()
+            XCTAssertEqual(saved.notes, [secure])
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: moved.path).count, 4)
+        }
+    }
+
+    func testRecoveryFromADamagedNoteFileKeepsEveryOtherNote() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        let original = threeNotes()
+        try await repository.save(original)
+        let damaged = await repository.noteFileURL(id: original.notes[1].id)
+        let bytes = Data([0xFF, 0xFE])
+        try bytes.write(to: damaged)
+        let reopened = StateRepository(url: url)
+        await assertThrows(.unreadableNotes([damaged.lastPathComponent])) { _ = try await reopened.load() }
+        let recovery = try await reopened.recoverByBackingUp()
+        XCTAssertEqual(recovery.state?.notes.map(\.markdown), ["first", "third"])
+        let aside = try XCTUnwrap(recovery.notesBackup)
+        XCTAssertEqual(aside.deletingLastPathComponent().path, url.deletingLastPathComponent().path)
+        XCTAssertEqual(try Data(contentsOf: aside.appendingPathComponent(damaged.lastPathComponent)), bytes)
+    }
+
+    func testEveryUnreadableNoteFileIsNamedAndOpensOnceItIsFixed() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        let original = threeNotes()
+        try await repository.save(original)
+        let folder = await repository.notesDirectory
+        let files = [0, 2].map { folder.appendingPathComponent("\(original.notes[$0].id.uuidString).md") }
+        try Data("caf\u{e9}".unicodeScalars.map { UInt8($0.value) }).write(to: files[0])
+        try Data(count: MarkdownTransfer.maximumNoteByteCount + 1).write(to: files[1])
+        let names = files.map(\.lastPathComponent).sorted()
+        await assertThrows(.unreadableNotes(names)) { _ = try await StateRepository(url: url).load() }
+        let message = StateError.unreadableNotes(names).localizedDescription
+        for name in names { XCTAssertTrue(message.contains(name)) }
+
+        try Data("first".utf8).write(to: files[0])
+        try Data("third".utf8).write(to: files[1])
+        let loaded = try await StateRepository(url: url).load()
+        XCTAssertEqual(loaded.notes.map(\.markdown), ["first", "second", "third"])
+    }
+
+    func testSavesThatFailAddNoNotesAndBringNoTextBack() async throws {
+        let root = try directory()
+        let url = root.appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        var typed = state("one")
+        try await repository.save(typed)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path) }
+        // The note's file can still be written, but the index can't.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
+        for text in ["one two", "one two three", "one"] {
+            typed.notes[0].markdown = text
+            await assertThrows(.unwritable) { _ = try await repository.saveMerging(typed) }
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        let result = try await repository.saveMerging(typed)
+        XCTAssertEqual(result.state.notes.map(\.markdown), ["one"])
+        XCTAssertEqual(result.conflictNoteIDs, [])
+        let loaded = try await StateRepository(url: url).load()
+        XCTAssertEqual(loaded.notes.map(\.markdown), ["one"])
+    }
+
+    func testADeletedNoteWhoseFileIsLockedHoldsUpNoOtherNote() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        var notes = threeNotes()
+        try await repository.save(notes)
+        let locked = await repository.noteFileURL(id: notes.notes[2].id)
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: locked.path) }
+        let removed = notes.notes.removeLast().id
+        notes.notes[0].markdown = "typed"
+        for _ in 0..<2 {
+            let result = try await repository.saveMerging(notes, deletedNoteIDs: [removed])
+            XCTAssertEqual(result.state.notes.map(\.markdown), ["typed", "second"])
+        }
+        // A later save, which no longer names it, neither brings it back nor gives up on its file.
+        var result = try await repository.saveMerging(notes)
+        XCTAssertEqual(result.state.notes.count, 2)
+        XCTAssertTrue(repository.noteFiles.match(locked.deletingLastPathComponent()), "It starts no save of its own")
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: locked.path)
+        result = try await repository.saveMerging(notes)
+        XCTAssertEqual(result.state.notes.count, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: locked.path))
+    }
+
+    func testANoteOverTheLimitSaysSo() async throws {
+        let repository = StateRepository(url: try directory().appendingPathComponent("state.json"))
+        let long = state(String(repeating: "a", count: MarkdownTransfer.maximumNoteByteCount + 1))
+        await assertThrows(.noteTooLarge) { try await repository.save(long) }
+    }
+
+    /// Moves the notes folder away and puts an empty one in its place. Gives the folder moved.
+    private func replaceFolder(of repository: StateRepository) async throws -> URL {
+        let folder = await repository.notesDirectory
+        let moved = folder.appendingPathExtension("moved")
+        try FileManager.default.moveItem(at: folder, to: moved)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        return moved
+    }
+
+    private func assertThrows(
+        _ expected: StateError, file: StaticString = #filePath, line: UInt = #line, _ work: () async throws -> Void
+    ) async {
+        do {
+            try await work()
+            XCTFail("Expected \(expected)", file: file, line: line)
+        } catch { XCTAssertEqual(error as? StateError, expected, file: file, line: line) }
+    }
+
     /// Three notes, the first with a link.
     private func threeNotes() -> AppState {
         var value = state("first")
@@ -529,6 +899,42 @@ final class LiveNotesTests: XCTestCase {
         XCTAssertEqual(reloaded, replacement)
         let reloadedDirectory = await restarted.notesDirectory
         XCTAssertEqual(reloadedDirectory, newDirectory)
+    }
+
+    /// Another editor saves between Stow's read of a note and its write.
+    func testAnEditDuringASaveIsNotOverwritten() async throws {
+        final class Editor: NSObject, NSFilePresenter, @unchecked Sendable {
+            let presentedItemURL: URL?
+            let presentedItemOperationQueue = OperationQueue()
+            init(_ url: URL) { presentedItemURL = url }
+            func relinquishPresentedItem(toWriter writer: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
+                if let presentedItemURL { try? Data("edited outside".utf8).write(to: presentedItemURL) }
+                writer(nil)
+            }
+        }
+        let repository = StateRepository(url: try directory().appendingPathComponent("state.json"))
+        var typed = state("original")
+        try await repository.save(typed)
+        let file = await repository.noteFileURL(id: typed.notes[0].id)
+        let editor = Editor(file)
+        NSFileCoordinator.addFilePresenter(editor)
+        defer { NSFileCoordinator.removeFilePresenter(editor) }
+        typed.notes[0].markdown = "typed"
+        _ = try? await repository.saveMerging(typed)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "edited outside")
+    }
+
+    func testAFolderReplacedAfterARestoreIsNotReadAsDeletions() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        _ = try await repository.restore(state())
+        let notes = await repository.notesDirectory
+        try FileManager.default.moveItem(at: notes, to: url.deletingLastPathComponent().appendingPathComponent("away"))
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: false)
+        do {
+            _ = try await StateRepository(url: url).load()
+            XCTFail("An empty folder in its place isn't read")
+        } catch { XCTAssertEqual(error as? StateError, .notesMissing) }
     }
 
     func testUnsupportedRestoreAndUnsafeDirectoryPointerPreserveExistingData() async throws {

@@ -277,11 +277,12 @@ public struct ModuleRefreshResult: Codable, Equatable, Sendable {
     public var isComplete: Bool
     public var warning: String?
     public var refreshedAt: Date
+    /// Items whose ID changed, by their old ID. Pins, dismissals and linked notes follow to the new one.
+    public var movedItems: [String: ModulePin]
 
     public init(
         revision: UInt64, data: ModuleData, identity: ModuleIdentity? = nil, isComplete: Bool = true,
-        warning: String? = nil,
-        refreshedAt: Date = .now
+        warning: String? = nil, refreshedAt: Date = .now, movedItems: [String: ModulePin] = [:]
     ) {
         self.revision = revision
         self.data = data
@@ -289,6 +290,7 @@ public struct ModuleRefreshResult: Codable, Equatable, Sendable {
         self.isComplete = isComplete
         self.warning = warning
         self.refreshedAt = refreshedAt
+        self.movedItems = movedItems
     }
 }
 
@@ -297,12 +299,18 @@ public struct ModuleDetailsRequest: Codable, Equatable, Sendable {
     public var itemID: String
     public var configuration: JSONValue
     public var data: ModuleData
+    /// The account the profile uses.
+    public var expectedIdentity: ModuleIdentity?
 
-    public init(instanceID: UUID, itemID: String, configuration: JSONValue = .object([:]), data: ModuleData = .init()) {
+    public init(
+        instanceID: UUID, itemID: String, configuration: JSONValue = .object([:]), data: ModuleData = .init(),
+        expectedIdentity: ModuleIdentity? = nil
+    ) {
         self.instanceID = instanceID
         self.itemID = itemID
         self.configuration = configuration
         self.data = data
+        self.expectedIdentity = expectedIdentity
     }
 }
 

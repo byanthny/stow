@@ -27,6 +27,18 @@ public enum NoteColor: String, Codable, CaseIterable, Sendable {
         else { return background }
         return base.tinted(with: tint, upTo: isDark ? 30 : 45, text: text, muted: muted).hex
     }
+
+    /// `muted` moved toward `text` until it keeps 4.5:1 on `background`, or as much as `text` has there.
+    public static func readableMuted(_ muted: String, on background: String, text: String) -> String {
+        guard let base = RGBColor(hex: background), let text = RGBColor(hex: text), let muted = RGBColor(hex: muted)
+        else { return muted }
+        let floor = min(4.5, base.contrast(with: text))
+        for step in 0...100 {
+            let candidate = muted.mixed(with: text, amount: Double(step) / 100).rounded
+            if base.contrast(with: candidate) >= floor { return candidate.hex }
+        }
+        return text.hex
+    }
 }
 
 extension RGBColor {

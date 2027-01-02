@@ -12,10 +12,14 @@ To install Stow, see [installation](install.md).
 | ⌘0 | Show the board |
 | ⌘, | Settings |
 | ⌘F | Search, in Settings |
+| ⌥⌘↓ and ⌥⌘↑ | Open the next or previous note |
+| ⌃Tab | Leave a note's text, as Tab types a tab there |
 | ⇧⌘L | Turn the selected lines into a checklist, or back, when checklists are on |
 | ⇧⌘U | Mark as checked, when checklists are on |
 | ⌃⌥1 to ⌃⌥9 | Switch to that profile, once you have two |
 | ⌃⌥] and ⌃⌥[ | Next and previous profile, once you have two |
+
+With VoiceOver on, ⌃⌥ is VoiceOver's own key, so switch profiles from the **Profiles** menu.
 
 ## The board
 
@@ -33,10 +37,10 @@ Cards come from [modules](modules.md), and GitHub is one. Each module can sit on
 
 - Press ⌘N for a new note. Its first line is its title.
 - Markdown shows as you type: headings, bold, italic, strikethrough, quotes, lists, links, and code. The marks stay visible, and the file stays plain Markdown. Inline code and fenced code blocks show in a fixed-width font.
-- Open a link with a ⌘-click, or with **Open Link** in its context menu.
-- Notes show as one-line rows. Click one to open it to a few lines, and keep as many open as you like. The one you type in grows to all of its text. It shrinks back when you click elsewhere or switch to another app, and opens again when you return. Settings → **Notes** has whether notes start folded.
-- An open note's header has its color, export, delete, and a button that gives it a window of its own. **Show Markdown file** is in its ⋯ menu.
-- Each popped-out note has its own pin to stay on top. Closing its window keeps the note. Only deleting it removes it.
+- Open a link with a ⌘-click, with **Open link** in its context menu, or with **Edit → Open link** when the cursor is in it.
+- Notes show as one-line rows. Click one to open it to a few lines, and keep as many open as you like. The one you type in grows to all of its text. It shrinks back when you click elsewhere or switch to another app, and opens again when you return. **Notes start collapsed** in Settings → **Notes** sets how they start.
+- An open note's header has its color, export, delete, and **Detach note**, which gives it a window of its own. **Show Markdown file** is in its ⋯ menu. The **Note** menu in the menu bar has the same actions for the open note, and steps through the notes in the Notes section.
+- Each detached note has its own pin to stay on top. Closing its window keeps the note. Only deleting it removes it.
 - Drag a folded note to put Notes in your own order, or use **Move Up**, **Move Down**, and **Move to Top** in its ⋯ menu. New notes start at the top.
 - Pick a color with the palette button. It mixes into the theme only as far as the text stays readable, on the board and in the note's own window. The slashed circle, **None**, goes back to the theme's note color.
 - Turn on **Hide note previews** in Settings → **Notes** to blur folded notes until the pointer rests on one. It also keeps note text out of window titles and the menu bar.
@@ -64,7 +68,7 @@ The file stays plain Markdown that GitHub and other editors read.
 
 A secure note hides its text, such as a password or a code. Turn on **Secure notes** in Settings → **Notes** first.
 
-- Make one with the lock beside **Start typing a note…**, with **File → New secure note…**, or with **Make secure…** in a note's ⋯ menu. **Make plain note…** turns it back.
+- Make one with the lock beside **Start typing a note…**, with **File → New secure note…**, or with **Make secure…** in a note's ⋯ menu. **Make plain note…** turns it back, without the title.
 - The board shows a lock and the title you give it. The text is kept in your login Keychain instead of the note's file, backups, or exports, and shows only when you click it.
 - **Copy** clears the clipboard after a minute, unless you copied something else.
 - It can delete itself after an hour, a day, or a week.
@@ -85,7 +89,7 @@ Stow reads GitHub. It doesn't merge, review, or change pull requests.
 - When it was last active, like "Active 2h ago". A small clock marks a card Stow couldn't refresh.
 - A speech bubble with the number of unresolved review conversations. A dot marks comments from others since you last expanded the card or opened it on GitHub.
 
-Click a card to load its checks, reviews, latest comment, and last three commits, all in one request.
+Click a card to load its checks, reviews, latest comment, and last three commits, all in one request. Point at it for its buttons: pin it, add a note, or dismiss it. A dismissed card stays off the board until you restore it in Settings → **Modules**, under **Dismissed pull requests**.
 
 ### Where cards go
 
@@ -98,17 +102,17 @@ Click a card to load its checks, reviews, latest comment, and last three commits
 
 ## Profiles
 
-A profile is a separate setup, such as work or personal, with its own notes, pull requests, layout, and theme. Make one with **New profile…** in the File menu. Profiles can be hidden, shown, and switched from the keyboard. See [installation](install.md) and [privacy](privacy.md#profiles).
+A profile is a separate setup, such as work or personal, with its own notes, pull requests, layout, and theme. Make one with **New profile…** in the File menu. Profiles can be hidden, shown, and switched from the keyboard. **Close profile** in the board's profile menu stops one until you open it again, and **Delete…** in Settings → **Profiles** moves its folder to the Trash. See [installation](install.md) and [privacy](privacy.md#profiles).
 
 ## Settings
 
 Settings is one page with a search box at the top. Type a word, such as "font" or "login", to see only the settings that match.
 
-Settings → **General** has four settings for every profile on this Mac. Each is off until you turn it on, and a backup never carries them.
+Settings → **General** has four settings for every profile on this Mac. Each is off until you turn it on, and a backup never carries them. [Settings as text](portability.md#settings-as-text) can carry the menu bar item and the shortcut.
 
 - **Open at login**.
 - **Show in menu bar** adds an item with **New note**, **Show board**, and the active profile's five most recent notes.
-- **Quick note shortcut** is one you record. It opens a new note in its own window from any app. It uses macOS's hot key API, which sees only that shortcut and needs no Accessibility permission.
+- **Quick note shortcut** is one you record. It opens a new note in its own window from any app. ⌘ needs another modifier beside it, so the shortcut can't take over one that apps use, such as ⌘C. It uses macOS's hot key API, which sees only that shortcut and needs no Accessibility permission.
 - **Check for updates** asks GitHub once a day whether a newer version is out, and again within the hour after a check fails. The board then links to the release page, and nothing is downloaded. **Check for updates…** in the Stow menu asks once, any time. See [privacy](privacy.md#update-check).
 
 For themes, fonts, and opacity, see [appearance](appearance.md). For Markdown files and backups, see [notes, configs, and backups](portability.md).

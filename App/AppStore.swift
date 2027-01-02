@@ -92,13 +92,16 @@ final class AppStore {
     var secureNotesEnabled = false
     var hidesNotePreviews = false
     var isLoaded = false
-    var saveError: String?
+    var saveError: String? {
+        didSet { if let saveError, oldValue == nil { Announcement.post(saveError) } }
+    }
     /// A new installation asks once before using an existing GitHub CLI login.
     var offersGitHubSetup = false
-    var storageNeedsRecovery = false
+    var storageNeedsRecovery = false { didSet { if !storageNeedsRecovery { needsNewerStow = false } } }
+    /// The saved data is a newer Stow's, so updating opens it and a recovery isn't offered.
+    private(set) var needsNewerStow = false
     /// Each module's refreshes and memory this session, GitHub's too.
-    let moduleRuns = Dictionary(
-        AppStore.moduleIDs.map { ($0, ModuleRun()) }, uniquingKeysWith: { first, _ in first })
+    let moduleRuns: [String: ModuleRun]
     /// The cards whose details are open this session.
     var expandedItems: Set<ModuleItemKey> = []
     /// Board notes shown open this session; `boardLayout` decides the starting state.
@@ -110,10 +113,11 @@ final class AppStore {
     var loadingDetails: Set<ModuleItemKey> = []
     var accessoryResults: [UUID: AccessoryResult] = [:]
     var focusNoteID: UUID?
+    /// The note opened or shown last, where the Note menu goes on from, and its place in Notes.
+    @ObservationIgnored var lastOpened: (id: UUID, index: Int?)?
     var focusRequestID = UUID()
     var isTerminating = false
-    /// Set while the profile is hidden. GitHub refreshes, the refresh timer, and accessories do nothing while
-    /// paused, and resuming refreshes both.
+    /// True while the profile is hidden, when refreshes and accessories pause.
     var isPaused = false {
         didSet {
             guard oldValue, !isPaused else { return }
@@ -137,7 +141,9 @@ final class AppStore {
     var onPreviewsChange: (() -> Void)?
     var onRestoreWindows: (() -> Void)?
     var notesDirectory: URL
-    var noteFileMessage: String?
+    var noteFileMessage: String? {
+        didSet { if let noteFileMessage, noteFileMessage != oldValue { Announcement.post(noteFileMessage) } }
+    }
     var isRestoringBackup = false
     var conflictNoteIDs: Set<UUID> = []
     let stateURL: URL
@@ -147,18 +153,23 @@ final class AppStore {
     /// A profile this Mac has not seen before, which opens with GitHub and accessories off.
     let isArrival: Bool
     /// An arrival whose folder is its own, such as one put back from the Trash, still finds its secure notes' text.
-    private let arrivalKeepsSecrets: Bool
+    let arrivalKeepsSecrets: Bool
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
+    /// Every module but GitHub, in the board's order.
+    @ObservationIgnored let otherModules: [any StowModule]
+    /// GitHub, then the others, in the order the board lists them.
+    @ObservationIgnored let moduleIDs: [String]
     /// Runs every module, GitHub's too. Another account or `gh` starts a new one.
     @ObservationIgnored lazy var modules = makeModules()
     /// Makes the store for a profile's secret scope.
     @ObservationIgnored private let makeSecrets: (String) -> any SecretStore
     @ObservationIgnored private var madeSecrets: (scope: String, store: any SecretStore)?
     /// Where this profile's secure notes keep their secrets, named by the scope saved in its state.
-    var secrets: any SecretStore {
-        let scope = base.secretScope?.uuidString ?? "unscoped"
+    var secrets: any SecretStore { secrets(in: base.secretScope) }
+    private func secrets(in secretScope: UUID?) -> any SecretStore {
+        let scope = secretScope?.uuidString ?? "unscoped"
         if let madeSecrets, madeSecrets.scope == scope { return madeSecrets.store }
         let store = makeSecrets(scope)
         madeSecrets = (scope, store)
@@ -204,8 +215,11 @@ final class AppStore {
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()], arrival: Bool = false,
         arrivalKeepsSecrets: Bool = false, clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil,
-        makeSecrets: ((String) -> any SecretStore)? = nil
+        makeSecrets: ((String) -> any SecretStore)? = nil, modules: [any StowModule] = BuiltInModules.all
     ) {
+        otherModules = modules
+        moduleIDs = [GitHubModuleID.module] + modules.map(\.descriptor.id)
+        moduleRuns = Dictionary(moduleIDs.map { ($0, ModuleRun()) }, uniquingKeysWith: { first, _ in first })
         let fixed = secrets ?? (isDemo ? InMemorySecretStore() : nil)
         self.makeSecrets = fixed.map { store in { _ in store } } ?? makeSecrets ?? SecretStores.make
         self.stateURL = stateURL
@@ -225,15 +239,18 @@ final class AppStore {
         do {
             adopt(try await repository.load())
             if !isDemo, !(await repository.foundSavedIndex) {
-                // GitHub is opt-in: a new installation never uses an existing gh login unasked.
+                // A new installation starts with GitHub off.
                 base.githubEnabled = false
                 offersGitHubSetup = true
             }
         } catch {
             storageNeedsRecovery = true
-            saveError = "Saved data could not be opened. Your original file has been preserved."
-            // Nothing turns on unless the person turns it on: state that cannot be read starts, and is recovered,
-            // with GitHub and accessories off, and offers GitHub as a new installation does.
+            if case .unsupportedVersion(let version) = error as? StateError {
+                needsNewerStow = version > AppState.currentVersion
+            }
+            notesDirectory = await repository.notesDirectory
+            saveError = openingFailure(error)
+            // Unreadable state starts with GitHub and accessories off.
             base = base.preparedForArrival()
             offersGitHubSetup = !isDemo
         }
@@ -283,6 +300,9 @@ final class AppStore {
         // Text another app wrote into a secure note's file is kept as a note of its own.
         notes = state.notes.flatMap { note -> [NoteModel] in
             guard note.secure != nil, !note.markdown.isEmpty else { return [NoteModel(note)] }
+            // Text left there when Stow stopped before emptying the file is already in the note's secret.
+            let secret = try? secrets(in: state.secretScope).secret(for: note.id)
+            if let secret, secretHolds(secret, text: note.markdown) { return [NoteModel(note)] }
             return [NoteModel(Note(markdown: note.markdown)), NoteModel(note)]
         }
         boardFrame = state.boardFrame
@@ -332,8 +352,7 @@ final class AppStore {
         loadingDetails.removeAll()
     }
 
-    /// Stops for good: timers, watchers, refreshes, and accessories end, and nothing is saved afterwards, because
-    /// the profile may release its lock next. To quiet background work and resume later, pause instead.
+    /// Stops for good: ends timers, watchers, refreshes and accessories, and saves nothing afterwards.
     func stop() {
         isStopped = true
         // A refresh or detail request still running is discarded when it returns.

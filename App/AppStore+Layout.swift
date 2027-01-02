@@ -1,9 +1,6 @@
 import StowCore
 
-/// How each section groups its pull requests.
-enum PullRequestGrouping: String, CaseIterable {
-    case nothing, organization, repository
-
+extension PullRequestGrouping {
     var title: String { rawValue.capitalized }
 }
 
@@ -90,33 +87,11 @@ extension AppStore {
         changed()
     }
 
-    /// Grouping by organization and by repository take turns; turning one on turns the other off.
-    func setGroupByOwner(_ grouped: Bool) {
-        base.boardLayout.groupByOwner = grouped
-        if grouped { base.boardLayout.groupByRepository = false }
-        changed()
-    }
-
-    func setGroupByRepository(_ grouped: Bool) {
-        base.boardLayout.groupByRepository = grouped
-        if grouped { base.boardLayout.groupByOwner = false }
-        changed()
-    }
-
-    /// What pull requests are grouped by. Repository wins when a file has both, as it does on the board.
-    var grouping: PullRequestGrouping {
-        if base.boardLayout.groupByRepository { return .repository }
-        return base.boardLayout.groupByOwner ? .organization : .nothing
-    }
+    var grouping: PullRequestGrouping { base.boardLayout.grouping }
 
     func setGrouping(_ grouping: PullRequestGrouping) {
-        switch grouping {
-        case .nothing:
-            setGroupByOwner(false)
-            setGroupByRepository(false)
-        case .organization: setGroupByOwner(true)
-        case .repository: setGroupByRepository(true)
-        }
+        base.boardLayout.grouping = grouping
+        changed()
     }
 
     /// Settings → Modules → Panels behind modules.

@@ -54,10 +54,12 @@ final class SettingsState {
     /// The modules with a card restored here, whose list stays once it's empty.
     var restoredModules: Set<String> = []
     let theme: ThemeTransfer
+    let config: SettingsTransfer
     let data: DataTransfer
 
     init(store: AppStore) {
         theme = ThemeTransfer(store: store)
+        config = SettingsTransfer(store: store)
         data = DataTransfer(store: store)
     }
 
@@ -95,7 +97,7 @@ extension SettingsCatalog {
                     .control(
                         "board.reset", "Reset board layout",
                         hint:
-                            "Defaults: title shown; Needs you, Notes, Waiting, Watching, Merged; 3 cards per section; no module panels or icons; notes start collapsed; organizations A to Z and not grouped; the organization filter shows only when needed; it never hides notes.",
+                            "Puts the sections, card count, title, module panels, and organization options back to their defaults. Your notes don’t change.",
                         keywords: "restore"
                     ) {
                         Button("Reset") { store.resetBoardLayout() }.disabled(layout == BoardLayout())
@@ -207,13 +209,14 @@ private struct SectionOrderRow: View {
 extension SettingsCatalog {
     private var backup: [SettingsSection] {
         [
+            SettingsSection(.backup, title: "Settings as text", settingsTextEntries),
             SettingsSection(
-                .backup,
+                .backup, title: "Everything",
                 [
                     .transfer(
                         .saveBackup, "Save a backup", button: "Save backup…", in: state.data,
                         hint:
-                            "Backups include note text, settings, and cached pull requests. Keep them private. GitHub credentials are not included.",
+                            "Backups include note text, settings, and cached pull requests. Keep them private. Secure notes keep only their titles, and GitHub credentials are not included.",
                         keywords: "export copy"),
                     .transfer(
                         .restoreBackup, "Restore a backup", button: "Restore backup…", in: state.data,
@@ -222,7 +225,7 @@ extension SettingsCatalog {
                     .control(
                         "data.folder", "Data folder",
                         hint: "Notes, cached pull requests, and settings are stored on this Mac. No analytics or sync.",
-                        keywords: "local finder storage privacy"
+                        keywords: "show local finder storage privacy"
                     ) {
                         Button("Show data folder") {
                             NSWorkspace.shared.selectFile(

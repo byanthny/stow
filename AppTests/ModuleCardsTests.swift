@@ -1,5 +1,6 @@
 import Foundation
 import StowCore
+import StowExtensionSDK
 import StowGitHub
 import XCTest
 
@@ -40,6 +41,50 @@ final class ModuleCardsTests: XCTestCase {
         await store.refresh()
         XCTAssertEqual(store.boardCards.first?.card.status?.headline, "Ready to merge")
         XCTAssertNil(store.github.message)
+    }
+
+    func testAnEmptySectionSaysNothingNeedsYouOnlyOnceARefreshConfirmsIt() async throws {
+        let others = card(2, "Synthetic card of another owner", owner: "beta")
+        let (store, client) = try await startStore { call, _ in
+            GitHubRefreshResult(
+                viewerLogin: "synthetic-viewer", snapshots: call == 4 ? [others] : [], isComplete: call != 2)
+        }
+        store.base.pullRequests = []
+        var text: String? { store.section(.waiting)?.emptyText }
+        XCTAssertEqual(text, "Not refreshed.")
+        await client.set(failure: .requestFailed)
+        await store.refresh()
+        XCTAssertEqual(text, "Not refreshed.")
+        await client.set(failure: nil)
+        await client.hold()
+        let refresh = Task { await store.refresh() }
+        let holding = await waitUntil { await client.isHolding }
+        XCTAssertTrue(holding)
+        XCTAssertEqual(text, "Checking…")
+        await client.release()
+        await refresh.value
+        XCTAssertEqual(text, "Nothing found, but the last refresh was incomplete.")
+        await store.refresh()
+        XCTAssertEqual(text, "No pull requests waiting.")
+        await store.refresh()
+        XCTAssertEqual(store.section(.waiting)?.cards.count, 1)
+        XCTAssertNil(text)
+        store.setOwnerSelection(OwnerSelection(["acme"]))
+        XCTAssertEqual(text, "Nothing from the selected organizations.")
+    }
+
+    func testARenamedRepositoryTakesItsPinAndNotesAlong() async throws {
+        let (old, new) = (ready.reference, PullRequestReference(owner: "acme", repository: "renamed", number: 1))
+        var moved = ready
+        moved.reference = new
+        let result = GitHubRefreshResult(viewerLogin: "synthetic-viewer", snapshots: [moved], moved: [old.id: new])
+        let (store, _) = try await startStore { _, _ in result }
+        store.pin(old)
+        let note = store.addNote("Synthetic", reference: old)
+        await store.refresh()
+        XCTAssertEqual(store.boardCards.map(\.card.id), [new.id])
+        XCTAssertEqual(store.boardCards.map(\.isPinned), [true])
+        XCTAssertEqual(store.note(note)?.pullRequest, new)
     }
 
     func testTurningGitHubOffAndOnAgainWaitsForARefresh() async throws {
@@ -123,11 +168,52 @@ final class ModuleCardsTests: XCTestCase {
         XCTAssertEqual(store.boardCards.map(\.card.title), ["Synthetic ready card"])
     }
 
+    func testAnotherModulesCardsPinsAndDismissalsComeBackAfterAQuit() async throws {
+        let folder = try makeFolder()
+        let stateURL = folder.appendingPathComponent("state.json")
+        let id = ReadingsModule.id
+        func makeStore() async -> AppStore {
+            let store = AppStore(stateURL: stateURL, accessoryProviders: [], modules: [ReadingsModule()])
+            await store.start()
+            return store
+        }
+        let first = await makeStore()
+        first.setModule(id, on: true)
+        await first.refreshNow(id)
+        XCTAssertEqual(first.cards(in: id).map(\.card.title), ["one", "two", "three"])
+        first.togglePin(try XCTUnwrap(first.boardCards.first { $0.card.id == "three" }))
+        first.dismiss(ModuleItemKey(moduleID: id, itemID: "two"))
+        first.stop()
+        let saved = await first.saveAndClose()
+        XCTAssertTrue(saved)
+
+        let second = await makeStore()
+        XCTAssertEqual(second.cards(in: id).map(\.card.title), ["three", "one"])
+        XCTAssertEqual(second.cards(in: id).map(\.isPinned), [true, false])
+        XCTAssertEqual(second.dismissedCards.map(\.title), ["two"])
+        // Off, it draws nothing, also not for the names in Settings.
+        second.setModule(id, on: false)
+        XCTAssertTrue(second.boardCards.isEmpty)
+        second.stop()
+        _ = await second.saveAndClose()
+        let third = await makeStore()
+        XCTAssertEqual(third.dismissedCards.map(\.item.itemID), ["two"])
+        XCTAssertNil(third.run(of: id).drawn)
+        third.stop()
+    }
+
     // MARK: helpers
 
-    private func card(_ number: Int, _ title: String) -> PullRequestSnapshot {
+    private func makeFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StowCards-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private func card(_ number: Int, _ title: String, owner: String = "acme") -> PullRequestSnapshot {
         PullRequestSnapshot(
-            reference: .init(owner: "acme", repository: "app", number: number), title: title, isViewerAuthor: true)
+            reference: .init(owner: owner, repository: "app", number: number), title: title, isViewerAuthor: true)
     }
 
     /// Pins during a refresh, which asks for another one, and waits for both.
@@ -150,10 +236,7 @@ final class ModuleCardsTests: XCTestCase {
     private func startStore(
         answer: (@Sendable (Int, [PullRequestSnapshot]) -> GitHubRefreshResult)? = nil
     ) async throws -> (AppStore, ReadyClient) {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StowCards-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
-        let stateURL = folder.appendingPathComponent("state.json")
+        let stateURL = try makeFolder().appendingPathComponent("state.json")
         var state = AppState()
         state.githubEnabled = true
         state.pullRequests = [ready]
@@ -171,6 +254,28 @@ final class ModuleCardsTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(10))
         }
         return false
+    }
+}
+
+/// Three cards kept as the module's saved data.
+private struct ReadingsModule: StowModule {
+    static let id = "org.example.readings"
+    let descriptor = AccessoryDescriptor.module(id: id, name: "Readings")
+    let manifest = ModuleManifest(
+        enableTitle: "Show readings", summary: "Synthetic readings.",
+        refresh: RefreshPolicy(intervalSeconds: 3_600, timeoutSeconds: 10),
+        sections: [ModuleSectionSpec(id: id, title: "Readings")])
+
+    func refresh(_ request: ModuleRequest) async throws -> ModuleRefreshResult {
+        ModuleRefreshResult(
+            revision: request.revision,
+            data: ModuleData(state: ModuleState(data: try JSONValue(encoding: ["one", "two", "three"]))))
+    }
+
+    func render(_ request: ModuleRequest) throws -> ModuleBoard {
+        let names = (try? request.data.state.data.decoded(as: [String].self)) ?? []
+        return ModuleBoard(
+            cards: names.map { ModuleCard(id: $0, sectionID: Self.id, title: $0, isStale: request.isStale) })
     }
 }
 

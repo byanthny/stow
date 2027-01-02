@@ -7,6 +7,8 @@ final class WebLinkTests: XCTestCase {
         let cases: [(String, Bool)] = [
             ("https://example.com/docs", true),
             ("HTTP://EXAMPLE.COM", true),
+            ("https://example.com/@user", true),
+            ("https://github.com@example.com/", false),
             ("https://", false),
             ("http:example.com", false),
             ("file:///etc/hosts", false),

@@ -22,6 +22,26 @@ public func droppingReviewedOnlyCards(_ cards: [PullRequestSnapshot], pins: [Pul
     }
 }
 
+extension PullRequestSnapshot {
+    /// What GitHub left out of an answer with errors stays as it said last time.
+    fileprivate mutating func fillGaps(from old: Self) {
+        nodeID = nodeID ?? old.nodeID
+        authorLogin = authorLogin ?? old.authorLogin
+        isViewerAuthor = isViewerAuthor ?? old.isViewerAuthor
+        if state == "UNKNOWN" { state = old.state }
+        isDraft = isDraft ?? old.isDraft
+        mergeable = mergeable ?? old.mergeable
+        mergeStateStatus = mergeStateStatus ?? old.mergeStateStatus
+        reviewDecision = reviewDecision ?? old.reviewDecision
+        if !checksKnown { (checksState, checksKnown) = (old.checksState, old.checksKnown) }
+        hasDirectReviewRequest = hasDirectReviewRequest ?? old.hasDirectReviewRequest
+        createdAt = createdAt ?? old.createdAt
+        updatedAt = updatedAt ?? old.updatedAt
+        latestReviewStates = latestReviewStates ?? old.latestReviewStates
+        reviewActivity = reviewActivity ?? old.reviewActivity
+    }
+}
+
 /// Missing results are stale observations, not proof that a pull request has vanished.
 public func reconcileSnapshots(
     previous: [PullRequestSnapshot], incoming: [PullRequestSnapshot],
@@ -52,10 +72,9 @@ public func reconcileSnapshots(
                 result = preserved
             } else {
                 result = fresh
+                if result.isStale, let old { result.fillGaps(from: old) }
                 // Detailed data is lazily fetched; absence in a list response does not erase it.
                 if result.details == nil { result.details = old?.details }
-                // A card that couldn't be read keeps its last good review activity, hidden while stale.
-                if result.reviewActivity == nil, result.isStale { result.reviewActivity = old?.reviewActivity }
             }
         } else if var preserved = old {
             preserved.markStale()

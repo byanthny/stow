@@ -34,7 +34,7 @@ public enum AppearanceError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .unsupportedVersion(let version): "Theme version \(version) is not supported. Stow supports version 1."
-        case .invalidValue(let field): "The theme has an invalid \(field). See the theme format for accepted values."
+        case .invalidValue(let field): "The theme has an invalid \(field). The appearance guide on GitHub lists the accepted values."
         }
     }
 }
@@ -149,8 +149,15 @@ public struct AppearanceSettings: Codable, Equatable, Sendable {
     }
 
     public static func decodeTheme(_ data: Data) throws -> AppearanceSettings {
-        try JSONDecoder().decode(Self.self, from: data).validated()
+        let theme = try JSONDecoder().decode(Self.self, from: data)
+        guard [theme.name, theme.interfaceFontName, theme.editorFontName].allSatisfy({
+            ($0?.utf8.count ?? 0) <= maximumNameBytes
+        }) else { throw AppearanceError.invalidValue("name") }
+        return try theme.validated()
     }
+
+    /// The most bytes an imported theme's name or font name takes; combining marks count as no characters.
+    static let maximumNameBytes = 1000
 
     public func encodedTheme() throws -> Data {
         try validated()

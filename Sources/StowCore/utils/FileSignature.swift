@@ -24,3 +24,19 @@ public struct FileSignature: Equatable, Sendable {
         self.init(info)
     }
 }
+
+/// Which folder is at a path, so one put in its place reads as another.
+struct FolderIdentity: Equatable {
+    let device: dev_t
+    /// Kept across restarts, unlike the device.
+    let inode: UInt64
+
+    /// Never follows a link; nil for anything but a folder.
+    init?(at url: URL) {
+        var info = stat()
+        guard url.path.withCString({ Darwin.lstat($0, &info) }) == 0, (info.st_mode & S_IFMT) == S_IFDIR else {
+            return nil
+        }
+        (device, inode) = (info.st_dev, UInt64(info.st_ino))
+    }
+}

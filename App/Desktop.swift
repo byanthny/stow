@@ -158,7 +158,7 @@ extension SMAppService: LoginItem {
     func unregister()
 }
 
-/// One global shortcut through Carbon's hot key API, which needs no Accessibility permission and sees no other keys.
+/// One global shortcut, registered through Carbon.
 @MainActor final class GlobalHotKey: HotKeyRegistrar {
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?

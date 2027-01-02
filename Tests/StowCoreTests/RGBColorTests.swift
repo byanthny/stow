@@ -4,7 +4,7 @@ import Testing
 @testable import StowCore
 
 struct RGBColorTests {
-    /// The profile palette's own conversion before it moved here: channels and `#RRGGBB`.
+    /// Reference conversion: channels and `#RRGGBB`.
     private func previousHSB(
         hue: Double, saturation: Double, brightness: Double
     ) -> (red: Double, green: Double, blue: Double, hex: String) {
@@ -26,13 +26,13 @@ struct RGBColorTests {
         return (red, green, blue, String(format: "#%02X%02X%02X", bytes[0], bytes[1], bytes[2]))
     }
 
-    /// The theme's own `#RRGGBB` parsing before it used `RGBColor`.
+    /// Reference `#RRGGBB` parsing.
     private func previousThemeChannels(_ value: String) -> (red: Double, green: Double, blue: Double) {
         let rgb = UInt32(value.dropFirst(), radix: 16) ?? 0
         return (Double((rgb >> 16) & 255) / 255, Double((rgb >> 8) & 255) / 255, Double(rgb & 255) / 255)
     }
 
-    /// The color picker's own `#RRGGBB` formatting before it used `RGBColor`.
+    /// Reference `#RRGGBB` formatting.
     private func previousPickerHex(_ red: Double, _ green: Double, _ blue: Double) -> String {
         String(
             format: "#%02X%02X%02X", Int((red * 255).rounded()), Int((green * 255).rounded()),

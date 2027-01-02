@@ -10,7 +10,7 @@ A small native macOS board for your notes and GitHub pull requests.
 
 ## Features
 
-- **Notes** are plain Markdown files on your Mac. Keep them on the board or pop them out into windows that can stay on top.
+- **Notes** are plain Markdown files on your Mac. Keep them on the board or detach them into windows that can stay on top.
 - **Secure notes** keep a password or a code in your Keychain, hidden until you click.
 - **Pull requests** are sorted into what needs you and what's waiting, with their checks and reviews. Stow only reads from GitHub.
 - **Modules** fill the board. Turn GitHub off for a plain notes app, or [build your own](docs/modules.md) from one Swift file.
@@ -24,10 +24,10 @@ The [guide](docs/guide.md) covers all of it, with shortcuts.
 You need macOS 14 or later.
 
 1. Download the DMG from [Releases](https://github.com/byanthny/stow/releases) and drag Stow to Applications.
-2. Open it. Beta builds are unsigned, so macOS asks you to allow Stow the first time.
+2. Open it. From 1.0 on, Stow is signed and notarized by Apple. Older versions need [one more step](docs/install.md#install).
 3. For pull requests, install [GitHub CLI](https://cli.github.com/), run `gh auth login`, and choose **Use GitHub** in Stow.
 
-See [installation](docs/install.md) for tested Macs, checking a download, and moving to another Mac.
+See [installation](docs/install.md) for checking a download, updating, uninstalling, and moving to another Mac.
 
 ## Privacy
 

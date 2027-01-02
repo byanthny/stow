@@ -30,6 +30,8 @@ final class SettingsTests: XCTestCase {
             ("blur", "Hide note previews"), ("organization", "Group pull requests by"),
             ("repository", "Group pull requests by"), ("restore", "Dismissed pull requests"),
             ("privacy secure", "Secure notes"), ("show pull requests", "GitHub"),
+            ("import markdown", "Import notes"), ("export all notes", "Export notes"), ("choose gh", "GitHub CLI location"),
+            ("show data folder", "Data folder"), ("export settings", "Settings file"),
         ] {
             XCTAssertTrue(found(word).contains(title), "\(word) finds \(found(word))")
         }
@@ -44,7 +46,7 @@ final class SettingsTests: XCTestCase {
         let catalog = SettingsCatalog(
             store: store, profile: ProfileHandle(id: profile.id, manager: manager), state: SettingsState(store: store))
         for (word, title) in [
-            ("startup", "Open at login"), ("hotkey", "Quick note shortcut"),
+            ("startup", "Open at login"), ("hotkey", "Quick note shortcut"), ("desktop", "Show in menu bar"),
             ("hide", "Keep always-on-top notes visible when hiding"),
         ] {
             let found = catalog.sections(matching: SettingsQuery(word)).flatMap(\.entries).map(\.title)
@@ -52,6 +54,72 @@ final class SettingsTests: XCTestCase {
         }
         let ids = catalog.sections.flatMap(\.entries).map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count)
+    }
+
+    func testSettingsAsTextMoveToAnotherProfile() async throws {
+        let manager = ProfileManager(dataFolder: try makeFolder(), isDemo: false, updateFetch: { [] })
+        let profile = ProfileHandle(id: UUID(), manager: manager)
+        let (first, second) = (try makeStore(), try makeStore())
+        second.base.githubEnabled = false
+        first.applyAppearance(.paper)
+        first.setShowsModulePanels(true)
+        first.setShowsModuleIcons(true)
+        first.setHidesNotePreviews(true)
+        first.setGrouping(.repository)
+        first.setModuleSetting("itemCount", of: SyntheticModule.id, to: .number(7))
+        first.setModule(SyntheticModule.id, on: true)
+        let text = try first.settingsConfig(for: nil).encoded()
+
+        let transfer = SettingsTransfer(store: second)
+        transfer.begin(text + "always-show-profile-name = true\n", in: profile)
+        XCTAssertFalse(second.hidesNotePreviews, "Opening settings changes nothing")
+        XCTAssertEqual(
+            transfer.preview?.changes,
+            "Changes: Always show profile name: on; Hide note previews: on; Panels behind modules: on; Module icons: on; Group pull requests by: repository; Sample cards → Cards: 7; Theme."
+        )
+        XCTAssertNil(transfer.preview?.warning)
+        await transfer.applyDraft()
+        XCTAssertNil(transfer.mistake)
+        XCTAssertNil(transfer.problem)
+        XCTAssertFalse(transfer.isEditing)
+        XCTAssertEqual(second.settingsConfig(for: nil), first.settingsConfig(for: nil))
+        XCTAssertTrue(manager.alwaysShowsProfileName)
+        XCTAssertFalse(second.isModuleOn(SyntheticModule.id), "Settings never turn a module on")
+        XCTAssertFalse(second.base.githubEnabled)
+
+        transfer.begin("hide-note-previews = false\nboard-title = maybe", in: profile)
+        await transfer.applyDraft()
+        XCTAssertNotNil(transfer.mistake)
+        XCTAssertTrue(transfer.isEditing, "The editor stays open with the mistake")
+        XCTAssertTrue(second.hidesNotePreviews)
+
+        transfer.begin("hide-note-previews = false\nlater-setting = 1", in: profile)
+        XCTAssertEqual(
+            transfer.preview?.changes, "Changes: Hide note previews: off. Not in this Stow, so left out: later-setting.")
+        XCTAssertEqual(transfer.preview?.warning, "This turns off Hide note previews.")
+    }
+
+    func testSettingsAsTextDoNotTakeAShortcutAppsUse() async throws {
+        let manager = ProfileManager(dataFolder: try makeFolder(), isDemo: false, updateFetch: { [] })
+        let transfer = SettingsTransfer(store: try makeStore())
+        transfer.begin("quick-note-shortcut = command+C", in: ProfileHandle(id: UUID(), manager: manager))
+        await transfer.applyDraft()
+        XCTAssertNotNil(transfer.problem)
+        XCTAssertEqual(transfer.status, "Nothing changed.")
+        XCTAssertNil(manager.desktop.settings.quickNoteShortcut)
+    }
+
+    func testAShortcutNameFindsItsKey() throws {
+        let space = try XCTUnwrap(ShortcutName("option+command+Space").flatMap(ShortcutRecorder.shortcut(named:)))
+        XCTAssertEqual(space.title, "⌥⌘Space")
+        XCTAssertEqual(space.keyCode, 49)
+        let letter = try XCTUnwrap(ShortcutName("control+shift+N").flatMap(ShortcutRecorder.shortcut(named:)))
+        XCTAssertEqual(ShortcutName(letter).text, "control+shift+N")
+        let function = try XCTUnwrap(ShortcutName("option+F5").flatMap(ShortcutRecorder.shortcut(named:)))
+        XCTAssertEqual(function.keyCode, 96)
+        let digit = try XCTUnwrap(ShortcutName("option+shift+5").flatMap(ShortcutRecorder.shortcut(named:)))
+        XCTAssertNotEqual(digit.keyCode, 87, "The keypad’s 5 isn’t the one")
+        XCTAssertNil(ShortcutName("command+NoSuchKey").flatMap(ShortcutRecorder.shortcut(named:)))
     }
 
     func testASettingFoundWhileItsModuleIsOffStaysWhenItTurnsOn() throws {

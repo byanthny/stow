@@ -476,7 +476,7 @@ final class NoteModelTests: XCTestCase {
         XCTAssertTrue(savedAtQuit)
 
         let actual = try normalized(store.snapshot(), stateURL: stateURL, notes: store.notesDirectory, steps: steps)
-        // Recorded from the same script before notes had their own models.
+        // The expected result of the script.
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "NoteScript", withExtension: "json"))
         let expected = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])
         let text = String(
@@ -530,7 +530,8 @@ final class NoteModelTests: XCTestCase {
         let memory = numbered(String(decoding: try encoder.encode(snapshot), as: UTF8.self))
         let saved = numbered(
             try String(contentsOf: stateURL, encoding: .utf8)
-                .replacing(/"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"/, with: "\"date\""))
+                .replacing(/"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"/, with: "\"date\"")
+                .replacing(/"notesDirectoryInode":\d+/, with: "\"notesDirectoryInode\":\"inode\""))
         var files: [String: String] = [:]
         let urls = try FileManager.default.contentsOfDirectory(at: notes, includingPropertiesForKeys: nil)
         for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where url.pathExtension == "md" {

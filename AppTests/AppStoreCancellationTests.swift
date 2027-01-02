@@ -19,8 +19,7 @@ final class AppStoreCancellationTests: XCTestCase {
             try await StateRepository(url: stateURL(directory)).save(initial)
             let store = AppStore(stateURL: stateURL(directory), githubClient: client, accessoryProviders: [])
             await store.start()
-            // Background timers are unnecessary for this controlled in-flight detail request. Pausing quiets them
-            // and keeps the store saving, which a stopped store no longer does.
+            // Pausing quiets background timers; the store still saves.
             store.isPaused = true
             defer { store.stop() }
             XCTAssertTrue(store.base.githubEnabled)

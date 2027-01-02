@@ -18,6 +18,29 @@ final class ModuleSlotTests: XCTestCase {
         XCTAssertNoThrow(try read.githubState())
     }
 
+    func testAMovedItemTakesItsPinDismissalAndNotesAlong() throws {
+        let (old, new) = (
+            PullRequestReference(owner: "example", repository: "old", number: 1),
+            PullRequestReference(owner: "example", repository: "new", number: 1)
+        )
+        let (earlier, later) = (Date(timeIntervalSince1970: 1), Date(timeIntervalSince1970: 2))
+        var slot = ModuleSlot(
+            pins: [old.modulePin, new.modulePin], dismissedItemIDs: ["other", old.id], seenAt: [old.id: later, new.id: earlier])
+        var known = slot
+        slot.move([old.id: new.modulePin], knownItemIDs: [old.id])
+        XCTAssertEqual(slot.pins, [new.modulePin])
+        XCTAssertEqual(slot.dismissedItemIDs, ["other", new.id])
+        XCTAssertEqual(slot.seenAt, [new.id: later])
+        known.move([old.id: new.modulePin], knownItemIDs: [old.id, new.id])
+        XCTAssertEqual(known.dismissedItemIDs, ["other"], "The card that stays was never dismissed")
+
+        let module = GitHubModuleID.module
+        let moved = [old.id: new.modulePin]
+        XCTAssertEqual(NoteLink.pullRequest(old).following(moved, in: module), .pullRequest(new))
+        XCTAssertEqual(NoteLink.pullRequest(old).following(moved, in: "org.example.other"), .pullRequest(old))
+        XCTAssertEqual(NoteLink.pullRequest(new).following(moved, in: module), .pullRequest(new))
+    }
+
     private func state() -> AppState {
         var state = AppState()
         let reference = PullRequestReference(owner: "Example", repository: "Desktop", number: 27)
@@ -106,7 +129,7 @@ final class ModuleSlotTests: XCTestCase {
     func testAPinCarriesTheWholeReference() throws {
         let reference = PullRequestReference(owner: "Example", repository: "Desktop", number: 27)
         let pin = reference.modulePin
-        XCTAssertEqual(pin.data, try ModuleJSON.value(of: reference), "The same data as the saved reference")
+        XCTAssertEqual(pin.data, try JSONValue(encoding: reference), "The same data as the saved reference")
         let read = try XCTUnwrap(PullRequestReference(pin: pin))
         XCTAssertEqual([read.owner, read.repository], ["Example", "Desktop"], "With its spelling")
     }
@@ -124,18 +147,18 @@ final class ModuleSlotTests: XCTestCase {
             var nested = [["a": [1.5, 2]], [:]]
             var date = Date(timeIntervalSinceReferenceDate: 800_000_000.123_456_7)
         }
-        let value = try ModuleJSON.value(of: Sample())
+        let value = try JSONValue(encoding: Sample())
         XCTAssertEqual(value, try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(Sample())))
         guard case .object(let object) = value else { return XCTFail("An object stays an object") }
         XCTAssertEqual(object["one"], .number(1), "1 is not true")
         XCTAssertEqual(object["yes"], .bool(true))
-        XCTAssertEqual(try ModuleJSON.decode(Sample.self, from: value), Sample())
-        XCTAssertEqual(try ModuleJSON.value(of: "text"), .string("text"))
+        XCTAssertEqual(try value.decoded(as: Sample.self), Sample())
+        XCTAssertEqual(try JSONValue(encoding: "text"), .string("text"))
         var seconds = 700_000_000.0
         for _ in 0..<2_000 {
             seconds += 12_345.678_9
             let date = Date(timeIntervalSinceReferenceDate: seconds)
-            XCTAssertEqual(try ModuleJSON.decode(Date.self, from: ModuleJSON.value(of: date)), date)
+            XCTAssertEqual(try JSONValue(encoding: date).decoded(as: Date.self), date)
         }
     }
 

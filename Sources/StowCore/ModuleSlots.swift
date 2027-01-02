@@ -27,10 +27,62 @@ public struct ModuleSlot: Equatable, Sendable {
     }
 
     public func isPinned(_ itemID: String) -> Bool { pins.contains { $0.itemID == itemID } }
+
+    /// Moves what the slot holds about items to their new IDs. A dismissal doesn't move onto an item that was already
+    /// known by its new ID.
+    public mutating func move(_ items: [String: ModulePin], knownItemIDs: Set<String>) {
+        guard !items.isEmpty else { return }
+        var ids = Set<String>()
+        pins = pins.map { items[$0.itemID] ?? $0 }.filter { ids.insert($0.itemID).inserted }
+        ids = []
+        dismissedItemIDs = dismissedItemIDs.compactMap { old in
+            guard let new = items[old]?.itemID else { return old }
+            return knownItemIDs.contains(new) ? nil : new
+        }.filter { ids.insert($0).inserted }
+        for (old, new) in items {
+            guard let date = seenAt.removeValue(forKey: old) else { continue }
+            seenAt[new.itemID] = max(seenAt[new.itemID] ?? date, date)
+        }
+    }
 }
 
-/// Maps the saved GitHub keys to the module's slot and state and back, so state files keep the shape other versions
-/// read.
+/// What the state saves for a module, by its ID.
+extension AppState {
+    public func slot(of moduleID: String) -> ModuleSlot {
+        if moduleID == GitHubModuleID.module { return githubSlot }
+        var slot = otherModules[moduleID]?.slot ?? ModuleSlot()
+        slot.configuration = moduleInstances.first { $0.moduleID == moduleID }?.configuration ?? slot.configuration
+        return slot
+    }
+
+    /// Leaves the configuration, which the settings write.
+    public mutating func setSlot(_ slot: ModuleSlot, of moduleID: String) {
+        if moduleID == GitHubModuleID.module { return githubSlot = slot }
+        var slot = slot
+        slot.configuration = ModuleSlot().configuration
+        otherModules[moduleID, default: .init()].slot = slot
+    }
+
+    public func moduleState(of moduleID: String) throws -> ModuleState {
+        moduleID == GitHubModuleID.module ? try githubState() : otherModules[moduleID]?.state ?? ModuleState()
+    }
+
+    public mutating func setModuleState(_ state: ModuleState, of moduleID: String) throws {
+        if moduleID == GitHubModuleID.module { return try setGitHubState(state) }
+        otherModules[moduleID, default: .init()].state = state
+    }
+
+    public func dismissedItemIDs(of moduleID: String) -> [String] {
+        moduleID == GitHubModuleID.module ? dismissedIDs : otherModules[moduleID]?.slot.dismissedItemIDs ?? []
+    }
+
+    /// When the card's additions were last seen.
+    public func seenAt(_ itemID: String, of moduleID: String) -> Date? {
+        moduleID == GitHubModuleID.module ? reviewSeenAt[itemID] : otherModules[moduleID]?.slot.seenAt[itemID]
+    }
+}
+
+/// Maps GitHub's values in the app state to the module's slot and state and back.
 extension AppState {
     /// The saved values GitHub's board is drawn from, to tell when to draw it again.
     public struct GitHubInputs: Equatable, Sendable {

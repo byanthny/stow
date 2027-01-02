@@ -63,6 +63,7 @@ struct ModuleCardView: View {
             // The state on one line and the indicator on the next.
             if card.hasDetails {
                 Button(action: toggleDetails) { statusLine }.buttonStyle(.plain)
+                    .accessibilityHint(isExpanded ? "Hides details" : "Shows details")
             } else {
                 statusLine
             }
@@ -91,7 +92,7 @@ struct ModuleCardView: View {
                 if card.actions.addNote { Button("Add personal note") { store.addNote(to: item) } }
                 if card.actions.dismiss { Button("Dismiss") { store.dismiss(item.id) } }
             }
-            .modifier(ReadAsOne(isOn: !hasControls))
+            .modifier(ReadAsOne(isOn: !hasControls, title: card.title))
     }
 
     private var hasControls: Bool {
@@ -169,12 +170,14 @@ struct ModuleCardView: View {
 /// Reads a card without controls as one element.
 private struct ReadAsOne: ViewModifier {
     let isOn: Bool
+    /// Names the card's group of controls otherwise.
+    let title: String
 
     func body(content: Content) -> some View {
         if isOn {
             content.accessibilityElement(children: .combine).accessibilityIdentifier("module.card")
         } else {
-            content
+            content.accessibilityElement(children: .contain).accessibilityLabel(title)
         }
     }
 }
@@ -296,7 +299,7 @@ extension DetailMark {
     }
 }
 
-/// The icon beside a card's indicator, as GitHub shows checks: a check, a cross, or a dot while they run.
+/// The icon beside a card's indicator: a check, a cross, or a dot while checks run.
 private struct IndicatorIcon: View {
     let tone: ModuleTone
     @Environment(\.stowTheme) private var theme

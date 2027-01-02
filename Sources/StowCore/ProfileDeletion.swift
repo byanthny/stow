@@ -1,14 +1,12 @@
 import Darwin
 import Foundation
 
-/// Records a move of the data folder profile into `profiles/<id>/`. It stays in the data folder as `.moving.json`
-/// until the move is finished or undone, so a crash part way never leaves the profile split between two folders.
+/// Records a move of the data folder profile in `.moving.json` until it is finished or undone.
 struct ProfileMoveJournal: Codable, Equatable, Sendable {
     static let filename = ".moving.json"
     static let currentVersion = 1
     static let maximumBytes = 1024 * 1024
-    /// The names that saves, restores, and recovery give a profile's files, in the order they move: the files
-    /// that mark a folder as a profile go first. Locks, the index, `profiles/`, and anything else stay put.
+    /// A profile's files in move order: those that mark a folder as a profile go first.
     static let itemPatterns = [
         "state.json", ProfileIdentity.filename, "notes", "notes-<UUID>", "state.json.*", "notes.backup-*",
         "notes-*.backup-*", "pre-restore-*.stowbackup",
@@ -28,8 +26,7 @@ struct ProfileMoveJournal: Codable, Equatable, Sendable {
         itemPatterns.flatMap { pattern in names.filter { matches($0, pattern) }.sorted() }
     }
 
-    /// Decodes untrusted bytes. Every item must be a profile file name, so a planted journal cannot move
-    /// anything else. A newer journal is left for the build that wrote it.
+    /// Decodes untrusted bytes; every item must be a profile file name.
     static func decode(_ data: Data) -> ProfileMoveJournal? {
         guard data.count <= maximumBytes,
             let journal = try? JSONDecoder().decode(ProfileMoveJournal.self, from: data),
@@ -52,11 +49,7 @@ struct ProfileMoveJournal: Codable, Equatable, Sendable {
 extension ProfileCatalog {
     var journalURL: URL { dataFolder.appendingPathComponent(ProfileMoveJournal.filename) }
 
-    /// Moves a profile's folder to the Trash, where it stays recoverable, then drops the profile from the index.
-    /// Holds the profile's lock throughout, and refuses while another holder has it, when it fails, and for the
-    /// last profile.
-    /// If a step of the data folder profile's move fails, its files go back before the error is thrown; any that
-    /// cannot go back stay recorded, and the next load finishes the move. Profile data is never deleted.
+    /// Moves a profile's folder to the Trash under its lock, then drops it from the index.
     public func trash(_ id: UUID) throws {
         let snapshot = try writableSnapshot()
         let entry = try entry(id, in: snapshot)
@@ -72,9 +65,7 @@ extension ProfileCatalog {
         forget(id, in: snapshot)
     }
 
-    /// Moves the data folder profile's files into an empty `profiles/<id>/` under a journal, then trashes that
-    /// folder, so Put Back returns the profile to a place Stow looks. A profile without an identity file first
-    /// gets one, so it keeps its ID and name when it comes back.
+    /// Moves the data folder profile's files into its own folder, then trashes that folder.
     private func trashDataFolderProfile(_ entry: ProfileEntry) throws {
         let id = entry.id
         let destination = profilesURL.appendingPathComponent(id.uuidString, isDirectory: true)
@@ -108,9 +99,7 @@ extension ProfileCatalog {
         try? LiveNoteIO.remove(journalURL)
     }
 
-    /// Makes the folder the data folder profile moves into. An existing folder is reused only when it is a real
-    /// folder owned by this user, holds nothing, and no journal is waiting: what a crash between making it and
-    /// writing the journal leaves. Any other existing folder is refused, so the files never mix with another copy.
+    /// Makes the folder to move into, reusing only an empty one owned by this user.
     private func makeMoveDestination(_ folder: URL) -> Bool {
         let status = folder.path.withCString { Darwin.mkdir($0, mode_t(0o700)) == 0 ? 0 : errno }
         if status == 0 { return true }
@@ -121,18 +110,14 @@ extension ProfileCatalog {
         return folder.path.withCString { Darwin.chmod($0, mode_t(0o700)) } == 0
     }
 
-    /// Moves items back into the data folder after a failed step. Once all are back, it removes the empty folder
-    /// and then the journal, in that order, so a crash in between leaves a journal that load drops. If an item
-    /// cannot come back, the journal stays and the next load finishes the move instead.
+    /// Moves items back after a failed step, then removes the empty folder and the journal.
     private func putBack(_ items: [String], from destination: URL) {
         guard Self.move(items.reversed(), from: destination, to: dataFolder).count == items.count else { return }
         Self.removeEmptyFolder(destination)
         try? LiveNoteIO.remove(journalURL)
     }
 
-    /// Removes a trashed profile from the index. The folder is already in the Trash, so a failed write is not
-    /// reported as a failed deletion: discovery never lists a missing folder, and the stale ID only means the
-    /// folder is not treated as new if it is put back.
+    /// Removes a trashed profile from the index, ignoring a failed write.
     private func forget(_ id: UUID, in snapshot: ProfileCatalogSnapshot) {
         var index = snapshot.index
         index.order.removeAll { $0 == id }
@@ -146,11 +131,7 @@ extension ProfileCatalog {
         try? writeIndex(index, after: remaining)
     }
 
-    /// Finishes a move of the data folder profile that a crash interrupted, so its files are never left split
-    /// between two folders. While another holder has the data folder's lock or the destination's, or either fails,
-    /// the journal waits for a later launch; on a volume that cannot lock, it proceeds unguarded, as writes there
-    /// do. It moves only the journal's profile files, never replaces anything, and leaves an unreadable or newer
-    /// journal untouched.
+    /// Finishes an interrupted move of the data folder profile, replacing nothing.
     func finishInterruptedMove() {
         guard (try? LiveNoteIO.exists(journalURL)) == true else { return }
         let dataLock: StateLock?
@@ -182,8 +163,7 @@ extension ProfileCatalog {
 
     // MARK: helpers
 
-    /// The folder's lock, or nil on a volume that cannot lock, where writing proceeds as elsewhere in Stow.
-    /// Throws `.inUse` while another holder, in this process or another, has it, and `.unwritable` when it fails.
+    /// The folder's lock, or nil on a volume without locks; throws `.inUse` or `.unwritable`.
     private static func holdLock(of folder: URL) throws -> StateLock? {
         switch StateLock.acquire(forStateAt: folder.appendingPathComponent("state.json")) {
         case .acquired(let lock): return lock

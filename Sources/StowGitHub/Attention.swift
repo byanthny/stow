@@ -26,7 +26,7 @@ public enum AttentionReason: String, CaseIterable, Sendable {
     case unavailable = "Unavailable"
     case readinessUnknown = "Readiness unknown"
 
-    /// How the status reads at a glance, close to GitHub's colors.
+    /// The tone of the status.
     public var tone: ModuleTone {
         switch self {
         case .readyToMerge: .success
@@ -56,7 +56,7 @@ public struct AttentionClassification: Equatable, Sendable {
         self.reason = reason
     }
 
-    /// How the status reads at a glance, close to GitHub's colors.
+    /// The tone of the status.
     public var tone: ModuleTone { reason.tone }
 }
 
@@ -104,6 +104,12 @@ extension PullRequestSnapshot {
     /// Open and approved on fresh data. A stale or unavailable approval doesn't count.
     public var isApproved: Bool { state == "OPEN" && review == .approved && !isStale && !isUnavailable }
 
+    /// Changes requested by the decision or, without one, by a reviewer's latest review.
+    public var requestsChanges: Bool {
+        review == .changesRequested
+            || (reviewDecision == nil && latestReviewStates?.contains("CHANGES_REQUESTED") == true)
+    }
+
     /// Display only: approved, or open and fresh with no review decision but an approval and no requested changes.
     public var showsApprovedOutline: Bool {
         if isApproved { return true }
@@ -132,8 +138,7 @@ public struct CardStatus: Equatable, Sendable {
 }
 
 extension PullRequestSnapshot {
-    /// The card's two lines. Checks always sit on their own line, so a status about checks moves there and the
-    /// state line shows the review instead.
+    /// The card's two lines: its state, then its checks.
     public func cardStatus(under classification: AttentionClassification) -> CardStatus {
         let reason = classification.reason
         var review: (text: String, tone: ModuleTone)? = reviewDecision.map { decision in
@@ -144,6 +149,7 @@ extension PullRequestSnapshot {
             }
         }
         if review == nil, showsApprovedOutline { review = ("Approved", .success) }
+        if review == nil, requestsChanges { review = ("Changes requested", .failure) }
         var status = CardStatus(headline: nil, tone: .neutral, notes: [], checks: checksStatus)
         if isUpdatedSinceViewerReview { status.notes.append("Updated since your review") }
         // A status about checks, or a watched card, shows the review on the state line.
@@ -211,12 +217,12 @@ public func classify(_ snapshot: PullRequestSnapshot, isPinned: Bool = false) ->
     if snapshot.mergeable == "CONFLICTING" || snapshot.mergeStateStatus == "DIRTY" {
         return needs(.resolveConflicts)
     }
-    if snapshot.review == .changesRequested { return needs(.changesRequested) }
+    if snapshot.requestsChanges { return needs(.changesRequested) }
     if snapshot.checksState == "FAILURE" || snapshot.checksState == "ERROR" { return needs(.checksFailing) }
     if !snapshot.isStale, !snapshot.isUnavailable, snapshot.isDraft == false, snapshot.readinessIsComplete,
         snapshot.mergeable == "MERGEABLE", snapshot.mergeStateStatus == "CLEAN",
         snapshot.checksKnown, snapshot.checksState == nil || snapshot.checksState == "SUCCESS",
-        snapshot.reviewDecision == nil || snapshot.review == .approved
+        snapshot.review == .approved || (snapshot.reviewDecision == nil && snapshot.latestReviewStates != nil)
     {
         return needs(.readyToMerge)
     }

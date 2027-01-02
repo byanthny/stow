@@ -20,20 +20,29 @@ extension AppStore {
         return note.id
     }
 
-    /// Saves the secret first, so a note is made only once its secret is safe. Returns nil when that fails.
-    /// `expiresAt`, when given, replaces the date `expiry` would set.
+    /// New secure note…: asks again, with what was typed still there, until it's saved or canceled.
+    func newSecureNote(appearance: NSAppearance?) {
+        guard canKeepSecrets() else { return }
+        SecureNotePrompt.run(appearance: appearance) { answer in
+            addSecureNote(title: answer.title, secret: answer.secret, expiry: answer.expiry) != nil
+        }
+    }
+
+    /// Saves the secret, then makes the note; nil when the secret can't be saved.
     @discardableResult func addSecureNote(
         title: String, secret: String, expiry: SecureNoteExpiry, expiresAt: Date? = nil
     ) -> UUID? {
+        guard canKeepSecrets() else { return nil }
         let now = Date.now
         let expires = expiresAt ?? expiry.expiry(from: now)
         let note = Note(secure: SecureNote(title: title, expiresAt: expires), createdAt: now, updatedAt: now)
         // The first secure note names the profile's secrets, and the name is saved with it.
         if base.secretScope == nil { base.secretScope = UUID() }
         do { try secrets.setSecret(secret, for: note.id) } catch {
-            noteFileMessage = "The secure note couldn’t be saved to the Keychain."
+            report(.notAdded)
             return nil
         }
+        clearKeychainProblem()
         discardEmptyDraft()
         notes.insert(NoteModel(note), at: 0)
         requestFocus(note.id)
@@ -41,33 +50,58 @@ extension AppStore {
         return note.id
     }
 
-    /// Makes a note secure: its text becomes the secret, saved to the Keychain before the note changes, so a failed
-    /// write leaves the note as it was. The note's file is emptied on the next save.
+    /// Why a note's text couldn't go into the Keychain, or come out of it.
+    enum KeychainProblem: String {
+        case newerStow = "Update Stow to open this profile before keeping text in the Keychain."
+        case needsRecovery = "Recover the saved data before keeping text in the Keychain."
+        case notAdded = "The secure note couldn’t be saved to the Keychain."
+        case notMadeSecure = "The note couldn’t be saved to the Keychain, so it stays as it was."
+        case notCopied = "The note’s text couldn’t be read from the Keychain."
+        case notMadePlain = "The note’s text couldn’t be read from the Keychain, so the note stays secure."
+        case notDeleted = "The secure note’s text couldn’t be removed from the Keychain, so the note stays."
+    }
+
+    func report(_ problem: KeychainProblem) { noteFileMessage = problem.rawValue }
+
+    /// Takes back what the Keychain refused, once it does what's asked.
+    func clearKeychainProblem() {
+        if let noteFileMessage, KeychainProblem(rawValue: noteFileMessage) != nil { self.noteFileMessage = nil }
+    }
+
+    /// Whether the name of the profile's secrets can be saved; until a recovery it can't.
+    private func canKeepSecrets() -> Bool {
+        if storageNeedsRecovery { report(needsNewerStow ? .newerStow : .needsRecovery) }
+        return !storageNeedsRecovery
+    }
+
+    /// Makes a note secure, saving its text and link to the Keychain first.
     @discardableResult func makeSecure(_ id: UUID, title: String, expiry: SecureNoteExpiry) -> Bool {
-        guard let note = note(id), note.secure == nil, !note.markdown.isEmpty else { return false }
+        guard let note = note(id), note.secure == nil, !note.markdown.isEmpty, canKeepSecrets() else { return false }
         if base.secretScope == nil { base.secretScope = UUID() }
-        do { try secrets.setSecret(note.markdown, for: id) } catch {
-            noteFileMessage = "The note couldn’t be saved to the Keychain, so it stays as it was."
+        do { try secrets.setSecret(textWithLink(note.markdown, link: note.link), for: id) } catch {
+            report(.notMadeSecure)
             return false
         }
+        clearKeychainProblem()
         madePlainIDs.remove(id)
         if draftNoteID == id { draftNoteID = nil }
         let now = Date.now
         note.secure = SecureNote(title: title, expiresAt: expiry.expiry(from: now))
         note.markdown = ""
+        note.link = nil
         note.updatedAt = now
         changed()
         return true
     }
 
-    /// Makes a secure note plain again: its secret becomes the note's text, and leaves the Keychain only once that
-    /// text is saved. While Stow quits nothing more is saved, so the note stays secure.
+    /// Makes a secure note plain; its secret leaves the Keychain once the text is saved.
     @discardableResult func makePlain(_ id: UUID) async -> Bool {
         guard !isTerminating else { return false }
         guard let note = note(id), note.secure != nil, case .found(let secret) = secret(of: id) else {
-            noteFileMessage = "The note’s text couldn’t be read from the Keychain, so the note stays secure."
+            report(.notMadePlain)
             return false
         }
+        clearKeychainProblem()
         note.secure = nil
         note.markdown = secret
         note.updatedAt = .now
@@ -133,12 +167,14 @@ extension AppStore {
     private func expandNote(_ id: UUID) {
         discardEmptyDraft(keeping: id)
         expandedNoteIDs.insert(id)
+        rememberOpened(id)
     }
 
-    /// Ends a focus request once its note's editor has focus.
-    func focusTaken(by id: UUID) {
-        if focusNoteID == id { focusNoteID = nil }
-    }
+    /// Makes the note the one the Note menu acts on and goes on from.
+    func rememberOpened(_ id: UUID) { lastOpened = (id, visibleNotes.firstIndex { $0.id == id }) }
+
+    /// Ends the focus request once a note's editor has focus, so it can't take the cursor back later.
+    func focusTaken() { focusNoteID = nil }
 
     /// Opens the note in the section that holds it.
     func requestFocus(_ id: UUID) {
@@ -223,9 +259,10 @@ extension AppStore {
         if note(id)?.secure != nil {
             // The note stays until its secret is gone, so no secret is left behind without a note.
             do { try secrets.removeSecret(for: id) } catch {
-                noteFileMessage = "The secure note’s text couldn’t be removed from the Keychain, so the note stays."
+                report(.notDeleted)
                 return
             }
+            clearKeychainProblem()
             SecretClipboard.clear(noteID: id)
         }
         deletedNoteIDs.insert(id)
@@ -272,6 +309,7 @@ extension AppStore {
     }
 
     func pasteOutsideEditor(_ text: String) {
+        guard text.utf8.count <= MarkdownTransfer.maximumNoteByteCount else { return StowAlert.noteTooLarge() }
         switch parsePaste(text) {
         case .pin(let reference, let note):
             pin(reference)

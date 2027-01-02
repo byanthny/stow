@@ -44,10 +44,22 @@ struct StowTheme: Equatable, Sendable {
 
     /// A board note's background, or a detached note's, with the note's own color mixed in.
     func noteBackground(_ color: NoteColor?, detached: Bool = false) -> Color {
+        Color(stowHex: noteFill(color, detached: detached)).opacity(effectiveBackgroundOpacity)
+    }
+
+    private func noteFill(_ color: NoteColor?, detached: Bool) -> String {
         let colors = settings.colors
         let base = detached ? colors.background : colors.note
-        let mixed = color?.mixed(into: base, text: colors.text, muted: colors.muted, isDark: isDark) ?? base
-        return Color(stowHex: mixed).opacity(effectiveBackgroundOpacity)
+        return color?.mixed(into: base, text: colors.text, muted: colors.muted, isDark: isDark) ?? base
+    }
+
+    /// This theme for a note's text: on a colored note, muted text stays readable.
+    func onNote(_ color: NoteColor?, detached: Bool = false) -> StowTheme {
+        guard color != nil else { return self }
+        var theme = self
+        theme.settings.colors.muted = NoteColor.readableMuted(
+            settings.colors.muted, on: noteFill(color, detached: detached), text: settings.colors.text)
+        return theme
     }
 
     /// The colors of a module's panel and the cards on it: the ones chosen for it, or mixed from the theme.

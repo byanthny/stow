@@ -71,7 +71,7 @@ final class BoardCardsTests: XCTestCase {
         XCTAssertEqual(numbers(waiting), [1, 2, 3, 4, 5])
         var layout = BoardLayout()
 
-        // Off by default: one list, three cards, and Show 2 more, as before.
+        // Off by default: one list, three cards, and Show 2 more.
         var listed = SectionCards(waiting, layout: layout, expanded: false)
         XCTAssertEqual(listed.groups.map(\.name), [nil])
         XCTAssertEqual(numbers(listed), [[1, 2, 3]])

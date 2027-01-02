@@ -1,4 +1,5 @@
 import Foundation
+import StowExtensionSDK
 
 /// What a note is about: a pull request, a module's item, or a web page.
 public enum NoteLink: Hashable, Sendable {
@@ -42,11 +43,31 @@ extension NoteLink {
     }
 }
 
-/// What Copy with link puts on the pasteboard: the note's text, a blank line, and the link's address.
+extension NoteLink {
+    /// The link with its item's new ID, when the module moved the item.
+    public func following(_ items: [String: ModulePin], in moduleID: String) -> NoteLink {
+        guard let item, item.moduleID == moduleID, let moved = items[item.itemID] else { return self }
+        switch self {
+        case .pullRequest: return PullRequestReference(pin: moved).map(NoteLink.pullRequest) ?? self
+        case .moduleItem(let link):
+            return .moduleItem(ModuleItemLink(moduleID: moduleID, itemID: moved.itemID, title: link.title))
+        case .web: return self
+        }
+    }
+}
+
+/// The note's text, a blank line, and the link's address, or its name when it has none.
 public func textWithLink(_ markdown: String, link: NoteLink?) -> String {
-    guard let url = link?.url else { return markdown }
+    guard let link else { return markdown }
+    let address = link.url?.absoluteString ?? link.label
     let text = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
-    return text.isEmpty ? url.absoluteString : "\(text)\n\n\(url.absoluteString)"
+    return text.isEmpty ? address : "\(text)\n\n\(address)"
+}
+
+/// Whether `secret` is the note's text, alone or with a link's address after it as `textWithLink` adds it.
+public func secretHolds(_ secret: String, text markdown: String) -> Bool {
+    let text = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+    return secret == markdown || (!text.isEmpty && secret.hasPrefix("\(text)\n\n"))
 }
 
 /// An item a module shows, by the module's ID and the item's ID within it.

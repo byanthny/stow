@@ -58,11 +58,11 @@ enum SecretStores {
 @MainActor
 enum SecretClipboard {
     static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    static let copied = "Copied. The clipboard clears in a minute."
     /// The last secret copied, until it is cleared or something else is copied.
     private static var pending: (pasteboard: NSPasteboard, changeCount: Int, noteID: UUID?)?
 
-    /// Copies a secret marked as concealed, so clipboard managers skip it, for this Mac only, and clears it after
-    /// `delay` unless something else was copied since.
+    /// Copies a secret marked as concealed, on this Mac only, and clears it after `delay`.
     @discardableResult
     static func copy(
         _ secret: String, noteID: UUID? = nil, to pasteboard: NSPasteboard = .general,
@@ -105,10 +105,12 @@ enum SecureNotePrompt {
         var expiry: SecureNoteExpiry
     }
 
-    /// Asks for a title, a secret unless `asksSecret` is false (making an existing note secure), and the expiry.
-    @MainActor static func run(appearance: NSAppearance?, title initialTitle: String = "", asksSecret: Bool = true)
-        -> Answer?
-    {
+    /// Asks for a title, a secret unless `asksSecret` is false (making an existing note secure), and the expiry. Asks
+    /// again while `save` fails.
+    @MainActor static func run(
+        appearance: NSAppearance?, title initialTitle: String = "", asksSecret: Bool = true,
+        save: (Answer) -> Bool
+    ) {
         let rows: CGFloat = asksSecret ? 3 : 2
         let title = NSTextField(frame: NSRect(x: 0, y: (rows - 1) * 32, width: 260, height: 24))
         title.stringValue = initialTitle
@@ -128,20 +130,21 @@ enum SecureNotePrompt {
         let explanation =
             asksSecret
             ? "A secure note hides its own text, such as a password or a code. The text is kept in your Keychain instead of the note’s file, backups, or exports, and shows only when you click it."
-            : "The note’s text stays the same but is hidden: it moves to your Keychain, its Markdown file is emptied, and it shows only when you click it. Backups made before now still hold the text."
+            : "The note’s text stays the same but is hidden: it moves to your Keychain with its link, its Markdown file is emptied, and it shows only when you click it. Backups made before now still hold the text."
         var problem: String?
         while true {
             let choice = StowAlert.run(
                 asksSecret ? "New secure note" : "Make this note secure", problem ?? explanation,
                 buttons: [asksSecret ? "Save" : "Make secure", "Cancel"], accessory: fields, appearance: appearance)
-            guard choice == 0 else { return nil }
+            guard choice == 0 else { return }
             if asksSecret, secret.stringValue.isEmpty {
                 problem = "Enter the text to keep hidden."
                 continue
             }
             let chosen = SecureNoteExpiry.allCases[max(0, expiry.indexOfSelectedItem)]
             let trimmed = title.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            return Answer(title: trimmed, secret: secret.stringValue, expiry: chosen)
+            if save(Answer(title: trimmed, secret: secret.stringValue, expiry: chosen)) { return }
+            problem = "The Keychain didn’t save the text. It may be locked. Try again, or cancel."
         }
     }
 }
@@ -153,6 +156,8 @@ struct SecureNoteBody: View {
     @State private var shown: String?
     /// Why the last Show or Copy found no secret, so the Keychain is read only when asked.
     @State private var problem: SecretLookup?
+    /// The Copy button says so for a moment.
+    @State private var isCopied = false
     @Environment(\.stowTheme) private var theme
 
     var body: some View {
@@ -168,7 +173,8 @@ struct SecureNoteBody: View {
             .accessibilityAddTraits(.isHeader)
             HStack(spacing: 8) {
                 Button(action: toggle) {
-                    Text(verbatim: shown ?? "••••••••").font(.system(size: 12, design: .monospaced))
+                    Text(verbatim: shown ?? "••••••••")
+                        .font(.system(size: theme.settings.editorFontSize, design: .monospaced))
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
@@ -179,10 +185,17 @@ struct SecureNoteBody: View {
                 .help(shown == nil ? "The note's text, hidden. Click to show it." : "Click to hide the text again.")
                 .accessibilityIdentifier("secureNote.reveal")
                 Button(shown == nil ? "Show" : "Hide", action: toggle).controlSize(.small)
-                Button("Copy") {
+                Button(isCopied ? "Copied" : "Copy") {
                     let lookup = store.secret(of: note.id)
                     problem = lookup.secret == nil ? lookup : nil
-                    if let secret = lookup.secret { SecretClipboard.copy(secret, noteID: note.id) }
+                    guard let secret = lookup.secret else { return }
+                    SecretClipboard.copy(secret, noteID: note.id)
+                    isCopied = true
+                    Announcement.post(SecretClipboard.copied)
+                }
+                .task(id: isCopied) {
+                    guard isCopied, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+                    isCopied = false
                 }
                 .controlSize(.small).accessibilityIdentifier("secureNote.copy")
                 .help("Copies the note's text and clears it from the clipboard after a minute")
@@ -204,6 +217,11 @@ struct SecureNoteBody: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .onDisappear { shown = nil }
+        .task(id: shown) {
+            guard shown != nil, (try? await Task.sleep(for: .seconds(60))) != nil else { return }
+            shown = nil
+        }
+        .onChange(of: store.isPaused) { shown = nil }
         // Hidden again once Stow isn't in front, as an always-on-top note can stay on screen.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             shown = nil
@@ -215,6 +233,7 @@ struct SecureNoteBody: View {
             shown = nil
             return
         }
+        store.rememberOpened(note.id)
         let lookup = store.secret(of: note.id)
         shown = lookup.secret
         problem = lookup.secret == nil ? lookup : nil

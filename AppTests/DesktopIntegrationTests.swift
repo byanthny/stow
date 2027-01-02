@@ -106,6 +106,84 @@ final class DesktopIntegrationTests: XCTestCase {
         XCTAssertTrue(store.isNoteExpanded(older))
     }
 
+    func testAShortcutEveryAppUsesIsNotRecorded() throws {
+        let copy = try XCTUnwrap(Shortcut(keyCode: 8, modifiers: .command, key: "C"))
+        XCTAssertNotNil(ShortcutRecorder.advice(for: copy))
+        for modifiers in [[.command, .shift], [.command, .option], .control, .option] as [Shortcut.Modifiers] {
+            let other = try XCTUnwrap(Shortcut(keyCode: 8, modifiers: modifiers, key: "C"))
+            XCTAssertNil(ShortcutRecorder.advice(for: other))
+        }
+    }
+
+    func testKeysWithoutACharacterAreNamed() throws {
+        func record(_ code: UInt16, _ characters: String) throws -> Shortcut? {
+            let event = try XCTUnwrap(
+                NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [.command, .option], timestamp: 0, windowNumber: 0,
+                    context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false,
+                    keyCode: code))
+            return ShortcutRecorder.shortcut(from: event)
+        }
+        XCTAssertEqual(try record(115, "\u{F729}")?.title, "⌥⌘Home")
+        XCTAssertEqual(try record(76, "\u{3}")?.title, "⌥⌘Enter")
+        XCTAssertNil(try record(127, "\u{F8FF}"), "A key with only a private character has no name to show")
+    }
+
+    func testTheNoteMenuStepsThroughNotesAndActsOnTheOpenOne() async throws {
+        let app = AppDelegate()
+        await app.prepare(stateURL: root.appendingPathComponent("state.json"), isDemo: false)
+        defer { for session in app.manager?.sessions.values.map({ $0 }) ?? [] { session.stop() } }
+        let store = try XCTUnwrap(app.store)
+        let last = store.addNote("Synthetic last note")
+        let middle = store.addNote("Synthetic middle note")
+        let first = store.addNote("Synthetic first note")
+        for id in [last, middle, first] where store.isNoteExpanded(id) { store.toggleNoteExpanded(id) }
+        XCTAssertNil(app.currentNote(in: app.board), "A folded note is not the current one")
+
+        app.stepNote(by: -1)
+        XCTAssertEqual(store.focusNoteID, last, "Previous note goes around to the last one")
+        app.stepNote(by: 1)
+        XCTAssertEqual(store.focusNoteID, first)
+        let current = try XCTUnwrap(app.currentNote(in: app.board))
+        XCTAssertEqual(current.note.id, first)
+        let titles = current.menuBar.flatMap { $0 }.map(\.title)
+        for title in ["Collapse note", "Detach note", "Color", "Add link…", "Move Down", "Delete note…"] {
+            XCTAssertTrue(titles.contains(title), title)
+        }
+
+        let other = try XCTUnwrap(store.addSecureNote(title: "Synthetic other note", secret: "synthetic", expiry: .never))
+        let secure = try XCTUnwrap(store.addSecureNote(title: "Synthetic secure note", secret: "synthetic", expiry: .never))
+        app.stepNote(by: 1)
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, other, "Next note goes on past a secure note")
+        store.rememberOpened(secure)
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, secure, "The note shown last is the current one")
+        store.deleteNote(other)
+        app.stepNote(by: 1)
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, first)
+
+        store.deleteNote(first)
+        app.stepNote(by: 1)
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, middle, "Next note goes on from a deleted note")
+
+        store.detachNote(middle)
+        let detached = try XCTUnwrap(app.currentNote(in: try XCTUnwrap(app.noteWindows[middle])))
+        XCTAssertEqual(detached.note.id, middle)
+        XCTAssertEqual(detached.menuBar.first?.first?.title, "Always on top")
+        XCTAssertEqual(detached.menuBar.first?.first?.state, .on)
+    }
+
+    func testQuittingWithoutSavingTakesThatButton() {
+        let app = AppDelegate()
+        var asked = ""
+        XCTAssertFalse(
+            app.quitsWithoutSaving(["Work", "Home"]) { message, _, buttons in
+                asked = message
+                return buttons.firstIndex(of: "Keep open") ?? 1
+            })
+        XCTAssertEqual(asked, "Some changes in Work and Home could not be saved")
+        XCTAssertTrue(app.quitsWithoutSaving([]) { _, _, buttons in buttons.firstIndex(of: "Quit without saving") ?? 0 })
+    }
+
     private func make() -> (DesktopController, FakeLoginItem, FakeHotKey, FakeMenuBar) {
         let login = FakeLoginItem()
         let hotKey = FakeHotKey()

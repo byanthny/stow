@@ -53,9 +53,20 @@ final class NoteColorTests: XCTestCase {
                     XCTAssertNotEqual(hex, base, "\(theme.name) \(color)")
                     XCTAssertGreaterThanOrEqual(mixed.contrast(with: text), 4.5, "\(theme.name) \(color)")
                     XCTAssertGreaterThanOrEqual(mixed.contrast(with: muted), 3, "\(theme.name) \(color)")
+                    let shown = try XCTUnwrap(
+                        RGBColor(hex: NoteColor.readableMuted(colors.muted, on: hex, text: colors.text)))
+                    XCTAssertGreaterThanOrEqual(mixed.contrast(with: shown), 4.5, "\(theme.name) \(color)")
+                    XCTAssertNotEqual(shown.hex, colors.text, "\(theme.name) \(color)")
                 }
             }
         }
+    }
+
+    func testMutedTextThatIsReadableStaysAsItIs() {
+        XCTAssertEqual(NoteColor.readableMuted("#AAAAAA", on: "#000000", text: "#FFFFFF"), "#AAAAAA")
+        XCTAssertEqual(NoteColor.readableMuted("gray", on: "#000000", text: "#FFFFFF"), "gray")
+        // Text that is itself under 4.5:1 is as far as muted text can go.
+        XCTAssertEqual(NoteColor.readableMuted("#787878", on: "#777777", text: "#666666"), "#666666")
     }
 
     func testAThemeAlreadyBelowTheFloorKeepsWhatItHad() throws {

@@ -42,6 +42,28 @@ final class LiveMarkdownIntegrationTests: XCTestCase {
         await shutdown(app)
     }
 
+    func testWhatCannotBeSavedCanStillBeExported() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try await prepare(directory)
+        defer { dispose(app) }
+        let note = try XCTUnwrap(app.store.snapshot().notes.first)
+        let file = noteFile(note.id, store: app.store)
+        try Data([0xFF, 0xFE]).write(to: file)
+        app.store.editNote(note.id, markdown: "Typed while nothing could be saved")
+        let saved = await app.store.flush()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(app.store.saveError?.contains(file.lastPathComponent), true)
+        XCTAssertEqual(BoardFooter(store: app.store), .notSaved)
+        let snapshot = try await app.store.portableSnapshot()
+        XCTAssertEqual(snapshot.notes.first?.markdown, "Typed while nothing could be saved")
+        try FileManager.default.removeItem(at: file)
+        let retried = await app.store.flush()
+        XCTAssertTrue(retried)
+        XCTAssertNil(app.store.saveError)
+        await shutdown(app)
+    }
+
     func testOrdinaryFlushAndPortableSnapshotAreBlockedDuringRestore() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

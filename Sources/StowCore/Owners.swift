@@ -1,7 +1,6 @@
 import Foundation
 
-// Owner rules. These only decide what is visible; they never touch classification, refresh, dismissals, or pins.
-// Owners compare ignoring case and display as GitHub spells them on the cards.
+// Owner rules: they decide only what is visible, and compare ignoring case.
 
 public struct OwnerSummary: Equatable, Sendable {
     public var owner: String
@@ -69,11 +68,11 @@ extension OwnerSelection {
         if OwnerSelection.isValidLogin(login) { return nil }
         if login.isEmpty { return "Enter the GitHub login of an organization or user." }
         let usesAllowedCharacters = login.unicodeScalars.allSatisfy {
-            $0 == "-" || ($0.isASCII && CharacterSet.alphanumerics.contains($0))
+            $0 == "-" || $0 == "_" || ($0.isASCII && CharacterSet.alphanumerics.contains($0))
         }
-        if !usesAllowedCharacters { return "A GitHub login uses only letters from A to Z, numbers, and hyphens." }
+        if !usesAllowedCharacters { return "A GitHub login uses only letters from A to Z, numbers, hyphens, and underscores." }
         if login.count > 39 { return "A GitHub login has at most 39 characters." }
-        return "A GitHub login can’t start or end with a hyphen or have two hyphens in a row."
+        return "A GitHub login can’t start or end with a hyphen or underscore, or have two in a row."
     }
 
     /// The selection with `owner` added. An owner already selected, ignoring case, keeps its spelling.

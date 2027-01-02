@@ -1323,7 +1323,7 @@ p kbd {
   }
 }
 
-/* The header's Get Stow: a quiet outline that doesn't compete with the hero. The link keeps a 44 px hit area. */
+/* The header's Get Stow button, with a 44 px hit area. */
 .nav-cta span {
   padding: 5px 12px;
   border: 1px solid var(--outline);

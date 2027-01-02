@@ -6,32 +6,42 @@ public enum PortabilityError: Error, LocalizedError, Equatable, Sendable {
     case unsupportedBackupVersion(Int)
     case unsupportedStateVersion(Int)
     case invalidBackup
+    /// A repository's name, as owner/name, that isn't one on GitHub.
+    case invalidRepository(String)
     case invalidUTF8
 
     public var errorDescription: String? {
         switch self {
         case .backupTooLarge: return "The backup exceeds the 64 MiB size limit."
-        case .noteTooLarge: return "The Markdown file exceeds the 8 MiB size limit."
+        case .noteTooLarge: return "A note exceeds the 8 MiB size limit."
         case .unsupportedBackupVersion(let version): return "Backup format version \(version) is not supported."
         case .unsupportedStateVersion(let version): return "Saved state version \(version) is not supported."
         case .invalidBackup: return "The backup is incomplete or invalid. No saved data has been changed."
+        case .invalidRepository(let name): return "“\(name)” isn’t the name of a GitHub repository."
         case .invalidUTF8: return "The Markdown file must contain valid UTF-8 text."
         }
     }
 }
 
 extension AppState {
-    /// Settings that describe this Mac rather than the portable setup, taken from `local`.
-    ///
-    /// Backups are written with `AppState()` defaults in these fields, and a restore keeps the values
-    /// this Mac already uses. A received backup therefore cannot choose which program Stow launches
-    /// or turn GitHub access or accessories on, and backups never carry a machine-specific path.
+    /// Keeps this Mac's own settings from `local`, so a backup never sets them.
     public func keepingMachineLocalSettings(from local: AppState) -> AppState {
         var result = self
         // Only the person at this Mac turns things on; a backup never does.
         result.ghExecutablePath = local.ghExecutablePath
         result.githubEnabled = local.githubEnabled
         result.keepsReviewedPullRequests = local.keepsReviewedPullRequests
+        result.hidesNotePreviews = hidesNotePreviews || local.hidesNotePreviews
+        if local.keepsOnlySelectedOwners {
+            result.keepsOnlySelectedOwners = true
+            if !local.ownerSelection.isAll { result.ownerSelection = local.ownerSelection }
+        }
+        if result.keepsOnlySelectedOwners {
+            let (selection, pinned) = (result.ownerSelection, Set(result.pins))
+            result.pullRequests.removeAll {
+                !selection.isAll && !selection.contains($0.reference.owner) && !pinned.contains($0.reference)
+            }
+        }
         // Secrets stay with this Mac's profile, so a backup never points at another profile's Keychain items.
         result.secretScope = local.secretScope
         // Accessory configuration travels, but each one comes back off until it is enabled here.
@@ -40,14 +50,13 @@ extension AppState {
         return result
     }
 
-    /// A profile this Mac has not seen before starts with GitHub and accessories off and no `gh` location. It keeps
-    /// its secret scope only when the folder is the profile's own, such as one put back from the Trash, so a copy
-    /// under another ID never shares the original's Keychain items.
+    /// A profile new to this Mac starts with GitHub and accessories off and no `gh` location.
     public func preparedForArrival(keepingSecretScope: Bool = false) -> AppState {
         var result = self
         result.githubEnabled = false
         result.keepsReviewedPullRequests = false
         result.ghExecutablePath = nil
+        // A copy under another ID never shares the original's Keychain items.
         if !keepingSecretScope { result.secretScope = nil }
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         for index in result.moduleInstances.indices { result.moduleInstances[index].isEnabled = false }
@@ -89,7 +98,9 @@ public enum StowBackup {
     private static func validateNotes(_ state: AppState) throws {
         guard Set(state.notes.map(\.id)).count == state.notes.count else { throw PortabilityError.invalidBackup }
         let references = state.pins + state.notes.compactMap(\.pullRequest) + state.pullRequests.map(\.reference)
-        guard references.allSatisfy(validReference) else { throw PortabilityError.invalidBackup }
+        if let bad = references.first(where: { !validReference($0) }) {
+            throw PortabilityError.invalidRepository("\(bad.owner)/\(bad.repository)")
+        }
         guard state.notes.allSatisfy({ $0.markdown.utf8.count <= MarkdownTransfer.maximumNoteByteCount }) else {
             throw PortabilityError.noteTooLarge
         }
@@ -101,7 +112,7 @@ public enum StowBackup {
         }
         guard reference.host.lowercased() == "github.com", reference.number > 0,
             let first = reference.owner.unicodeScalars.first, alphanumeric(first),
-            reference.owner.unicodeScalars.allSatisfy({ alphanumeric($0) || $0 == "-" }),
+            reference.owner.unicodeScalars.allSatisfy({ alphanumeric($0) || $0 == "-" || $0 == "_" }),
             !reference.repository.isEmpty, reference.repository != ".", reference.repository != "..",
             reference.repository.unicodeScalars.allSatisfy({ alphanumeric($0) || $0 == "-" || $0 == "_" || $0 == "." })
         else {
@@ -124,7 +135,7 @@ public enum StowBackup {
             let format = try decoder.decode(FormatHeader.self, from: data).formatVersion
             guard format == formatVersion else { throw PortabilityError.unsupportedBackupVersion(format) }
             let schema = try decoder.decode(StateHeader.self, from: data).state.schemaVersion
-            guard schema == AppState.currentVersion else { throw PortabilityError.unsupportedStateVersion(schema) }
+            guard (1...AppState.currentVersion).contains(schema) else { throw PortabilityError.unsupportedStateVersion(schema) }
             let state = try decoder.decode(Envelope.self, from: data).state
             try validateNotes(state)
             return state

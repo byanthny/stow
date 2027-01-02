@@ -24,8 +24,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     /// Set when the session closes or stops. Its windows are gone and its store never saves again; the lock goes
     /// once a closing profile's final save is done.
     private(set) var isStopped = false
-    /// Window titles carry the profile name once names show, so the Window menu, Mission Control, and VoiceOver
-    /// can tell profiles apart. Otherwise they read "Stow" and "Stow settings", and a note's window its title.
+    /// Adds the profile name to window titles once names show.
     var showsName = false {
         didSet { if showsName != oldValue { applyTitles() } }
     }
@@ -37,9 +36,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     /// The windows `hide()` ordered out, ordered back in by `show()`.
     private var hiddenWindows: [NSWindow] = []
 
-    /// Takes the profile's `.stow.lock`. Throws `.inUse` when another holder has it and `.unwritable` when it fails.
-    /// Callers check their own open sessions first, because a second lock on the same file fails even within one
-    /// process.
+    /// Takes the profile's `.stow.lock`; throws `.inUse` or `.unwritable`.
     init(
         entry: ProfileEntry, profile: ProfileHandle, dataFolder: URL, isDemo: Bool, githubClient: (any GitHubClient)?,
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
@@ -73,9 +70,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         store.onRestoreWindows = { [weak self] in self?.restoreWindows() }
     }
 
-    /// Loads the profile, then shows its board and the notes and modules with their own windows. A profile reopened
-    /// hidden is paused before it loads and keeps its windows out of sight until it shows, except always-on-top
-    /// notes it keeps on screen while hidden.
+    /// Loads the profile and shows its windows, or keeps them hidden when it reopens hidden.
     func start(hidden: Bool = false) async {
         if hidden { store.isPaused = true }
         await store.start()
@@ -97,17 +92,14 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         if !hidden { showBoard() }
     }
 
-    /// Closes the profile with a final save: stops the store and closes the windows, then waits for a save still
-    /// running, writes the last state, and releases the lock, so nothing writes after the release. Detached notes
-    /// stay detached, so they reopen with the profile. Callers flush first, so a failed save can keep it open.
+    /// Stops the store, closes the windows, saves, and releases the lock.
     func close() async {
         shutDown()
         _ = await store.saveAndClose()
         releaseLock()
     }
 
-    /// Stops at once, without a final save and without waiting for a save already running, then releases the
-    /// lock. Closing a profile goes through `close()`; this is for teardown.
+    /// Stops at once without saving, for teardown; use `close()` otherwise.
     func stop() {
         shutDown()
         releaseLock()
@@ -271,7 +263,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
             window.title = title("settings")
             window.isReleasedWhenClosed = false
             // Reopening Settings brings it to the current desktop instead of switching to its last one.
-            window.collectionBehavior = [.moveToActiveSpace]
+            window.collectionBehavior = [.moveToActiveSpace, .participatesInCycle]
             window.contentView = describedHost(
                 SettingsView(store: store, profile: profile).themed(by: store.theme), label: "Settings")
             window.center()
@@ -291,8 +283,8 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let panel = notification.object as? StowPanel else { return }
         if let id = panel.noteID {
-        store.closeDetachedNote(id)
-        noteWindows[id] = nil
+            store.closeDetachedNote(id)
+            noteWindows[id] = nil
         } else if let id = panel.moduleID {
             moduleWindows[id] = nil
             store.closeModuleWindow(id)
@@ -392,8 +384,7 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         settingsWindow?.title = title("settings")
     }
 
-    /// SwiftUI leaves the hosting view's accessibility group without a description. A panel's content fills its
-    /// title bar too, so its header can share the row with the window buttons instead of sitting below it.
+    /// Names the accessibility group, and lets a panel's content fill its title bar.
     private func describedHost<Content: View>(_ view: Content, label: String, fillsTitleBar: Bool = false)
         -> NSHostingView<Content>
     {
@@ -419,8 +410,8 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = false
         panel.level = .floating
-        // Follow every desktop, but stay out of other apps' full-screen spaces by design.
-        panel.collectionBehavior = [.canJoinAllSpaces]
+        // Follow every desktop except other apps' full-screen spaces.
+        panel.collectionBehavior = [.canJoinAllSpaces, .participatesInCycle]
         panel.delegate = self
         panel.onPaste = { [weak self] text in self?.store.pasteOutsideEditor(text) }
         return panel

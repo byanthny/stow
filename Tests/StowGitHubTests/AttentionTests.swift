@@ -108,6 +108,7 @@ final class AttentionTests: XCTestCase {
         var snapshot = ready()
         snapshot.checksState = nil
         snapshot.reviewDecision = nil
+        snapshot.latestReviewStates = []
         XCTAssertEqual(classify(snapshot).reason, .readyToMerge)
         snapshot.checksKnown = false
         XCTAssertEqual(classify(snapshot).section, .waiting)

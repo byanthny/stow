@@ -153,7 +153,13 @@ final class NoteLinkTests: XCTestCase {
             "Review\n\nhttps://github.com/Example/Desktop/pull/27")
         XCTAssertEqual(textWithLink("Plain", link: nil), "Plain")
         let item = NoteLink.moduleItem(ModuleItemLink(moduleID: "org.stow.sample", itemID: "1"))
-        XCTAssertEqual(textWithLink("Plain", link: item), "Plain")
+        XCTAssertEqual(textWithLink("Plain", link: item), "Plain\n\n\(item.label)", "A link with no address is named")
+        for text in ["Read this.\n\n", "Plain"] {
+            XCTAssertTrue(secretHolds(textWithLink(text, link: web), text: text))
+            XCTAssertTrue(secretHolds(text, text: text))
+        }
+        XCTAssertFalse(secretHolds(textWithLink("Plain", link: web), text: "Plai"))
+        XCTAssertFalse(secretHolds(textWithLink(" ", link: web), text: " "))
         XCTAssertEqual(web.label, "example.com/spec")
         XCTAssertEqual(NoteLink.web(try XCTUnwrap(WebLink("https://example.com/"))).label, "example.com")
     }

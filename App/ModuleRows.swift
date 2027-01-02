@@ -157,7 +157,7 @@ private struct ModuleColorPickers: View {
 
     var number: Binding<Int> {
         Binding(
-            get: { if case .number(let number) = value { Int(number) } else { 0 } },
+            get: { if case .number(let number) = value { Int(exactly: number) ?? .max } else { 0 } },
             set: { value = .number(Double($0)) })
     }
 }
@@ -281,8 +281,8 @@ extension SettingsCatalog {
                 get: { layout.hidesNotesForHiddenOwners }, set: { store.setHidesNotesForHiddenOwners($0) }),
             .toggle(
                 "board.keepsOnlySelectedOwners", "Keep only selected organizations on disk",
-                hint:
-                    "Leaves other organizations’ pull requests out of this profile’s files and backups. Pins are kept.",
+                hint: "Leaves other organizations’ pull requests out of this profile’s files and backups. Pins are kept."
+                    + (store.base.ownerSelection.isAll ? " Every organization is selected now, so all are kept." : ""),
                 keywords: "privacy save", moduleID: id, get: { store.base.keepsOnlySelectedOwners },
                 set: { store.setKeepsOnlySelectedOwners($0) }),
         ]
@@ -291,12 +291,14 @@ extension SettingsCatalog {
     private var connection: [SettingsEntry] {
         let id = GitHubModuleID.module
         var entries: [SettingsEntry] = [
-            SettingsEntry("github.executable", "gh location", keywords: "command line cli path", moduleID: id) {
+            SettingsEntry("github.executable", "GitHub CLI location", keywords: "choose gh command line cli path", moduleID: id) {
                 let path = store.base.ghExecutablePath
-                SettingsRow("gh location", hint: path ?? "Find gh automatically") {
+                let missing = "Stow can’t find gh. Install the GitHub CLI, or choose where it is."
+                SettingsRow("GitHub CLI location", hint: store.needsGitHubCLI ? missing : path ?? "Found automatically") {
+                    if store.needsGitHubCLI { GitHubCLIButton() }
                     Button("Choose gh…") { store.chooseGH() }
                     if path != nil {
-                        Button("Reset") { store.setExecutablePath(nil) }.accessibilityLabel("Reset gh location")
+                        Button("Reset") { store.setExecutablePath(nil) }.accessibilityLabel("Reset GitHub CLI location")
                     }
                 }
             }
@@ -311,6 +313,15 @@ extension SettingsCatalog {
     }
 }
 
+/// Opens the GitHub CLI's page, where it can be installed from.
+struct GitHubCLIButton: View {
+    var body: some View {
+        Button("Get GitHub CLI") {
+            if let url = URL(string: "https://cli.github.com") { AppStore.openLink(url) }
+        }.controlSize(.small).accessibilityIdentifier("github.getCLI")
+    }
+}
+
 extension AppStore {
     /// Asks for the `gh` to use, and says why when Stow can't use the one chosen.
     fileprivate func chooseGH() {
@@ -322,7 +333,7 @@ extension AppStore {
         guard GHClient.isUsableExecutable(atPath: url.path, excluding: dataFolder) else {
             StowAlert.run(
                 "Stow can't use that file",
-                "Choose the gh executable from a GitHub CLI installation, such as /opt/homebrew/bin/gh. It must be named gh, not setuid or setgid, not writable by its group or other users, and outside Stow's data folder.",
+                "Choose the gh executable from a GitHub CLI installation, such as /opt/homebrew/bin/gh. It must be named gh, be changeable only by you or an administrator, and sit outside Stow's data folder.",
                 buttons: ["OK"])
             return
         }

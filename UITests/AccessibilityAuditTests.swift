@@ -3,9 +3,7 @@ import Foundation
 import XCTest
 
 /// Runs Xcode's accessibility audit against the real Debug app with synthetic demo state, and clicks a switch.
-///
-/// This has to be UI automation: SwiftUI builds its accessibility tree only for a connected assistive client,
-/// so a hosted test that inspects `NSHostingView` sees an empty group.
+/// UI automation, because SwiftUI builds its accessibility tree only for an assistive client.
 final class AccessibilityAuditTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -18,7 +16,7 @@ final class AccessibilityAuditTests: XCTestCase {
             XCTAssertTrue(board.buttons["New note"].exists, "The board's controls are not visible to the audit")
             // Cover pull request details and an open note next to a folded one.
             board.buttons["Expand pull request"].firstMatch.click()
-            board.buttons["A little room to think"].click()
+            board.buttons.matching(NSPredicate(format: "label BEGINSWITH 'A little room to think'")).firstMatch.click()
             XCTAssertTrue(board.textViews["note.source"].waitForExistence(timeout: 5), "The board note did not open")
             try audit(board, in: app)
         }
@@ -105,10 +103,7 @@ final class AccessibilityAuditTests: XCTestCase {
     @MainActor
     private static func value(of element: XCUIElement) -> String { element.value.map { "\($0)" } ?? "" }
 
-    /// Launches Stow against a new synthetic state folder that never touches the normal data folder.
-    ///
-    /// The sandboxed test runner can't write outside its container, and Stow must not write inside it, so Stow
-    /// creates the folder itself. `scripts/accessibility.sh` passes a temporary root and removes it afterwards.
+    /// Launches Stow with a new synthetic state folder, which Stow makes because the sandboxed runner can't.
     @MainActor
     private func withSyntheticApp(_ body: (XCUIApplication) throws -> Void) throws {
         let root = ProcessInfo.processInfo.environment["STOW_UI_TEST_STATE_ROOT"] ?? "/private/tmp"
@@ -131,10 +126,7 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     /// Records each issue Stow owns, logging the element so a run says what to fix.
-    ///
-    /// Contrast is measured from screen pixels. On a 1x display, such as a non-Retina external monitor, small
-    /// anti-aliased text measures lower and passes or fails with its letters, so contrast is logged there and
-    /// enforced on Retina.
+    /// Contrast is enforced on Retina displays and only logged on 1x.
     @MainActor
     private func audit(_ window: XCUIElement, in app: XCUIApplication) throws {
         // A tooltip under a resting pointer is a transient AppKit window; park the pointer on the titlebar.

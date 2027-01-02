@@ -17,7 +17,10 @@ struct NativeEditor: NSViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
     var shouldFocus = false
     var focusRequestID: UUID
+    /// The note the text belongs to, for the Note menu.
+    var noteID: UUID?
     var accessibilityID = "note.source"
+    var accessibilityLabel = "Note text"
     var appearance: AppearanceSettings
     /// Task-list lines show boxes to tick.
     var showsChecklists = false
@@ -56,7 +59,8 @@ struct NativeEditor: NSViewRepresentable {
             coordinator.editingChanged(focused, in: editor)
         }
         editor.setAccessibilityIdentifier(accessibilityID)
-        editor.setAccessibilityLabel("Note Markdown source")
+        editor.setAccessibilityLabel(accessibilityLabel)
+        editor.noteID = noteID
         editor.string = text
         Self.applyAppearance(appearance, to: editor)
         context.coordinator.appliedAppearance = appearance
@@ -71,13 +75,12 @@ struct NativeEditor: NSViewRepresentable {
         guard let editor = scroll.documentView as? NoteTextView else { return }
         editor.isEditable = isEnabled
         editor.showsChecklists = showsChecklists
+        if editor.accessibilityLabel() != accessibilityLabel { editor.setAccessibilityLabel(accessibilityLabel) }
         context.coordinator.parent = self
         // An undo the store hasn't heard about yet keeps the editor's text until it catches up.
         let sourceChanged = !context.coordinator.hasUnreportedEdit && editor.string != text
         if sourceChanged {
-            let selection = editor.selectedRange()
-            editor.string = text
-            editor.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
+            Self.replaceText(of: editor, with: text)
         }
         let coordinator = context.coordinator
         if sourceChanged || coordinator.appliedAppearance != appearance
@@ -109,6 +112,29 @@ struct NativeEditor: NSViewRepresentable {
         guard width > 0 else { return nil }
         let height = context.coordinator.textHeight(of: editor, width: width, limit: fitsText.upperBound)
         return CGSize(width: width, height: min(max(height, fitsText.lowerBound), fitsText.upperBound))
+    }
+
+    /// Whether a note can hold `text` once `replacement` takes the place of `range`.
+    static func fits(_ replacement: String, in text: NSString, replacing range: NSRange) -> Bool {
+        let limit = MarkdownTransfer.maximumNoteByteCount
+        // A UTF-16 unit takes at most three bytes in UTF-8.
+        if text.length * 3 + replacement.utf8.count <= limit { return true }
+        let kept = (text as String).utf8.count - text.substring(with: range).utf8.count
+        return kept + replacement.utf8.count <= limit
+    }
+
+    /// Shows text that changed outside the editor. Undo steps for the old text go, as their places no longer match.
+    static func replaceText(of editor: NSTextView, with text: String) {
+        let selection = editor.selectedRange()
+        editor.string = text
+        editor.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
+        forgetUndo(of: editor)
+    }
+
+    private static func forgetUndo(of editor: NSTextView) {
+        guard let undo = editor.undoManager else { return }
+        undo.removeAllActions(withTarget: editor)
+        if let storage = editor.textStorage { undo.removeAllActions(withTarget: storage) }
     }
 
     /// The height `editor` needs for its text at `width`, measured on a copy and no further than `limit`.
@@ -147,8 +173,7 @@ struct NativeEditor: NSViewRepresentable {
             range: NSRange(location: 0, length: editor.textStorage?.length ?? 0))
     }
 
-    /// Shows the note's Markdown as it reads, leaving its text, and so its Markdown file, as typed.
-    /// Restyles only `range`, whole lines, when given, using `spans` parsed from the whole text.
+    /// Styles the note's Markdown in `range`, or all of it, without changing its text.
     static func styleMarkdown(
         in editor: NSTextView, appearance: AppearanceSettings, spans: [MarkdownStyle.Span]? = nil,
         range: NSRange? = nil
@@ -263,10 +288,7 @@ struct NativeEditor: NSViewRepresentable {
         coordinator.stopWatchingClicks()
         NotificationCenter.default.removeObserver(coordinator)
         // An editor that's gone takes its undo history with it, such as text just made secure.
-        if let editor = scroll.documentView as? NSTextView, let undo = editor.undoManager {
-            undo.removeAllActions(withTarget: editor)
-            if let storage = editor.textStorage { undo.removeAllActions(withTarget: storage) }
-        }
+        if let editor = scroll.documentView as? NSTextView { forgetUndo(of: editor) }
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
@@ -397,6 +419,14 @@ struct NativeEditor: NSViewRepresentable {
             edits = []
         }
 
+        func textView(
+            _ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString replacement: String?
+        ) -> Bool {
+            let fits = NativeEditor.fits(replacement ?? "", in: textView.string as NSString, replacing: range)
+            if !fits { DispatchQueue.main.async { StowAlert.noteTooLarge() } }
+            return fits
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? NSTextView else { return }
             changed(editor)
@@ -473,8 +503,10 @@ struct NativeEditor: NSViewRepresentable {
     }
 }
 
-/// A note's text. ⌘-click on a link, or Open Link in its context menu, opens it; a plain click edits as usual.
+/// A note's text. ⌘-click on a link, or Open link in its context menu, opens it; a plain click edits as usual.
 final class NoteTextView: NSTextView {
+    /// The note this text belongs to.
+    var noteID: UUID?
     /// Told when the text gains or loses focus.
     var onFocusChange: ((Bool) -> Void)?
     /// A click on a task-list box ticks it, and the Checklist commands work.
@@ -559,7 +591,23 @@ final class NoteTextView: NSTextView {
         perform(Checklist.toggledChecks(in: string, selection: selectedRange()))
     }
 
+    /// Edit → Open link: opens the link the cursor is in.
+    @objc func openLinkAtCursor(_ sender: Any?) {
+        if let url = linkAtCursor { AppStore.openLink(url) }
+    }
+
+    /// The link the cursor is in or right after.
+    var linkAtCursor: URL? {
+        guard let storage = textStorage else { return nil }
+        let cursor = selectedRange().location
+        for index in [cursor, cursor - 1] where index >= 0 && index < storage.length {
+            if let url = storage.attribute(.noteLink, at: index, effectiveRange: nil) as? URL { return url }
+        }
+        return nil
+    }
+
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(openLinkAtCursor(_:)) { return linkAtCursor != nil }
         if item.action == #selector(toggleChecklist(_:)) || item.action == #selector(toggleChecked(_:)) {
             return showsChecklists && isEditable
         }
@@ -583,7 +631,7 @@ final class NoteTextView: NSTextView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event)
         guard let url = link(at: event) else { return menu }
-        let open = NSMenuItem(title: "Open Link", action: #selector(openLinkItem(_:)), keyEquivalent: "")
+        let open = NSMenuItem(title: "Open link", action: #selector(openLinkItem(_:)), keyEquivalent: "")
         open.target = self
         open.representedObject = url
         let result = menu ?? NSMenu()

@@ -132,7 +132,7 @@ final class ReviewedPullRequestTests: XCTestCase {
 
     func testOlderStateDecodesWithTheSettingOffAndOffIsNeverWritten() throws {
         let saved = try object(AppState())
-        XCTAssertNil(saved["keepsReviewedPullRequests"], "Off writes nothing, as older versions write")
+        XCTAssertNil(saved["keepsReviewedPullRequests"], "Off writes nothing")
         XCTAssertFalse(try decode(saved).keepsReviewedPullRequests)
         var on = AppState()
         on.keepsReviewedPullRequests = true
@@ -151,6 +151,7 @@ final class ReviewedPullRequestTests: XCTestCase {
     func testOlderCardsDecodeWithNothingFromTheReviewedSearch() throws {
         var state = AppState()
         state.pullRequests = [reviewed()]
+        state.schemaVersion = 1
         var saved = try object(state)
         var cards = try XCTUnwrap(saved["pullRequests"] as? [[String: Any]])
         XCTAssertEqual(cards[0]["isReviewedByViewer"] as? Bool, true)

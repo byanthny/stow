@@ -16,10 +16,11 @@ public enum ModuleFailure: Error, Equatable, Sendable {
         case .disabled: "This module is off."
         case .unavailable: "This module isn't available."
         case .unsupportedVersion, .invalidManifest: "This module can't run in this version of Stow."
-        case .timedOut: "The refresh took too long. Cached cards are retained."
-        case .cancelled: "The refresh was cancelled. Cached cards are retained."
+        case .timedOut: "The refresh took too long. The last saved cards still show."
+        case .cancelled: "The refresh was canceled. The last saved cards still show."
         case .staleRevision: "A newer refresh replaced this one."
-        case .invalidResult: "The refresh returned data Stow can't show. Cached cards are retained."
+        case .invalidResult(let problem):
+            "The refresh returned data Stow can't show\(problem.isEmpty ? "" : ": \(problem)"). The last saved cards still show."
         case .identityMismatch(let identity): "This module is signed in as \(identity.account)."
         case .failed(let message): message
         }
@@ -99,8 +100,7 @@ extension ModuleBoard {
     }
 }
 
-/// Runs modules for the host: one refresh in flight per instance, a timeout, revisions, limits and identity checks.
-/// Cancelling any caller cancels the shared refresh, as a trusted in-process module must honor cancellation.
+/// Runs modules: one refresh at a time each, with a timeout and limits.
 public actor ModuleHost {
     public nonisolated let registry: ModuleRegistry
     private let timeoutOverride: Duration?
@@ -139,8 +139,7 @@ public actor ModuleHost {
         timeoutOverride = timeout
     }
 
-    /// Starts a refresh, or joins the one in flight. Data is never handed from one request to the next here, because
-    /// only the caller knows what it kept.
+    /// Starts a refresh, or joins the one in flight.
     public func refresh(_ request: ModuleRequest, moduleID: String, enabled: Bool) async -> ModuleAnswer {
         let key = Key(moduleID: moduleID, instanceID: request.instanceID)
         guard enabled else {
@@ -236,7 +235,7 @@ public actor ModuleHost {
         guard case .success(let result) = outcome else { return outcome }
         if let latest = committed[key], result.revision < latest { return .failure(.staleRevision) }
         if let expected = request.expectedIdentity {
-            guard let identity = result.identity else { return .failure(.invalidResult("No account")) }
+            guard let identity = result.identity else { return .failure(.invalidResult("no account")) }
             guard identity.matches(expected) else { return .failure(.identityMismatch(identity)) }
         }
         // Data that can't be drawn is refused whole.
@@ -279,33 +278,36 @@ public actor ModuleHost {
     /// Why a board breaks the host's limits, or nil when it doesn't.
     public static func problem(with board: ModuleBoard, manifest: ModuleManifest) -> String? {
         let sections = Set(manifest.sections.map(\.id) + [watchingSectionID])
-        guard board.cards.count <= 1_000 else { return "Too many cards" }
+        guard board.cards.count <= 1_000 else { return "more than 1,000 cards" }
         guard board.banners.count <= 3, board.banners.allSatisfy({ $0.text.utf8.count <= 512 }) else {
-            return "Too many or too long banners"
+            return "more than 3 banners, or one over 512 bytes"
         }
         var ids = Set<String>()
         for card in board.cards {
-            guard (1...256).contains(card.id.utf8.count), ids.insert(card.id).inserted else { return "Bad card ID" }
-            guard sections.contains(card.sectionID) else { return "Unknown section" }
-            guard (1...1_024).contains(card.title.utf8.count) else { return "Bad card title" }
+            guard (1...256).contains(card.id.utf8.count) else { return "a card ID that's empty or over 256 bytes" }
+            guard ids.insert(card.id).inserted else { return "two cards with the same ID" }
+            guard sections.contains(card.sectionID) else { return "a card in a section the manifest doesn't have" }
+            guard (1...1_024).contains(card.title.utf8.count) else {
+                return "a card title that's empty or over 1,024 bytes"
+            }
             guard (card.summary?.utf8.count ?? 0) <= 2_048, card.eyebrow.count <= 8,
                 card.eyebrow.allSatisfy({ $0.text.utf8.count <= 256 })
-            else { return "Card text too long" }
+            else { return "a card with too much text" }
             guard card.links.count <= 8, ([card.link].compactMap { $0 } + card.links.map(\.url)).allSatisfy(isWebLink)
-            else { return "Bad card link" }
-            guard (card.badge?.count ?? 0) >= 0 else { return "Bad card badge" }
+            else { return "a card with more than 8 links, or one that isn't a web address" }
+            guard (card.badge?.count ?? 0) >= 0 else { return "a card badge below zero" }
             if let problem = card.details.flatMap(problem(with:)) { return problem }
         }
         return nil
     }
 
     private static func problem(with details: ModuleDetails) -> String? {
-        guard details.blocks.count <= 8 else { return "Too many detail blocks" }
+        guard details.blocks.count <= 8 else { return "more than 8 blocks in a card's details" }
         for block in details.blocks {
-            guard block.rows.count <= 500 else { return "Too many detail rows" }
+            guard block.rows.count <= 500 else { return "more than 500 rows in a block of details" }
             guard (block.quote?.text.utf8.count ?? 0) <= 8_192,
                 block.rows.allSatisfy({ $0.label.utf8.count <= 1_024 && ($0.value?.utf8.count ?? 0) <= 1_024 })
-            else { return "Detail text too long" }
+            else { return "details with too much text" }
         }
         return nil
     }

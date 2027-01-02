@@ -69,14 +69,14 @@ public enum GitHubError: Error, LocalizedError, Sendable, Equatable {
     case accountMismatch(actualLogin: String)
     public var errorDescription: String? {
         switch self {
-        case .executableNotFound: "GitHub CLI was not found. Install gh or choose its executable in settings."
+        case .executableNotFound: "GitHub CLI was not found. Install gh or choose it in Settings → Modules."
         case .authenticationRequired: "GitHub CLI needs authentication. Run gh auth login for github.com."
         case .requestFailed:
             "GitHub could not complete the request. Check your connection and GitHub CLI authentication."
         case .invalidResponse: "GitHub returned an unreadable response."
         case .timedOut: "GitHub took too long to respond. Try again later."
         case .unavailable: "This pull request is unavailable or you do not have access."
-        case .unsupportedHost: "Stow currently supports github.com pull requests."
+        case .unsupportedHost: "Stow works with github.com pull requests only."
         case .accountMismatch: "GitHub is signed in as a different account than this profile uses."
         case .rateLimited(let date):
             "GitHub requests are paused until \(date.formatted(date: .omitted, time: .standard))."
@@ -129,6 +129,9 @@ private final class DataBuffer {
 
 /// One launch of `gh`. Its pipes, deadline, and cancellation are handled on one serial queue, and nothing blocks.
 private final class ProcessControl: @unchecked Sendable {
+    private static let arguments = ["api", "--hostname", "github.com", "graphql", "--input", "-", "--include"]
+    /// Stow's own, with the GitHub CLI's usage reports off.
+    private static let environment = ProcessInfo.processInfo.environment.merging(["GH_TELEMETRY": "false"]) { $1 }
     private let queue = DispatchQueue(label: "org.stow.gh")
     // The rest is used only on `queue`.
     private var continuation: CheckedContinuation<GraphQLResponse, any Error>?
@@ -174,7 +177,8 @@ private final class ProcessControl: @unchecked Sendable {
             return finish(throwing: GitHubError.requestFailed)
         }
         p.executableURL = executable
-        p.arguments = ["api", "--hostname", "github.com", "graphql", "--input", "-", "--include"]
+        p.arguments = Self.arguments
+        p.environment = Self.environment
         p.standardOutput = stdout
         p.standardError = stderr
         p.standardInput = stdin

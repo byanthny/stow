@@ -7,10 +7,7 @@ final class PullDownButton: NSPopUpButton {
     override var alignmentRectInsets: NSEdgeInsets { coversFrame ? NSEdgeInsets() : super.alignmentRectInsets }
 }
 
-/// A pull-down menu button backed by `NSPopUpButton`.
-///
-/// SwiftUI's `Menu` gives assistive apps no press action, so the accessibility audit flags it. AppKit's pull-down
-/// button supports both press and show-menu.
+/// A pull-down menu button backed by `NSPopUpButton`, so assistive apps can press it.
 struct PullDownMenu: NSViewRepresentable {
     struct Item {
         let title: String
@@ -188,8 +185,7 @@ struct PullDownMenu: NSViewRepresentable {
             action: UnsafeMutablePointer<Selector?>
         ) -> Bool { false }
 
-        /// Not `perform(_:)`: a selector by that name resolves to NSObject's `performSelector:`, which would treat
-        /// the menu item as a selector and run nothing.
+        /// Not named `perform(_:)`, which would call NSObject's `performSelector:`.
         @objc func runItem(_ sender: NSMenuItem) {
             guard actions.indices.contains(sender.tag) else { return }
             actions[sender.tag]()

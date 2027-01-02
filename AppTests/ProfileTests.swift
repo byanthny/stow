@@ -631,9 +631,7 @@ final class ProfileTests: XCTestCase {
         }
         XCTAssertEqual(expected, [mainID: .hidden, workID: .closed])
 
-        // Each request goes out in its own task, without waiting for the others. Main-actor tasks start in the
-        // order they were made, so requests reach the manager in script order. Most hides and shows arrive while
-        // an open or close of their profile is pending, so they wait in its queue.
+        // Main-actor tasks start in the order they were made, so requests arrive in script order.
         var pending: [Task<Void, Never>] = []
         for (operation, id) in script {
             pending.append(
@@ -706,8 +704,7 @@ final class ProfileTests: XCTestCase {
 
         // While Stow is inactive no window is key, so only the sessions say which profile is on screen.
         manager.hide(workEntry.id)
-        // When the test host is the active app, as on CI, AppKit makes the remaining board key during the hide,
-        // which records Stow as last active. Mark Work as last active, as it stays while Stow is inactive.
+        // Mark Work as last active, as it stays while Stow is inactive.
         work.onActivate?()
         XCTAssertEqual(manager.lastActiveID, workEntry.id)
         XCTAssertTrue(manager.activeSession === main, "Menus act on the profile that shows")
@@ -1852,7 +1849,7 @@ final class ProfileTests: XCTestCase {
         let item = try XCTUnwrap(NSApp.mainMenu?.items.first { $0.title == "Profiles" })
         let profiles = try XCTUnwrap(item.submenu)
 
-        // One profile looks as Stow did before profiles: only File and the Dock offer New profile….
+        // With one profile, only File and the Dock offer New profile….
         XCTAssertTrue(item.isHidden)
         XCTAssertFalse(performShortcut("1"), "A hidden menu's shortcuts do nothing")
         let fileItems = menu("File", in: app).items.filter { $0.title.contains("profile") }.map(\.title)
@@ -2463,7 +2460,7 @@ final class ProfileTests: XCTestCase {
         try await manager.rename(main.entry.id, to: "Home")
         try await manager.setColor(main.entry.id, to: "#FF375F")
 
-        // One profile: the board's title is its name, but windows and colors read as before.
+        // One profile: the board's title is its name; windows and colors don't show it.
         XCTAssertFalse(manager.showsProfileNames)
         XCTAssertEqual(header(of: main).title, "Home")
         XCTAssertNil(header(of: main).tint)
@@ -3020,9 +3017,7 @@ final class ProfileTests: XCTestCase {
         return manager
     }
 
-    /// The profile's board is visible and key, and menus act on the profile. AppKit gives an app no key window
-    /// while it is inactive, and macOS does not activate a test host while another app is frontmost, so key status
-    /// is checked whenever the host is active.
+    /// The board is visible, menus act on the profile, and it is key whenever the test host is active.
     private func assertForward(
         _ session: ProfileSession, in manager: ProfileManager, file: StaticString = #filePath, line: UInt = #line
     ) {
@@ -3199,7 +3194,7 @@ private final class ReleaseFeed: @unchecked Sendable {
         }
     }
 
-    /// Answers with these tags as pre-releases, as every Stow release is before 1.0.
+    /// Answers with these tags as pre-releases.
     func answer(_ tags: [String]) {
         let releases = tags.compactMap { tag in
             ReleaseVersion(tag).flatMap {

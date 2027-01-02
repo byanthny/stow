@@ -5,12 +5,12 @@ import Testing
 struct AppearanceConfigTests {
     @Test func copiedMinimalConfigAppliesOnlyItsOverrides() throws {
         let text = """
-            font-family = JetBrains Mono
+            font-family = Example Mono
             font-size = 14
             background-opacity = 0.85
             """
         var expected = AppearanceSettings.default
-        expected.editorFontName = "JetBrains Mono"
+        expected.editorFontName = "Example Mono"
         expected.editorFontSize = 14
         expected.backgroundOpacity = 0.85
         #expect(try AppearanceSettings.decodeConfig(text) == expected)
@@ -25,6 +25,18 @@ struct AppearanceConfigTests {
             #expect(try AppearanceSettings.decodeConfig(config) == theme)
         }
         #expect(throws: AppearanceConfigError.self) { try AppearanceSettings.decodeConfig("purple = #6E4FA3") }
+    }
+
+    @Test func aThemeColorsAtMostTwoHundredModules() throws {
+        func config(_ count: Int) -> String {
+            (0..<count).map { "panel.m\($0) = #112233\ncards.m\($0) = #112233" }.joined(separator: "\n")
+        }
+        #expect(try AppearanceSettings.decodeConfig(config(200)).moduleColors.count == 200)
+        let started = ContinuousClock.now
+        #expect(throws: AppearanceConfigError.invalidLine(401, "A theme colors at most 200 modules.")) {
+            try AppearanceSettings.decodeConfig(config(10_000))
+        }
+        #expect(started.duration(to: .now) < .seconds(5))
     }
 
     @Test func presetOrderDoesNotChangeTheResult() throws {

@@ -76,6 +76,7 @@ struct BoardView: View {
                 .windowHeaderRow(chrome, horizontal: 15, vertical: 8)
             }
             Divider().overlay(.white.opacity(0.025))
+            SaveFailure(store: store)
             ScrollViewReader { proxy in
                 ScrollView {
                     // Section headers stay pinned so a long list still shows which section it is in.
@@ -87,6 +88,9 @@ struct BoardView: View {
                                 .font(theme.font(size: 10)).foregroundStyle(.stowMuted)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 14).padding(.bottom, 14)
+                        }
+                        if store.needsGitHubCLI, module ?? GitHubModuleID.module == GitHubModuleID.module {
+                            GitHubCLIButton().padding(.horizontal, 14).padding(.bottom, 14)
                         }
                         if module == nil { AccessoryViews(store: store) }
                     }.accessibilityElement(children: .contain).accessibilityLabel("Board contents").padding(.bottom, 14)
@@ -119,6 +123,7 @@ struct BoardView: View {
         HStack(spacing: 5) {
             Spacer()
             switch BoardFooter(store: store) {
+            case .notSaved: Text("Not saved").foregroundStyle(.stowAmber)
             case .notesOnly: Text("Notes only")
             case .updated(let refreshed):
                 MinuteAge(clock: store.clock) { now in Text("Updated \(refreshed.shortAge(relativeTo: now))") }
@@ -132,21 +137,15 @@ struct BoardView: View {
         VStack(alignment: .leading, spacing: 12) {
             if store.offersGitHubSetup { githubSetup }
             ForEach(store.accountMismatches) { accountMismatchBanner($0) }
-            if let error = store.saveError {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(error, systemImage: "exclamationmark.triangle").font(theme.font(size: 11))
-                    Button(store.storageNeedsRecovery ? "Recover saved data…" : "Retry saving") {
-                        if store.storageNeedsRecovery {
-                            confirmRecovery()
-                        } else {
-                            Task { _ = await store.flush() }
-                        }
-                    }.buttonStyle(.link).font(theme.font(size: 11))
-                }.foregroundStyle(.stowAmber)
-            }
             if let message = store.noteFileMessage {
-                Label(message, systemImage: "doc.on.doc")
-                    .font(theme.font(size: 11)).foregroundStyle(.stowAmber)
+                HStack(alignment: .top, spacing: 6) {
+                    Label(message, systemImage: "doc.on.doc").fixedSize(horizontal: false, vertical: true)
+                        .font(theme.font(size: 11)).foregroundStyle(.stowAmber)
+                    Spacer(minLength: 4)
+                    QuietIconButton(symbol: "xmark", label: "Dismiss message", scale: .small) {
+                        store.noteFileMessage = nil
+                    }
+                }.accessibilityElement(children: .contain).accessibilityIdentifier("noteFileMessage")
             }
             if let release = profile.manager?.updates.notice { updateNotice(release) }
         }
@@ -200,7 +199,7 @@ struct BoardView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Show your pull requests?").font(theme.font(size: 13, weight: .medium))
             Text(
-                "Stow can use your existing GitHub CLI login for github.com. Pull request titles and status are stored on this Mac. Notes work either way, and you can change this later in Settings."
+                "Stow can use your existing GitHub CLI login for github.com. Pull request titles, status, and the details you open are stored on this Mac. Notes work either way, and you can change this later in Settings."
             )
             .font(theme.font(size: 11)).foregroundStyle(.stowMuted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -372,16 +371,7 @@ struct BoardView: View {
 
     /// New secure note…, from the lock beside the Notes composer.
     private func newSecureNote() {
-        guard let answer = SecureNotePrompt.run(appearance: theme.appKitAppearance) else { return }
-        store.addSecureNote(title: answer.title, secret: answer.secret, expiry: answer.expiry)
-    }
-
-    private func confirmRecovery() {
-        let choice = StowAlert.run(
-            "Back up saved data and start recovery?",
-            "The existing file will be kept beside state.json as a backup. Notes currently in memory will be saved as the new state.",
-            buttons: ["Back up and recover", "Cancel"])
-        if choice == 0 { Task { await store.recoverState() } }
+        store.newSecureNote(appearance: theme.appKitAppearance)
     }
 }
 
@@ -462,7 +452,8 @@ private struct BoardSectionHeader: View {
 
     private var label: String {
         let named = saysSource && source != title ? source : nil
-        return [title, "\(count)", detail, named].compactMap(\.self).joined(separator: ", ")
+        let attention = needsAttention && isCollapsed ? "needs attention" : nil
+        return [title, "\(count)", detail, attention, named].compactMap(\.self).joined(separator: ", ")
     }
 
     private var row: some View {
@@ -539,7 +530,10 @@ private struct ModuleWindowLauncher: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(verbatim: name).font(theme.font(size: 11, weight: .semibold)).lineLimit(1)
-                        if needsAttention { Circle().fill(.stowAmber).frame(width: 4, height: 4) }
+                        if needsAttention {
+                            Circle().fill(.stowAmber).frame(width: 4, height: 4)
+                                .accessibilityElement().accessibilityLabel("Needs attention")
+                        }
                     }
                     if !summary.isEmpty {
                         Text(verbatim: summary).font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
@@ -647,6 +641,7 @@ extension NotesHeading {
 
 /// What the board's footer says.
 enum BoardFooter: Equatable {
+    case notSaved
     /// No module is on.
     case notesOnly
     /// GitHub is on and last refreshed then.
@@ -656,7 +651,9 @@ enum BoardFooter: Equatable {
 
 extension BoardFooter {
     @MainActor init(store: AppStore) {
-        if store.enabledModules.isEmpty {
+        if store.saveError != nil {
+            self = .notSaved
+        } else if store.enabledModules.isEmpty {
             self = .notesOnly
         } else if store.base.githubEnabled, let refreshed = store.base.lastRefreshAt {
             self = .updated(refreshed)

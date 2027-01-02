@@ -4,10 +4,11 @@ set -euo pipefail
 # Prepares a release on a branch cut from an up-to-date main. It never pushes, tags, or publishes; it prints the next steps.
 repository=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repository"
-version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+release_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$'
 build_pattern='^(0|[1-9][0-9]*)$'
 if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && ! [[ $1 =~ $version_pattern ]]; }; then
-    printf 'usage: %s [X.Y.Z]\n' "$0" >&2
+    printf 'usage: %s [X.Y.Z | X.Y.Z-rc.N]\n' "$0" >&2
     exit 2
 fi
 
@@ -20,7 +21,7 @@ fail() {
 setting() {
     local yaml xcode
     yaml=$(/usr/bin/sed -n -E "s/^[[:space:]]*$1:[[:space:]]*([^[:space:]]+)[[:space:]]*\$/\1/p" project.yml)
-    xcode=$(/usr/bin/sed -n -E "s/^[[:space:]]*$1 = ([^;]+);\$/\1/p" Stow.xcodeproj/project.pbxproj | sort -u)
+    xcode=$(/usr/bin/sed -n -E "s/^[[:space:]]*$1 = ([^;]+);\$/\1/p" Stow.xcodeproj/project.pbxproj | tr -d '"' | sort -u)
     case $yaml in
         '' | *$'\n'*) fail "Expected one $1 in project.yml." ;;
     esac
@@ -30,17 +31,20 @@ setting() {
 
 # Replaces build setting $1's value $2 with $3 in project.yml and the Xcode project.
 replace() {
-    local old=${2//./\\.}
+    local old=${2//./\\.} quoted=$3
+    case $3 in *-*) quoted="\"$3\"" ;; esac
     /usr/bin/sed -i '' -E "s/^([[:space:]]*$1:[[:space:]]*)$old([[:space:]]*)\$/\1$3\2/" project.yml
-    /usr/bin/sed -i '' -E "s/^([[:space:]]*$1 = )$old;\$/\1$3;/" Stow.xcodeproj/project.pbxproj
+    /usr/bin/sed -i '' -E "s/^([[:space:]]*$1 = )\"?$old\"?;\$/\1$quoted;/" Stow.xcodeproj/project.pbxproj
 }
 
-# Succeeds when version $1 is higher than version $2.
+# Succeeds when version $1 is higher than version $2. A release candidate comes before its release.
 higher() {
     local new old i
-    IFS=. read -r -a new <<< "$1"
-    IFS=. read -r -a old <<< "$2"
-    for i in 0 1 2; do
+    IFS=. read -r -a new <<< "${1%-rc.*}.${1##*-rc.}"
+    IFS=. read -r -a old <<< "${2%-rc.*}.${2##*-rc.}"
+    case $1 in *-rc.*) ;; *) new[3]=999999 ;; esac
+    case $2 in *-rc.*) ;; *) old[3]=999999 ;; esac
+    for i in 0 1 2 3; do
         if [ "${new[i]}" -gt "${old[i]}" ]; then return 0; fi
         if [ "${new[i]}" -lt "${old[i]}" ]; then return 1; fi
     done
@@ -60,7 +64,7 @@ bump() {
 
 current=$(setting MARKETING_VERSION)
 build=$(setting CURRENT_PROJECT_VERSION)
-[[ $current =~ $version_pattern ]] || fail "MARKETING_VERSION isn't X.Y.Z: $current"
+[[ $current =~ $version_pattern ]] || fail "MARKETING_VERSION isn't X.Y.Z or X.Y.Z-rc.N: $current"
 [[ $build =~ $build_pattern ]] || fail "CURRENT_PROJECT_VERSION isn't a whole number: $build"
 
 [ -z "$(git status --porcelain)" ] || fail 'Commit or stash your changes first.'
@@ -72,7 +76,7 @@ git merge-base --is-ancestor origin/main HEAD || fail "$branch doesn't include t
 tag=
 tags=$(git tag --merged HEAD --sort=-version:refname --list 'v*')
 for candidate in $tags; do
-    if [[ ${candidate#v} =~ $version_pattern ]]; then
+    if [[ ${candidate#v} =~ $release_pattern ]]; then
         tag=$candidate
         break
     fi
@@ -125,11 +129,12 @@ printf 'Set the version to %s, build %s. Running the tests.\n' "$version" "$next
 cat <<EOF
 
 Prepared $version, build $next_build. Next steps:
-1. Write the release notes in docs/releases/$version.md and update the version in site/index.html.
+1. Write the release notes in docs/releases/$version.md and update the version in site/index.html. From 1.0.0 on,
+   README.md and site/index.html can't say beta.
 2. Commit, push, and open the pull request. Keep its title: merging it ships $version.
-   git add docs/releases/$version.md site/index.html project.yml Stow.xcodeproj/project.pbxproj
+   git add README.md docs/releases/$version.md site/index.html project.yml Stow.xcodeproj/project.pbxproj
    git commit -m 'chore(release): $version' -m 'Set the version to $version, build $next_build.'
    git push -u origin HEAD
    gh pr create --title 'chore(release): $version'
-3. Merge it. The ship workflow tags the merge v$version, publishes the pre-release, and attaches the DMG.
+3. Merge it. The ship workflow tags the merge v$version, builds the DMG, and publishes the release with it.
 EOF

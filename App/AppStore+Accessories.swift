@@ -29,9 +29,7 @@ extension AppStore {
 
     func refreshAccessories() async {
         guard !isRestoringBackup, !isPaused else { return }
-        // A refresh that began while the store ran ends once it stops, so a closing profile starts no more
-        // accessories. One asked of an already stopped store still runs: tests that silence a store's timers by
-        // stopping it, then refresh its accessories by hand.
+        // A refresh that began while the store ran ends once it stops.
         let beganRunning = !isStopped
         for id in base.extensionInstances.map(\.id) {
             guard !Task.isCancelled, !isRestoringBackup, !isPaused, !(beganRunning && isStopped) else { return }

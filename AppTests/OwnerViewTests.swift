@@ -465,7 +465,7 @@ final class OwnerViewTests: XCTestCase {
         let beta = card("beta", "lib", 2, "Synthetic beta card")
         let (_, session, client) = try await startProfile(cards: [acme]) { $0.pullRequests = [acme] }
         let store = session.store
-        // One profile and one owner: the header is as it was, with no owner control.
+        // One profile and one owner: the header has no owner control.
         let laidOut = await layOut(session)
         XCTAssertTrue(laidOut)
         XCTAssertFalse(store.showsOwnerControl)
@@ -518,7 +518,7 @@ final class OwnerViewTests: XCTestCase {
         await store.refresh()
         let waiting = store.cards(in: .waiting)
         XCTAssertEqual(waiting.map(\.number), [1, 2, 3, 4, 5])
-        store.setGroupByOwner(true)
+        store.setGrouping(.organization)
         store.setOwnerOrder(.mostCards)
         let saved = await store.flush()
         XCTAssertTrue(saved)

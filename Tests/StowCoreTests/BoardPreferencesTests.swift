@@ -78,7 +78,7 @@ final class BoardPreferencesTests: XCTestCase {
 
     func testBoardLayoutKeepsEachKnownSectionOnceInSavedOrder() throws {
         var object = try encodedObject(fixture())
-        // notesCanCollapse and oneNoteOpenAtATime are settings older versions saved; they're ignored now.
+        // Unknown keys are ignored.
         object["boardLayout"] = [
             "order": ["waiting", "future-section", "waiting"], "visiblePullRequests": 0, "notesCanCollapse": true,
             "oneNoteOpenAtATime": false,

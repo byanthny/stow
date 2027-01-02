@@ -15,7 +15,7 @@ public enum AccessoryFailure: String, Codable, Equatable, Sendable {
         case .invalidSnapshot: "Accessory returned an invalid display value."
         case .providerFailed: "Accessory could not refresh."
         case .timedOut: "Accessory took too long to respond."
-        case .cancelled: "Accessory refresh was cancelled."
+        case .cancelled: "Accessory refresh was canceled."
         }
     }
 }
@@ -73,8 +73,7 @@ public struct AccessoryRegistry: Sendable {
     }
 }
 
-/// Cancels cooperative provider work on disable, replacement, timeout, or caller cancellation.
-/// A trusted in-process provider must honor cancellation; an uncooperative task cannot be killed.
+/// Cancels provider work on disable, replacement, timeout, or caller cancellation.
 public actor AccessoryHost {
     public nonisolated let registry: AccessoryRegistry
     private let timeout: Duration
