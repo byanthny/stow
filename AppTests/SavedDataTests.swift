@@ -58,21 +58,61 @@ final class SavedDataTests: XCTestCase {
     }
 
     func testAProfileANewerStowSavedIsLeftAlone() async throws {
-        let saved = Data("{\"schemaVersion\":2,\"metadata\":{\"schemaVersion\":\(AppState.currentVersion + 1)}}".utf8)
-        try saved.write(to: stateURL)
+        let newer = AppState.currentVersion + 1
+        for (outer, inner) in [(2, newer), (3, newer), (3, AppState.currentVersion)] {
+            let name = "notes-\(UUID().uuidString)"
+            let saved = Data(
+                #"{"schemaVersion":\#(outer),"notesDirectoryName":"\#(name)","metadata":{"schemaVersion":\#(inner)}}"#.utf8)
+            try saved.write(to: stateURL)
+            let store = await open()
+            defer { store.stop() }
+            XCTAssertTrue(store.storageNeedsRecovery)
+            XCTAssertTrue(store.needsNewerStow)
+            XCTAssertEqual(store.notesDirectory.lastPathComponent, name, "Open notes folder shows the notes")
+            XCTAssertEqual(
+                store.saveError,
+                "A newer version of Stow saved this profile. Nothing was changed. Update Stow to open it. Notes you write here can’t be saved."
+            )
+            let quit = await store.terminationSave().value
+            XCTAssertTrue(quit, "Without changes there is nothing to ask about")
+            store.cancelTermination()
+            store.addNote("Synthetic note")
+            let flushed = await store.flush()
+            XCTAssertFalse(flushed)
+            let restored = await store.restoreBackup(AppState())
+            XCTAssertFalse(restored)
+            let quitAfterTyping = await store.terminationSave().value
+            XCTAssertFalse(quitAfterTyping)
+            XCTAssertEqual(try Data(contentsOf: stateURL), saved)
+        }
+    }
+
+    func testARecoveryTakesBackThatItWasNeeded() async throws {
+        try Data("damaged".utf8).write(to: stateURL)
         let store = await open()
         defer { store.stop() }
-        XCTAssertTrue(store.storageNeedsRecovery)
-        XCTAssertTrue(store.needsNewerStow)
-        XCTAssertEqual(
-            store.saveError,
-            "A newer version of Stow saved this profile. Nothing was changed. Update Stow to open it.")
-        store.addNote("Synthetic note")
-        let flushed = await store.flush()
-        XCTAssertFalse(flushed)
-        let restored = await store.restoreBackup(AppState())
-        XCTAssertFalse(restored)
-        XCTAssertEqual(try Data(contentsOf: stateURL), saved)
+        XCTAssertNil(store.addSecureNote(title: "Synthetic", secret: "synthetic secret", expiry: .never))
+        XCTAssertNotNil(store.noteFileMessage)
+        await store.recoverState()
+        XCTAssertEqual(store.noteFileMessage?.contains("before keeping text in the Keychain"), false)
+    }
+
+    func testAnOutsideEditUndoneInStowStaysUndone() async throws {
+        let store = await open()
+        defer { store.stop() }
+        // Without the watcher, only this test's saves run.
+        store.notesWatcher?.stop()
+        if let presenter = store.notesPresenter { NSFileCoordinator.removeFilePresenter(presenter) }
+        let id = store.addNote("- [ ] Synthetic")
+        _ = await store.flush()
+        let file = store.notesDirectory.appendingPathComponent("\(id.uuidString).md")
+        try Data("- [x] Synthetic".utf8).write(to: file)
+        _ = await store.flush()
+        XCTAssertEqual(store.note(id)?.markdown, "- [x] Synthetic")
+        store.editNote(id, markdown: "- [ ] Synthetic")
+        _ = await store.flush()
+        XCTAssertEqual(store.notes.map(\.markdown), ["- [ ] Synthetic"])
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "- [ ] Synthetic")
     }
 
     func testASecretLeftInItsNotesFileAddsNoNote() async throws {

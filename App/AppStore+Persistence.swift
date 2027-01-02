@@ -47,7 +47,7 @@ extension AppStore {
     func openingFailure(_ error: any Error) -> String {
         switch error as? StateError {
         case .unsupportedVersion where needsNewerStow:
-            "A newer version of Stow saved this profile. Nothing was changed. Update Stow to open it."
+            "A newer version of Stow saved this profile. Nothing was changed. Update Stow to open it. Notes you write here can’t be saved."
         case .notesMissing:
             "The notes folder is missing or was replaced, and some notes aren’t in it. Put it back and reopen Stow, or recover what’s there."
         case .unreadableNotes:
@@ -133,6 +133,8 @@ extension AppStore {
                     if incoming.markdown != original.markdown {
                         note.markdown = incoming.markdown
                         note.updatedAt = incoming.updatedAt
+                        // One more save tells the repository the board has this text, so what's typed next is no conflict.
+                        changeRevision &+= 1
                     }
                 } else if incoming.markdown != original.markdown, incoming.markdown != note.markdown {
                     // Text written outside while the note turned secure is kept as a secure note of its own.
@@ -172,8 +174,10 @@ extension AppStore {
         let reopening = reopenTask
         // An empty state saved before the profile loads would delete its notes.
         let blocked = !isLoaded || storageNeedsRecovery || isRestoringBackup || isStopped
+        // Saved data that didn't open stays as it is, so without changes since there is nothing to lose.
+        let losesNothing = storageNeedsRecovery && changeRevision == persistedRevision
         let save = Task.detached {
-            guard !blocked else { return false }
+            guard !blocked else { return losesNothing }
             // A quit cancelled before this one may still be reopening the repository.
             await reopening?.value
             do {
@@ -245,6 +249,7 @@ extension AppStore {
             let readable = recovery.state
             if let readable { adoptRecovered(readable) }
             storageNeedsRecovery = false
+            clearKeychainProblem()
             _ = await flush()
             await watchNotesFolder()
             noteFileMessage = whatMoved(in: recovery) ?? noteFileMessage

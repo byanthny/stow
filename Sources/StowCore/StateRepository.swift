@@ -104,6 +104,14 @@ public actor StateRepository {
         struct Version: Decodable { var schemaVersion: Int }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+        /// Refuses a newer version's index, keeping the notes folder it names if that can be read.
+        func newer(_ version: Int) -> StateError {
+            struct Folder: Decodable { var notesDirectoryName: String }
+            if let name = try? decoder.decode(Folder.self, from: data).notesDirectoryName, Self.validDirectoryName(name) {
+                notesDirectory = url.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
+            }
+            return .unsupportedVersion(version)
+        }
         switch try decoder.decode(Version.self, from: data).schemaVersion {
         case 1:
             let state = try decoder.decode(AppState.self, from: data)
@@ -117,7 +125,7 @@ public actor StateRepository {
             }
             let innerVersion = try decoder.decode(Inner.self, from: data).metadata.schemaVersion
             // A newer version may have moved keys this one needs, so its number is read first.
-            guard innerVersion <= AppState.currentVersion else { throw StateError.unsupportedVersion(innerVersion) }
+            guard innerVersion <= AppState.currentVersion else { throw newer(innerVersion) }
             if innerVersion == 1 { schema1Source = data }
             let diskState = try decoder.decode(DiskState.self, from: data)
             let directoryName = diskState.notesDirectoryName ?? "notes"
@@ -129,7 +137,7 @@ public actor StateRepository {
             }
             guard state.notes.allSatisfy({ $0.markdown.isEmpty }) else { throw StateError.corrupt }
             return (state, false, diskState.notesDirectoryInode)
-        case let version: throw StateError.unsupportedVersion(version)
+        case let version: throw newer(version)
         }
     }
 

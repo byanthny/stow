@@ -116,6 +116,7 @@ final class DataTransfer {
     private static func counted(_ count: Int, _ noun: String) -> String { "\(count) \(noun)\(count == 1 ? "" : "s")" }
 
     private func restoreBackup() {
+        guard !store.needsNewerStow else { return error = DataTransferActions.recoverFirst(store) }
         let panel = NSOpenPanel()
         panel.title = "Choose a Stow backup to restore"
         panel.allowedContentTypes = [DataTransferActions.backupType, .json]
@@ -143,7 +144,7 @@ final class DataTransfer {
             if success {
                 status = "Restored \(Self.counted(restored.notes.count, "note")) from \(url.lastPathComponent)."
             } else {
-                error = "The backup could not be restored. Check the storage folder and try again."
+                error = store.saveError ?? "The backup could not be restored. Check the storage folder and try again."
             }
         }
     }
