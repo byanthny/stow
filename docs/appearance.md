@@ -2,6 +2,8 @@
 
 Open **Stow → Settings → Appearance** to choose a preset, colors, background opacity, and separate interface and note fonts. Font menus search installed font names; sizes are in points. Note fonts also set the size of titles and headings, while code keeps its monospaced styling. Changes apply to the board and open notes and are saved locally.
 
+<img src="images/appearance.png" width="440" alt="Stow settings after a search for Appearance">
+
 Opacity affects background fills, never text or controls. Overlapping backgrounds can look more opaque than the selected value. macOS **Accessibility → Display → Reduce transparency** keeps backgrounds solid without changing the saved preference. Stow uses native window transparency without blur.
 
 ## Copy and edit a config
