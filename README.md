@@ -14,7 +14,7 @@ GitHub is optional and stays off until you turn it on. Notes work without `gh`, 
 
 Checking for updates is off until you turn it on in Settings → **General**. Stow then asks GitHub once a day whether a newer version is out, and again within the hour after a check fails. The board links to its release page; nothing is downloaded. **Check for updates…** in the Stow menu asks once, any time. The request sends no account or cookies, and GitHub sees your IP address; see [privacy](docs/privacy.md#update-check).
 
-<img src="docs/images/board.png" width="360" alt="Stow board with pull requests and notes">
+<img src="docs/images/board.png" width="360" alt="Stow board with pull requests and notes"> <img src="docs/images/panels.png" width="280" alt="Stow board with a colored panel behind each module">
 
 ## Requirements
 
@@ -33,7 +33,7 @@ font-size = 14
 background-opacity = 0.85
 ```
 
-<img src="docs/images/appearance.png" width="440" alt="Stow appearance settings">
+<img src="docs/images/appearance.png" width="440" alt="Stow settings after a search for Appearance">
 
 ## Build
 
