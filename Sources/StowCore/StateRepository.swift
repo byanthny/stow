@@ -45,6 +45,8 @@ public actor StateRepository {
     public private(set) var foundSavedIndex = false
     private var hasLoaded = false
     private var expectsNotesDirectory = false
+    /// A save found the notes folder missing. Until one works, a file that isn't back yet doesn't mean a deleted note.
+    private var notesDirectoryWentMissing = false
     private var requiresRecovery = false
     private var isClosed = false
     private var baselines: [UUID: Data] = [:]
@@ -157,6 +159,7 @@ public actor StateRepository {
             locations = files
             lastState = state
             expectsNotesDirectory = try LiveNoteIO.exists(notesDirectory)
+            notesDirectoryWentMissing = false
             hasLoaded = true
             noteFiles.replace(with: signatures)
             return state
@@ -220,7 +223,10 @@ public actor StateRepository {
         var diskData: [UUID: Data] = [:]
         do {
             let directoryExists = try LiveNoteIO.exists(notesDirectory)
-            if expectsNotesDirectory && !directoryExists { throw StateError.unreadable }
+            if expectsNotesDirectory && !directoryExists {
+                notesDirectoryWentMissing = true
+                throw StateError.unreadable
+            }
             currentFiles = try LiveNoteIO.files(in: notesDirectory)
             // Validate every managed file before writing any metadata or source.
             for (id, file) in currentFiles {
@@ -277,7 +283,7 @@ public actor StateRepository {
             if disk == nil, migrationSource != nil, migrationIDs.contains(note.id) { disk = baseline }
             if let baseline {
                 // A secure note's file is always empty, so a missing one is written again, as on load.
-                if disk == nil, note.secure == nil {
+                if disk == nil, note.secure == nil, !notesDirectoryWentMissing {
                     if local == baseline {
                         externallyDeletedIDs.append(note.id)
                         pendingDeletions[note.id] = baseline
@@ -385,6 +391,7 @@ public actor StateRepository {
         migrationIDs = []
         lastState = result
         expectsNotesDirectory = true
+        notesDirectoryWentMissing = false
         return LiveSaveResult(state: result, conflictNoteIDs: conflictIDs, externallyDeletedIDs: externallyDeletedIDs)
     }
 
@@ -444,6 +451,7 @@ public actor StateRepository {
         notesDirectory = newDirectory
         noteFiles.replace(with: signatures)
         expectsNotesDirectory = true
+        notesDirectoryWentMissing = false
         baselines = Dictionary(uniqueKeysWithValues: state.notes.map { ($0.id, Data($0.markdown.utf8)) })
         baselineNotes = Dictionary(uniqueKeysWithValues: state.notes.map { ($0.id, $0) })
         locations = Dictionary(
@@ -496,6 +504,7 @@ public actor StateRepository {
         migrationBackup = nil
         lastState = AppState()
         expectsNotesDirectory = false
+        notesDirectoryWentMissing = false
         return backup
     }
 }
