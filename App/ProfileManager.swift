@@ -5,8 +5,7 @@ import StowExtensionSDK
 import StowGitHub
 import StowSampleExtension
 
-/// Keeps track of the profiles and which of them are open. Each open profile is a session with its own lock,
-/// store, and windows. Views observe the profile list, so Settings and each board follow its changes.
+/// Keeps track of the profiles and which of them are open.
 @MainActor @Observable
 final class ProfileManager {
     private(set) var profiles: [ProfileEntry] = [] {
@@ -24,7 +23,7 @@ final class ProfileManager {
     /// The index cannot be read, or a newer Stow saved it. Settings offers Reset profile list, and profile changes
     /// wait for it.
     private(set) var indexNeedsReset = false
-    /// A newer version of Stow saved the index, so updating Stow is the better fix than a reset.
+    /// A newer version of Stow saved the index.
     private(set) var indexIsNewer = false
     /// The profile whose Settings shows the New profile sheet.
     var newProfileRequest: UUID?
@@ -51,8 +50,7 @@ final class ProfileManager {
     private let githubClientMaker: @MainActor (URL) -> any GitHubClient
     /// One client per `gh` location, so a rate-limit backoff pauses every profile that uses it.
     private var githubClients: [String: any GitHubClient] = [:]
-    /// The newest request for each profile. Each request waits for the one before it, so opens, closes, hides,
-    /// shows, and changes to the profile's folder made in quick succession apply in order and never interleave.
+    /// The newest request for each profile; each waits for the one before it.
     @ObservationIgnored private var requests: [UUID: Request] = [:]
 
     private struct Request {
@@ -97,9 +95,7 @@ final class ProfileManager {
     /// Whether any open, close, hide, or show is still running or waiting for one before it.
     var hasPendingRequests: Bool { !requests.isEmpty }
 
-    /// The profile menus act on: the key window's, else the most recently active one if it shows, else the first
-    /// one that shows, else a hidden one, preferring the most recently active. Never a profile that has stopped.
-    /// While Stow is inactive no window is key, so a hidden profile is never taken over one on screen.
+    /// The profile menus act on: the key window's, else the most recently active one.
     var activeSession: ProfileSession? {
         if let window = NSApp.keyWindow, let session = session(owning: window) { return session }
         let open = profiles.compactMap { sessions[$0.id] }.filter { !$0.isStopped }
@@ -112,14 +108,7 @@ final class ProfileManager {
         sessions.values.first { !$0.isStopped && $0.owns(window) }
     }
 
-    /// Reopens the profiles that were open at quit, each hidden or shown as it was. If none would show, the most
-    /// recently active profile shows, else the first one reopened, else the data folder profile (the first listed
-    /// one when the data folder holds none), which is all that opens without an index, as after the upgrade.
-    /// Only a new installation, with no index and no profile data anywhere, gets a first profile, which the data
-    /// folder becomes when it first saves. When profile data exists but no profile can be listed, nothing opens
-    /// and Stow says so, rather than start a new, empty profile beside the others. A profile another process
-    /// holds stays closed, and Stow says so once another profile is open. One whose lock fails stays closed, and
-    /// Stow says so either way. Returns false when no profile opened.
+    /// Reopens the profiles that were open at quit, or the data folder profile; false when none opened.
     func start() async -> Bool {
         // When the catalog cannot read the data folder at all, the data folder opens and its store reports the
         // problem without writing.
@@ -159,8 +148,7 @@ final class ProfileManager {
                     session.show()
                     break
                 }
-                // A profile tried here was not open at quit, so a refusal goes unsaid; if none opens, the caller
-                // hands over to the process holding them.
+                // The caller reports it when no profile opens.
                 let opened = await serialized(entry.id) { await self.openSession(entry) }
                 if opened == .opened { break }
                 if opened == .heldElsewhere { handsOver = true }
@@ -186,9 +174,7 @@ final class ProfileManager {
         return true
     }
 
-    /// Opens a profile, or brings its windows forward when it is already open. Returns false, after saying so,
-    /// when another copy of Stow has the profile open, when its lock fails, or when its folder is gone, such as one
-    /// moved to the Trash after the menus listed it; the list then drops it.
+    /// Opens a profile or brings it forward. Returns false, after saying why, when it can't.
     @discardableResult
     func open(_ id: UUID) async -> Bool {
         await serialized(id) {
@@ -223,9 +209,7 @@ final class ProfileManager {
         }
     }
 
-    /// Opens a profile if needed and brings its windows forward, then hides the profile it leaves unless that
-    /// profile turned off Hide when switching away. The profile left is `sourceID`'s when given, as for a board's
-    /// profile menu, else the active one. Windows move at once, with no animation to wait for.
+    /// Switches to a profile and hides the one it leaves, unless that one turned this off.
     func switchTo(_ id: UUID, from sourceID: UUID? = nil) async {
         let source = sourceID.flatMap { sessions[$0] } ?? activeSession
         guard await open(id), let source, source.entry.id != id, sessions[source.entry.id] === source,
@@ -301,9 +285,7 @@ final class ProfileManager {
         return session.isHidden ? .mixed : .on
     }
 
-    /// Reads the profile list again, so a new profile, order, name, color, or icon, or the display setting,
-    /// reaches the menus, the open profiles' windows, and Settings. When the list cannot be read it stays as it
-    /// was and the error is thrown.
+    /// Reads the profile list again and updates the menus, windows and Settings.
     func reloadProfiles() async throws {
         apply(try await catalog.load())
     }
@@ -323,9 +305,7 @@ final class ProfileManager {
 
     // MARK: changing profiles
 
-    /// Makes a new, empty profile with GitHub and accessories off, and lists it last. It does not open. Once the
-    /// profile exists this does not fail: if the list cannot be read right after, the new profile is listed as made
-    /// and the next reload catches up.
+    /// Makes a new, empty profile, listed last, without opening it.
     @discardableResult
     func createProfile(name: String, color: String) async throws -> ProfileEntry {
         let entry = try await catalog.createProfile(name: name, color: color)
@@ -366,9 +346,7 @@ final class ProfileManager {
         return backup
     }
 
-    /// Closes the profile if it is open, then moves its folder to the Trash, where it stays recoverable. Refuses
-    /// the last profile and one another process holds. Throws `CancellationError` when the person keeps the
-    /// profile open after its changes could not be saved. If the move fails, a profile that was open opens again.
+    /// Closes the profile, then moves its folder to the Trash; reopens it if the move fails.
     func delete(_ id: UUID) async throws {
         let deletion: Result<Void, any Error> = await serialized(id) {
             await self.outcome {
@@ -392,9 +370,7 @@ final class ProfileManager {
         try await finish(deletion)
     }
 
-    /// Deletes a profile as Settings → Profiles asks. A failure after the asking profile closed, as when a profile's
-    /// own Settings deletes it and the move to the Trash fails, can no longer show in that window, so
-    /// an alert says why. The error is thrown either way.
+    /// Deletes a profile, with an alert if that fails after its window closed.
     func delete(_ id: UUID, askedFrom settingsID: UUID) async throws {
         let entry = profiles.first { $0.id == id }
         do {
@@ -407,8 +383,7 @@ final class ProfileManager {
         }
     }
 
-    /// Writes the profile's identity file while holding its lock, then reloads the list. An open profile already
-    /// holds its lock. A closed one is locked for the write, and refused while another process holds it.
+    /// Writes the profile's identity file while holding its lock, then reloads the list.
     private func changeIdentity(of id: UUID, _ change: @escaping @MainActor () async throws -> Void) async throws {
         let written: Result<Void, any Error> = await serialized(id) {
             await self.outcome {
@@ -438,11 +413,8 @@ final class ProfileManager {
         try outcome.get()
     }
 
-    /// The profile's lock for a write to its folder, or nil when an open session here holds it already or the
-    /// lock is unavailable. Throws `.inUse` while another process holds it, `.unwritable` when it fails,
-    /// and `.notFound` when the profile is gone. The catalog confirms the profile first, because taking a lock
-    /// creates a missing folder, and an empty folder where a deleted profile was would make Finder's Put Back ask
-    /// to replace it.
+    /// The profile's lock for a write, or nil when it is held here or unavailable. Confirms the profile exists first,
+    /// because taking a lock creates a missing folder.
     private func lockUnlessOpen(_ id: UUID) async throws -> StateLock? {
         if let session = sessions[id], !session.isStopped { return nil }
         guard let entry = try await catalog.load().profiles.first(where: { $0.id == id }) else {
@@ -458,9 +430,7 @@ final class ProfileManager {
 
     // MARK: closing and quitting
 
-    /// Saves a profile, then closes its windows, stops its refreshes, accessories, and watchers, and releases its
-    /// lock. Its data stays on disk. When the save fails, the person can keep the profile open, which returns
-    /// false, or close it without saving.
+    /// Saves and closes a profile. False when the person keeps it open after a failed save.
     func close(_ id: UUID) async -> Bool {
         await serialized(id) { await self.closeNow(id) }
     }
@@ -477,10 +447,7 @@ final class ProfileManager {
         return true
     }
 
-    /// What a quit waits for: every open profile's final save, then the record of which profiles are open for the
-    /// next launch, giving each profile's save result. The record is written even when every profile is closed,
-    /// so the next launch does not reopen them. Nil when there is nothing to save or record, as when no profile
-    /// has opened.
+    /// Saves every open profile and records which are open; nil with nothing to do.
     func prepareToQuit() -> Task<[UUID: Bool], Never>? {
         guard hasStarted || sessions.values.contains(where: { !$0.isStopped && $0.store.isLoaded }) else {
             return nil
@@ -494,9 +461,7 @@ final class ProfileManager {
         }
     }
 
-    /// Saves every open profile for the last time, each on its own, and gives each one's result by profile ID.
-    /// Every profile's state is captured before this returns, and the saves need nothing from the main actor,
-    /// which AppKit can keep waiting while it decides whether to quit. A profile still loading has nothing to save.
+    /// Saves every open profile for the last time, off the main actor, by profile ID.
     func terminationSave() -> Task<[UUID: Bool], Never> {
         let saves = sessions.values.filter { !$0.isStopped && $0.store.isLoaded }
             .map { ($0.entry.id, $0.store.terminationSave()) }
@@ -513,9 +478,7 @@ final class ProfileManager {
         for session in sessions.values where !session.isStopped { session.store.cancelTermination() }
     }
 
-    /// Writes which profiles are open, which of them are hidden, and the most recently active profile, for the
-    /// next launch. With no index and only the data folder profile open there is nothing to record, so nothing is
-    /// written; an index that needs a reset is left as it is. The work needs nothing from the main actor.
+    /// Records which profiles are open and hidden, and the last active one.
     @discardableResult
     func recordSession() -> Task<Void, Never> {
         let open = profiles.compactMap { entry -> ProfileIndex.OpenProfile? in
@@ -533,10 +496,8 @@ final class ProfileManager {
 
     private enum OpenOutcome { case opened, heldElsewhere, lockFailed, notFound, unreadable }
 
-    /// Takes the profile's lock and opens its windows, out of sight when it reopens hidden. The profile is first
-    /// confirmed with a fresh read of the folders, because the list may be older than a folder moved away or a
-    /// deletion just finished: taking the lock would recreate the folder, and its store would write empty state
-    /// there, where Finder's Put Back expects nothing.
+    /// Confirms the profile exists first, because taking a lock creates a missing folder, then takes its lock and opens
+    /// its windows.
     private func openSession(_ listed: ProfileEntry, hidden: Bool = false) async -> OpenOutcome {
         // A profile open here already holds its lock, and a second lock on the same file would be refused.
         if sessions[listed.id] != nil { return .opened }
@@ -571,12 +532,7 @@ final class ProfileManager {
         return .opened
     }
 
-    /// The profile as the folders show it now, after reloading the list from them; nil, with the profile dropped
-    /// from the list, when it is gone. Two profiles open without being listed, and neither writes where profile
-    /// data was expected: a new installation's first profile, which has no files until it first saves, and the
-    /// data folder profile when the data folder cannot be read at all, whose store then reports the problem.
-    /// Throws for any other profile when the folders can't be read, so a profile is never called missing when Stow
-    /// only can't look.
+    /// The profile as the folders show it now, or nil when it is gone.
     private func confirmed(_ entry: ProfileEntry) async throws -> ProfileEntry? {
         let snapshot: ProfileCatalogSnapshot
         do {
@@ -596,8 +552,7 @@ final class ProfileManager {
         return nil
     }
 
-    /// Records that this Mac has seen a profile, so it opens normally from now on. If the index cannot be
-    /// written, the profile opens as new again next time, with GitHub and accessories off.
+    /// Records that this Mac has seen a profile.
     private func markSeen(_ id: UUID) async {
         guard (try? await catalog.markSeen(id)) != nil, let index = profiles.firstIndex(where: { $0.id == id })
         else { return }
@@ -632,8 +587,7 @@ final class ProfileManager {
     }
 }
 
-/// What one profile's windows read about their profile, and the profile actions they offer. It holds the manager
-/// weakly, because the manager owns those windows.
+/// What one profile's windows read about it, and the actions they offer.
 @MainActor
 struct ProfileHandle {
     let id: UUID

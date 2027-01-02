@@ -296,7 +296,7 @@ extension DetailMark {
     }
 }
 
-/// The icon beside a card's indicator, as GitHub shows checks: a check, a cross, or a dot while they run.
+/// The icon beside a card's indicator: a check, a cross, or a dot while checks run.
 private struct IndicatorIcon: View {
     let tone: ModuleTone
     @Environment(\.stowTheme) private var theme

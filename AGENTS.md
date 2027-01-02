@@ -17,7 +17,7 @@
 - Invoke `gh` directly with arguments and structured input, and only at paths `GHClient.isUsableExecutable` accepts. Never read its token, use a shell for API requests, or log private response bodies.
 - The SDK exchanges versioned `Codable` and `Sendable` values. Keep SwiftUI, AppKit, app state, and host-specific rendering out of its public contract.
 - Accessories are optional trusted code. Disabled providers must not run. Cancellation, timeout, stale-result rejection, unavailable-provider handling, and configuration preservation belong in the host.
-- Keep the sample provider synthetic, disabled by default, and free of network access. There is no weather feature.
+- Keep the sample provider synthetic, disabled by default, and free of network access.
 
 ## Privacy
 
@@ -33,4 +33,4 @@ Run from the repository root with Xcode 16.4 or later selected:
 ./scripts/build.sh Release
 ```
 
-`scripts/test.sh` runs Swift package tests and hosted app tests with local ad-hoc signing. Keep the app test host isolated from normal user state. `swift test` runs the package tests directly. For UI changes, run `./scripts/accessibility.sh`: it audits the Debug app with synthetic state through UI automation, needs Automation Mode, and moves the pointer while it runs. For packaging changes, run `./scripts/package.sh` and verify the emitted checksum and app architectures. Use the manual checks in `docs/verification.md` for UI, persistence, and platform behavior. Record observed results and limitations; passing automated tests does not prove the app’s full user flow.
+`scripts/test.sh` runs Swift package tests and hosted app tests with local ad-hoc signing. Keep the app test host isolated from normal user state. `swift test` runs the package tests directly. For UI changes, run `./scripts/accessibility.sh`: it audits the Debug app with synthetic state through UI automation, needs Automation Mode, and moves the pointer while it runs. For packaging changes, run `./scripts/package.sh` and verify the emitted checksum and app architectures. Use the manual checks in `docs/verification.md` for UI, persistence, and platform behavior. Passing automated tests does not prove the app’s full user flow.

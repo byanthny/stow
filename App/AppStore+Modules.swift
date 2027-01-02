@@ -138,8 +138,7 @@ extension AppStore {
         if kept.count != seenAt.count { updateSlot(of: moduleID) { $0.seenAt = kept } }
     }
 
-    /// Lets a module's data follow something that changed, also while it's off, so that saved data keeps to the
-    /// settings. Data the module can't change stays as it was.
+    /// Lets a module's data follow a change, also while the module is off.
     func follow(_ change: ModuleChange, in moduleID: String) {
         guard let request = try? request(for: moduleID),
             case .success(let data) = modules.apply(change, to: request, moduleID: moduleID), data != request.data

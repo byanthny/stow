@@ -158,8 +158,7 @@ public actor StateRepository {
                     signatures[sourceURL.lastPathComponent] = read.signature
                     let externalSource = read.source
                     if legacy, Data(note.markdown.utf8) != bytes {
-                        // An interrupted migration or pre-existing UUID file contains another body.
-                        // Keep v1's source on the original identity and recover the file as a copy.
+                        // The file holds another text: keep the saved one here and the file's as a copy.
                         var copy = note
                         copy.id = UUID()
                         copy.markdown = externalSource

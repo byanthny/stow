@@ -4,7 +4,6 @@
 DerivedData/
 build/
 scratch/
-.superpowers/
 *.xcuserstate
 xcuserdata/
 *.xcresult

@@ -2,9 +2,7 @@ import AppKit
 import StowCore
 import SwiftUI
 
-/// The board header's owner control, separate from the profile menu: a filter icon whose menu lists All
-/// organizations, each known owner with its count, and Add organization…. The board shows it while
-/// `AppStore.showsOwnerControl` says so.
+/// The board header's menu of owners, shown while `AppStore.showsOwnerControl` is true.
 struct OwnerControl: View {
     let store: AppStore
     @Environment(\.stowTheme) private var theme

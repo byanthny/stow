@@ -1,9 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// The frame a window opens with: the saved one when it is usable, else `fallback`, kept at least `minimum` in
-/// size and inside the screen it overlaps most. `screens` are the screens' visible frames; `defaultScreen` is used
-/// when there are none.
+/// The saved frame when usable, else `fallback`, kept at least `minimum` and on screen.
 public func restoredWindowFrame(
     _ stored: WindowFrame?, fallback: CGRect, minimum: CGSize, screens: [CGRect], defaultScreen: CGRect
 ) -> CGRect {

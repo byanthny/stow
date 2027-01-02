@@ -3,9 +3,7 @@ import Foundation
 import XCTest
 
 /// Runs Xcode's accessibility audit against the real Debug app with synthetic demo state, and clicks a switch.
-///
-/// This has to be UI automation: SwiftUI builds its accessibility tree only for a connected assistive client,
-/// so a hosted test that inspects `NSHostingView` sees an empty group.
+/// UI automation, because SwiftUI builds its accessibility tree only for an assistive client.
 final class AccessibilityAuditTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -131,10 +129,7 @@ final class AccessibilityAuditTests: XCTestCase {
     }
 
     /// Records each issue Stow owns, logging the element so a run says what to fix.
-    ///
-    /// Contrast is measured from screen pixels. On a 1x display, such as a non-Retina external monitor, small
-    /// anti-aliased text measures lower and passes or fails with its letters, so contrast is logged there and
-    /// enforced on Retina.
+    /// Contrast is enforced on Retina displays and only logged on 1x.
     @MainActor
     private func audit(_ window: XCUIElement, in app: XCUIApplication) throws {
         // A tooltip under a resting pointer is a transient AppKit window; park the pointer on the titlebar.

@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Held for the process lifetime; a second Stow on the same data folder hands over to this one.
     private var instanceLock: StateLock?
     private var profilesMenu = NSMenu(title: "Profiles")
-    /// The menu bar's Profiles item, hidden while one profile looks as Stow did before profiles.
+    /// The menu bar's Profiles item, hidden while there is one profile.
     private var profilesMenuItem: NSMenuItem?
     /// Menu items whose titles name the active profile once several exist: base title, then the item.
     private var profileTitled: [(base: String, join: String, item: NSMenuItem)] = []
@@ -191,8 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             #endif
             guard await prepare(stateURL: stateURL, isDemo: demo), let manager else {
-                // Another process, such as an older build, has the profiles open: hand over to it. With no profile
-                // to list, or only ones whose locks fail, the manager has already said so.
+                // Another process has the profiles open: hand over to it.
                 if let manager = self.manager, !manager.profiles.isEmpty, !manager.startReportedLockFailure {
                     Self.activateRunningCopy()
                 }
@@ -289,11 +288,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    /// The Profiles menu lists every profile in order. The first nine carry ⌃⌥1 to ⌃⌥9, and Next and Previous
-    /// use ⌃⌥] and ⌃⌥[. These are menu key equivalents, so they work only while Stow is the active app. The menu
-    /// shows once a second profile exists, or always with Always show profile name. Until then it is hidden and
-    /// carries no shortcuts, since AppKit still honors those of a hidden menu, so one profile looks and behaves as
-    /// Stow did before profiles.
+    /// Lists the profiles with their shortcuts; hidden, and without shortcuts, until a second profile exists or names
+    /// always show.
     private func rebuildProfilesMenu() {
         guard let manager else { return }
         let shows = manager.showsProfileNames
@@ -360,14 +356,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let manager, let quitting = manager.prepareToQuit() else { return .terminateNow }
         Task.detached {
             let results = await quitting.value
-            // AppKit waits in a nested run loop during termination; a main-queue Task
-            // can be blocked there. Deliver the reply as a run-loop source instead.
+            // A main-queue Task can block while AppKit waits to quit, so reply from the run loop.
             RunLoop.main.perform(inModes: [.common]) {
                 MainActor.assumeIsolated {
                     let failed = Set(results.filter { !$0.value }.keys)
                     guard !failed.isEmpty else { return NSApp.reply(toApplicationShouldTerminate: true) }
                     let failedNames = manager.profiles.filter { failed.contains($0.id) }.map(\.name)
-                    // A single profile reads as Stow always has; with names showing, it names the failed ones.
+                    // The alert names the failed profiles only while names show.
                     var message = "Some changes could not be saved"
                     if manager.showsProfileNames, !failedNames.isEmpty {
                         let names = ListFormatter.localizedString(byJoining: failedNames)
@@ -386,8 +381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return .terminateLater
     }
 
-    /// Records a moved window's frame through the profile that owns it. Windows report moves to their profile
-    /// directly, so only tests call this.
+    /// Records a moved window's frame through its profile; used by tests.
     func windowDidMove(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
         manager?.session(owning: window)?.windowDidMove(notification)

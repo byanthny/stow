@@ -5,12 +5,12 @@ import Testing
 struct AppearanceConfigTests {
     @Test func copiedMinimalConfigAppliesOnlyItsOverrides() throws {
         let text = """
-            font-family = JetBrains Mono
+            font-family = Example Mono
             font-size = 14
             background-opacity = 0.85
             """
         var expected = AppearanceSettings.default
-        expected.editorFontName = "JetBrains Mono"
+        expected.editorFontName = "Example Mono"
         expected.editorFontSize = 14
         expected.backgroundOpacity = 0.85
         #expect(try AppearanceSettings.decodeConfig(text) == expected)

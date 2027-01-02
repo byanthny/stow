@@ -1,7 +1,6 @@
 import Foundation
 
-/// Finds the code in a note's Markdown source, so the editor can show it in a fixed-width font. The note itself stays
-/// plain text: this only reports where code is.
+/// Finds the code in a note's Markdown, for the editor to show in a fixed-width font.
 public enum MarkdownCode {
     public enum Kind: Equatable, Sendable { case block, inline }
 
@@ -16,10 +15,7 @@ public enum MarkdownCode {
         }
     }
 
-    /// A fenced block opens with at least three backticks or tildes, indented by at most three spaces, and closes
-    /// with a fence of the same character that is at least as long. A block with no closing fence runs to the end.
-    /// Inline code is a run of backticks closed by a run of the same length in the same paragraph. Nothing inside a
-    /// block counts as inline code.
+    /// Finds fenced blocks and inline code; an unclosed block runs to the end.
     public static func spans(in source: String) -> [Span] {
         let units = Array(source.utf16)
         var spans: [Span] = []

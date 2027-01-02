@@ -3,7 +3,7 @@ import Foundation
 /// How each section groups its pull requests.
 public enum PullRequestGrouping: String, CaseIterable, Sendable { case nothing, organization, repository }
 
-/// How the board arranges its sections. Every value is a preference with a default, not a rule.
+/// How the board arranges its sections.
 public struct BoardLayout: Codable, Equatable, Sendable {
     public enum Section: String, Codable, CaseIterable, Sendable {
         case needsYou, notes, waiting, watching, merged
@@ -29,7 +29,7 @@ public struct BoardLayout: Codable, Equatable, Sendable {
     /// The board header shows its title beside the icon; the icon always stays.
     public var showsTitle: Bool
     public var groupByOwner = false
-    /// Cards sit under a subheading for each repository. Older versions don't know it and drop it when they save.
+    /// Cards sit under a subheading for each repository.
     public var groupByRepository: Bool {
         get { storedGroupByRepository ?? false }
         set { storedGroupByRepository = newValue ? true : nil }
@@ -43,13 +43,13 @@ public struct BoardLayout: Codable, Equatable, Sendable {
             groupByRepository = newValue == .repository
         }
     }
-    /// Each module's sections sit on a faint background of its own. Older versions drop it when they save.
+    /// Each module's sections sit on a faint background of its own.
     public var showsModulePanels: Bool {
         get { storedShowsModulePanels ?? false }
         set { storedShowsModulePanels = newValue ? true : nil }
     }
     private var storedShowsModulePanels: Bool?
-    /// Sections show their module's icon beside their name. Older versions drop it when they save.
+    /// Sections show their module's icon beside their name.
     public var showsModuleIcons: Bool {
         get { storedShowsModuleIcons ?? false }
         set { storedShowsModuleIcons = newValue ? true : nil }
@@ -95,8 +95,7 @@ public struct BoardLayout: Codable, Equatable, Sendable {
         groupByRepository = (try? container.decodeIfPresent(Bool.self, forKey: .storedGroupByRepository)) == true
         showsModulePanels = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsModulePanels)) == true
         showsModuleIcons = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsModuleIcons)) == true
-        // A name from a newer version, or a value that is not a name, falls back to the default rather than
-        // rejecting the whole state.
+        // An unknown name reads as the default.
         let ownerOrderName = try? container.decodeIfPresent(String.self, forKey: .ownerOrder)
         ownerOrder = ownerOrderName.flatMap(OwnerOrder.init(rawValue:)) ?? .alphabetical
         alwaysShowOwnerControl = try container.decodeIfPresent(Bool.self, forKey: .alwaysShowOwnerControl) ?? false

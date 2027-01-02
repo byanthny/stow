@@ -85,7 +85,7 @@ Stow reads GitHub. It doesn't merge, review, or change pull requests.
 - When it was last active, like "Active 2h ago". A small clock marks a card Stow couldn't refresh.
 - A speech bubble with the number of unresolved review conversations. A dot marks comments from others since you last expanded the card or opened it on GitHub.
 
-Click a card to load its checks, reviews, latest comment, and last three commits, all in one request.
+Click a card to load its checks, reviews, latest comment, and last three commits, all in one request. Point at it for its buttons: pin it, add a note, or dismiss it. A dismissed card stays off the board until you restore it in Settings → **Modules**, under **Dismissed pull requests**.
 
 ### Where cards go
 
@@ -98,7 +98,7 @@ Click a card to load its checks, reviews, latest comment, and last three commits
 
 ## Profiles
 
-A profile is a separate setup, such as work or personal, with its own notes, pull requests, layout, and theme. Make one with **New profile…** in the File menu. Profiles can be hidden, shown, and switched from the keyboard. See [installation](install.md) and [privacy](privacy.md#profiles).
+A profile is a separate setup, such as work or personal, with its own notes, pull requests, layout, and theme. Make one with **New profile…** in the File menu. Profiles can be hidden, shown, and switched from the keyboard. **Close profile** in the board's profile menu stops one until you open it again, and **Delete…** in Settings → **Profiles** moves its folder to the Trash. See [installation](install.md) and [privacy](privacy.md#profiles).
 
 ## Settings
 

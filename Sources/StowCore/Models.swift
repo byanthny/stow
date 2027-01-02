@@ -116,7 +116,7 @@ public struct PullRequestDetails: Codable, Equatable, Sendable {
     public var latestComment: String?
     public var latestCommentAuthor: String?
     public var latestCommentAt: Date?
-    /// The last few commits, newest first. Nil in details cached before Stow fetched them.
+    /// The last few commits, newest first, or nil when unknown.
     public var commits: [CommitSummary]?
     public var fetchedAt: Date
     public var isComplete: Bool
@@ -275,9 +275,7 @@ public struct OwnerSelection: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case owners }
 
-    /// Saved state and backups are untrusted. An entry that isn't text, or that is empty or holds spaces, control or
-    /// invisible characters, is dropped instead of rejecting the whole state. Any other name is kept, even one GitHub
-    /// wouldn't accept today, so a damaged entry narrows the selection instead of widening it to every owner.
+    /// Skips entries that aren't a usable owner name; the rest are kept.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let entries = try container.decodeIfPresent([Entry].self, forKey: .owners) ?? []
@@ -290,9 +288,7 @@ public struct OwnerSelection: Codable, Equatable, Sendable {
         init(from decoder: any Decoder) throws { login = try? decoder.singleValueContainer().decode(String.self) }
     }
 
-    /// An owner a profile can keep selected. Cards and pasted links can name older logins that end in a hyphen or
-    /// repeat one, and managed users' logins with an underscore, so this is looser than Add owner…, which asks for a
-    /// login GitHub accepts today (`isValidLogin`).
+    /// An owner that can stay selected; looser than `isValidLogin`.
     private static func isSavedOwner(_ owner: String) -> Bool {
         let scalars = owner.unicodeScalars
         guard (1...100).contains(scalars.count) else { return false }
@@ -344,56 +340,54 @@ public struct AppState: Codable, Equatable, Sendable {
     public var boardLayout = BoardLayout()
     public var ownerSelection = OwnerSelection()
     public var keepsOnlySelectedOwners = false
-    /// How long unpinned merged and closed cards stay. Older versions don't know it and drop it when they save.
+    /// How long unpinned merged and closed cards stay.
     public var terminalCardKeepTime = TerminalCardKeepTime.default
     public var hideKeepsAlwaysOnTopNotes = false
     /// Switching to another profile hides this one. Read from the profile being left.
     public var hidesWhenSwitchingAway = true
-    /// When each card's review comments were last seen, by pull request ID. Older versions drop it when they save.
+    /// When each card's review comments were last seen, by pull request ID.
     public var reviewSeenAt: [String: Date] {
         get { storedReviewSeenAt ?? [:] }
         set { storedReviewSeenAt = newValue.isEmpty ? nil : newValue }
     }
     private var storedReviewSeenAt: [String: Date]?
-    /// Open sections that start collapsed, such as Merged. Older versions drop it when they save.
+    /// Open sections that start collapsed, such as Merged.
     public var expandedSections: [String] {
         get { storedExpandedSections ?? [] }
         set { storedExpandedSections = newValue.isEmpty ? nil : newValue }
     }
     private var storedExpandedSections: [String]?
-    /// Each refresh also searches for open pull requests you reviewed. Older versions drop it when they save.
+    /// Each refresh also searches for open pull requests you reviewed.
     public var keepsReviewedPullRequests: Bool {
         get { storedKeepsReviewedPullRequests ?? false }
         set { storedKeepsReviewedPullRequests = newValue ? true : nil }
     }
     private var storedKeepsReviewedPullRequests: Bool?
-    /// Modules other than GitHub, such as the sample cards. Older versions drop it when they save.
+    /// Modules other than GitHub, such as the sample cards.
     public var moduleInstances: [ModuleInstanceState] {
         get { storedModuleInstances ?? [] }
         set { storedModuleInstances = newValue.isEmpty ? nil : newValue }
     }
     private var storedModuleInstances: [ModuleInstanceState]?
-    /// The windows modules have been given, by module ID. Older versions drop them when they save.
+    /// The windows modules have been given, by module ID.
     public var moduleWindows: [String: ModuleWindow] {
         get { storedModuleWindows ?? [:] }
         set { storedModuleWindows = newValue.isEmpty ? nil : newValue }
     }
     private var storedModuleWindows: [String: ModuleWindow]?
-    /// Task-list lines in notes show boxes to tick, until turned off. Older versions drop it when they save.
+    /// Task-list lines in notes show boxes to tick, until turned off.
     public var showsChecklists: Bool {
         get { storedShowsChecklists ?? true }
         set { storedShowsChecklists = newValue ? nil : false }
     }
     private var storedShowsChecklists: Bool?
-    /// Secure notes can be made and notes made secure. Existing secure notes show either way. Older versions drop it
-    /// when they save.
+    /// Secure notes can be made. Existing ones show either way.
     public var secureNotesEnabled: Bool {
         get { storedSecureNotesEnabled ?? false }
         set { storedSecureNotesEnabled = newValue ? true : nil }
     }
     private var storedSecureNotesEnabled: Bool?
-    /// The board, window titles, and the menu bar hide what notes say until shown. Older versions drop it when they
-    /// save.
+    /// The board, window titles, and the menu bar hide what notes say until shown.
     public var hidesNotePreviews: Bool {
         get { storedHidesNotePreviews ?? false }
         set { storedHidesNotePreviews = newValue ? true : nil }
@@ -480,7 +474,7 @@ public struct AppState: Codable, Equatable, Sendable {
         boardLayout = try container.decodeIfPresent(BoardLayout.self, forKey: .boardLayout) ?? BoardLayout()
         ownerSelection = try container.decodeIfPresent(OwnerSelection.self, forKey: .ownerSelection) ?? OwnerSelection()
         keepsOnlySelectedOwners = try container.decodeIfPresent(Bool.self, forKey: .keepsOnlySelectedOwners) ?? false
-        // A missing or unknown value keeps cards a day, as 0.3.0 did, rather than rejecting the state.
+        // A missing or unknown value reads as the default.
         let keepTimeName = try? container.decodeIfPresent(String.self, forKey: .terminalCardKeepTime)
         terminalCardKeepTime = keepTimeName.flatMap(TerminalCardKeepTime.init(rawValue:)) ?? .default
         hideKeepsAlwaysOnTopNotes =

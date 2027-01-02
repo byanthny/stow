@@ -476,7 +476,7 @@ final class NoteModelTests: XCTestCase {
         XCTAssertTrue(savedAtQuit)
 
         let actual = try normalized(store.snapshot(), stateURL: stateURL, notes: store.notesDirectory, steps: steps)
-        // Recorded from the same script before notes had their own models.
+        // The expected result of the script.
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "NoteScript", withExtension: "json"))
         let expected = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])
         let text = String(

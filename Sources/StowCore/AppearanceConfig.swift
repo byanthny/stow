@@ -12,7 +12,7 @@ public enum AppearanceConfigError: LocalizedError, Equatable, Sendable {
     }
 }
 
-/// One size-limited import path for pasted configs and local files, including legacy JSON.
+/// Reads pasted configs and local files, including JSON, up to the size limit.
 public enum ThemeConfigTransfer {
     public static let maximumBytes = 1_048_576
 
@@ -93,8 +93,7 @@ extension AppearanceSettings {
         self = try result.validated()
     }
 
-    /// Emits only differences from the closest built-in preset, in a stable order.
-    /// Ties prefer Stow, then Graphite, then Paper. No local paths or other app data are included.
+    /// Writes only the differences from the closest built-in preset, in a stable order.
     public func encodedConfig() throws -> String {
         try validated()
         var best: [String] = []

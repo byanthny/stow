@@ -28,8 +28,7 @@ extension AppStore {
         }
     }
 
-    /// Saves the secret first, so a note is made only once its secret is safe. Returns nil when that fails.
-    /// `expiresAt`, when given, replaces the date `expiry` would set.
+    /// Saves the secret, then makes the note; nil when the secret can't be saved.
     @discardableResult func addSecureNote(
         title: String, secret: String, expiry: SecureNoteExpiry, expiresAt: Date? = nil
     ) -> UUID? {
@@ -56,8 +55,7 @@ extension AppStore {
         return !storageNeedsRecovery
     }
 
-    /// Makes a note secure: its text, with its link after it, becomes the secret, saved to the Keychain before the
-    /// note changes, so a failed write leaves the note as it was. The note's file is emptied on the next save.
+    /// Makes a note secure, saving its text and link to the Keychain first.
     @discardableResult func makeSecure(_ id: UUID, title: String, expiry: SecureNoteExpiry) -> Bool {
         guard let note = note(id), note.secure == nil, !note.markdown.isEmpty, canKeepSecrets() else { return false }
         if base.secretScope == nil { base.secretScope = UUID() }
@@ -76,8 +74,7 @@ extension AppStore {
         return true
     }
 
-    /// Makes a secure note plain again: its secret becomes the note's text, and leaves the Keychain only once that
-    /// text is saved. While Stow quits nothing more is saved, so the note stays secure.
+    /// Makes a secure note plain; its secret leaves the Keychain once the text is saved.
     @discardableResult func makePlain(_ id: UUID) async -> Bool {
         guard !isTerminating else { return false }
         guard let note = note(id), note.secure != nil, case .found(let secret) = secret(of: id) else {

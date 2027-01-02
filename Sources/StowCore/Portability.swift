@@ -24,12 +24,7 @@ public enum PortabilityError: Error, LocalizedError, Equatable, Sendable {
 }
 
 extension AppState {
-    /// Settings that describe this Mac rather than the portable setup, taken from `local`.
-    ///
-    /// Backups are written with `AppState()` defaults in these fields, and a restore keeps the values
-    /// this Mac already uses. A received backup therefore cannot choose which program Stow launches,
-    /// turn GitHub access or accessories on, or turn a privacy setting off, and backups never carry a
-    /// machine-specific path.
+    /// Keeps this Mac's own settings from `local`, so a backup never sets them.
     public func keepingMachineLocalSettings(from local: AppState) -> AppState {
         var result = self
         // Only the person at this Mac turns things on; a backup never does.
@@ -55,9 +50,7 @@ extension AppState {
         return result
     }
 
-    /// A profile this Mac has not seen before starts with GitHub and accessories off and no `gh` location. It keeps
-    /// its secret scope only when the folder is the profile's own, such as one put back from the Trash, so a copy
-    /// under another ID never shares the original's Keychain items.
+    /// A profile new to this Mac starts with GitHub and accessories off and no `gh` location.
     public func preparedForArrival(keepingSecretScope: Bool = false) -> AppState {
         var result = self
         result.githubEnabled = false

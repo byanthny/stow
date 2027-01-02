@@ -1,7 +1,6 @@
 version: 2
 updates:
-  # Workflow actions are pinned by commit SHA; Dependabot proposes reviewed updates.
-  # One group keeps it to one pull request a month.
+  # Actions are pinned by commit SHA; updates come monthly in one group.
   - package-ecosystem: github-actions
     directory: /
     schedule:

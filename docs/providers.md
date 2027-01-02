@@ -42,8 +42,8 @@ Unavailable providers retain their saved instance configuration. Disabling or re
 
 ## Portability and trust
 
-`InProcessAdapter` delegates directly. `JSONRoundTripAdapter` encodes and decodes requests and snapshots around a call to the same provider. Tests cover the same sample through both adapters. This demonstrates a portable data contract; it is not process isolation.
+`InProcessAdapter` delegates directly. `JSONRoundTripAdapter` encodes and decodes requests and snapshots around a call to the same provider. Tests cover the same sample through both adapters. Neither adapter isolates a provider's process.
 
-Current modules are statically linked trusted Swift code running with the app’s permissions. Stow is not sandboxed. Do not load an untrusted provider on the assumption that the contract restricts what its implementation can access.
+Modules are statically linked, trusted Swift code running with the app’s permissions. Stow is not sandboxed. Do not load an untrusted provider on the assumption that the contract restricts what its implementation can access.
 
-Installable packaging, discovery, signing policy, process transport, and permission isolation are future design work. The API versions, 1 for accessories and 2 for modules, do not guarantee Swift binary compatibility or drop-in plugin loading. Keep provider logic independent of the macOS host so another host can reuse the source and serialized values.
+The API versions, 1 for accessories and 2 for modules, do not guarantee Swift binary compatibility or drop-in plugin loading.

@@ -61,15 +61,15 @@ final class OwnerTests: XCTestCase {
 
     func testGroupingKeepsCardOrderAndSortsOwners() {
         let cards = [
-            card("zed", "r", 1), card("Amy", "r", 2), card("zed", "r", 3), card("bob", "r", 4),
-            card("AMY", "r", 5), card("bob", "r", 6), card("zed", "r", 7),
+            card("zulu", "r", 1), card("Amy", "r", 2), card("zulu", "r", 3), card("bob", "r", 4),
+            card("AMY", "r", 5), card("bob", "r", 6), card("zulu", "r", 7),
         ]
         let alphabetical = groupedByFacet(cards, BoardFacet.owner, order: .alphabetical)
-        XCTAssertEqual(alphabetical.map(\.name), ["Amy", "bob", "zed"])
+        XCTAssertEqual(alphabetical.map(\.name), ["Amy", "bob", "zulu"])
         XCTAssertEqual(alphabetical[0].cards.map(\.card.title), ["Amy 2", "AMY 5"])
-        XCTAssertEqual(alphabetical[2].cards.map(\.card.title), ["zed 1", "zed 3", "zed 7"])
+        XCTAssertEqual(alphabetical[2].cards.map(\.card.title), ["zulu 1", "zulu 3", "zulu 7"])
         let most = groupedByFacet(cards, BoardFacet.owner, order: .mostCards)
-        XCTAssertEqual(most.map(\.name), ["zed", "Amy", "bob"])
+        XCTAssertEqual(most.map(\.name), ["zulu", "Amy", "bob"])
     }
 
     func testAnOlderLoginStaysInTheSelection() throws {

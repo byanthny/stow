@@ -73,8 +73,7 @@ public struct AccessoryRegistry: Sendable {
     }
 }
 
-/// Cancels cooperative provider work on disable, replacement, timeout, or caller cancellation.
-/// A trusted in-process provider must honor cancellation; an uncooperative task cannot be killed.
+/// Cancels provider work on disable, replacement, timeout, or caller cancellation.
 public actor AccessoryHost {
     public nonisolated let registry: AccessoryRegistry
     private let timeout: Duration

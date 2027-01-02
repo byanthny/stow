@@ -46,7 +46,7 @@ struct SettingsToggle: View, Equatable {
     /// The checkbox's identifier for UI automation.
     private let identifier: String
     private let isSwitch: Bool
-    /// A value and not a binding, which would read the store here and redraw this row with every other setting.
+    /// A value, not a binding, so other settings don't redraw this row.
     private let isOn: Bool
     private let set: @MainActor (Bool) -> Void
     /// Draws the row again after a click, so a checkbox whose change was refused goes back.
@@ -92,7 +92,7 @@ struct SettingsToggle: View, Equatable {
     }
 }
 
-/// A switch named by its row. SwiftUI's own, with its label hidden, leaves assistive apps a second, unnamed one.
+/// A switch named by its row, so assistive apps see one control.
 private struct SettingsSwitch: NSViewRepresentable {
     let title: String
     let identifier: String

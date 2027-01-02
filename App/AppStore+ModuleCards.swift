@@ -134,9 +134,7 @@ extension AppStore {
         return isFiltered ? "Nothing from the selected organizations." : spec.emptyText
     }
 
-    /// Where the board shows each note. A note on a card the board lists sits under it. With Settings → Modules →
-    /// Hide notes linked to hidden organizations on, a note linked to another owner's card that isn't listed or pinned
-    /// hides; hiding never closes a detached note's window.
+    /// Where the board shows each note: under its card, in Notes, or hidden by the organization filter.
     var boardNotes: BoardNotes {
         let listed = Set(boardCards.map(\.id))
         let pinned = Set(allCards.filter(\.isPinned).map(\.id))
@@ -196,17 +194,14 @@ extension AppStore {
         enabledModules.contains { manifest(of: $0)?.facets.contains { $0.id == BoardFacet.owner } == true }
     }
 
-    /// The owners the owner control lists: from the cards and the selection, with counts of cards that are not
-    /// dismissed. While the profile keeps only its selected owners on disk, other owners' counts come from the
-    /// latest refresh, kept in memory.
+    /// The owners the owner control lists, with counts of cards that aren't dismissed.
     var ownerSummaries: [OwnerSummary] {
         StowCore.ownerSummaries(
             cards: allCards, dismissed: dismissedItems, selection: base.ownerSelection,
             order: base.boardLayout.ownerOrder)
     }
 
-    /// The board header shows the owner control with cards from more than one owner, whenever a selection is active,
-    /// so it never hides cards silently, or always when Settings → Modules asks.
+    /// True when the board header shows the owner control.
     var showsOwnerControl: Bool {
         guard hasOwners else { return false }
         let dismissed = dismissedItems
@@ -215,8 +210,7 @@ extension AppStore {
             alwaysShow: base.boardLayout.alwaysShowOwnerControl)
     }
 
-    /// Chooses whose cards show, and saves. A profile that keeps only its selected owners on disk also refreshes at
-    /// once, so an owner just added gets its cards.
+    /// Chooses whose cards show, and saves.
     func setOwnerSelection(_ selection: OwnerSelection) {
         guard selection != base.ownerSelection else { return }
         base.ownerSelection = selection

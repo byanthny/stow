@@ -26,7 +26,7 @@ public enum AttentionReason: String, CaseIterable, Sendable {
     case unavailable = "Unavailable"
     case readinessUnknown = "Readiness unknown"
 
-    /// How the status reads at a glance, close to GitHub's colors.
+    /// The tone of the status.
     public var tone: ModuleTone {
         switch self {
         case .readyToMerge: .success
@@ -56,7 +56,7 @@ public struct AttentionClassification: Equatable, Sendable {
         self.reason = reason
     }
 
-    /// How the status reads at a glance, close to GitHub's colors.
+    /// The tone of the status.
     public var tone: ModuleTone { reason.tone }
 }
 
@@ -138,8 +138,7 @@ public struct CardStatus: Equatable, Sendable {
 }
 
 extension PullRequestSnapshot {
-    /// The card's two lines. Checks always sit on their own line, so a status about checks moves there and the
-    /// state line shows the review instead.
+    /// The card's two lines: its state, then its checks.
     public func cardStatus(under classification: AttentionClassification) -> CardStatus {
         let reason = classification.reason
         var review: (text: String, tone: ModuleTone)? = reviewDecision.map { decision in

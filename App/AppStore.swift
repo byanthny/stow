@@ -113,8 +113,7 @@ final class AppStore {
     var focusNoteID: UUID?
     var focusRequestID = UUID()
     var isTerminating = false
-    /// Set while the profile is hidden. GitHub refreshes, the refresh timer, and accessories do nothing while
-    /// paused, and resuming refreshes both.
+    /// True while the profile is hidden, when refreshes and accessories pause.
     var isPaused = false {
         didSet {
             guard oldValue, !isPaused else { return }
@@ -235,7 +234,7 @@ final class AppStore {
         do {
             adopt(try await repository.load())
             if !isDemo, !(await repository.foundSavedIndex) {
-                // GitHub is opt-in: a new installation never uses an existing gh login unasked.
+                // A new installation starts with GitHub off.
                 base.githubEnabled = false
                 offersGitHubSetup = true
             }
@@ -243,8 +242,7 @@ final class AppStore {
             storageNeedsRecovery = true
             notesDirectory = await repository.notesDirectory
             saveError = openingFailure(error)
-            // Nothing turns on unless the person turns it on: state that cannot be read starts, and is recovered,
-            // with GitHub and accessories off, and offers GitHub as a new installation does.
+            // Unreadable state starts with GitHub and accessories off.
             base = base.preparedForArrival()
             offersGitHubSetup = !isDemo
         }
@@ -343,8 +341,7 @@ final class AppStore {
         loadingDetails.removeAll()
     }
 
-    /// Stops for good: timers, watchers, refreshes, and accessories end, and nothing is saved afterwards, because
-    /// the profile may release its lock next. To quiet background work and resume later, pause instead.
+    /// Stops for good: ends timers, watchers, refreshes and accessories, and saves nothing afterwards.
     func stop() {
         isStopped = true
         // A refresh or detail request still running is discarded when it returns.

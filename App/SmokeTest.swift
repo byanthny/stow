@@ -84,7 +84,7 @@
                     to: directory.appendingPathComponent("note.png"))
             }
             _ = await store.flush()
-            // A single profile looks as it did before profiles: no index or identity file is written.
+            // A single profile writes no index or identity file.
             checks["singleProfileWritesNoIndex"] =
                 manager?.sessions.count == 1
                 && [ProfileIndex.filename, ProfileIdentity.filename].allSatisfy {

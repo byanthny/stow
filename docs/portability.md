@@ -45,7 +45,7 @@ To share only colors and fonts, use the theme config under Settings → **Appear
 
 ## Full backup and restore
 
-**Save backup…** creates a versioned `.stowbackup` JSON snapshot containing note contents and the complete local setup: cached pull requests and details, pins, dismissals, settings, module configuration, appearance, and window state. It does not extract GitHub CLI credentials. Settings that describe the Mac rather than your setup stay local: a backup omits the chosen `gh` location, and a restore keeps this Mac's GitHub settings, so a backup from someone else cannot pick a program for Stow to run or turn GitHub on. Accessories keep their configuration but come back turned off.
+**Save backup…** creates a versioned `.stowbackup` JSON snapshot containing note contents and the complete local setup: cached pull requests and details, pins, dismissals, settings, module configuration, appearance, and window state. It does not extract GitHub CLI credentials. Settings that describe the Mac rather than your setup stay local: a backup omits the chosen `gh` location, and a restore keeps this Mac's GitHub settings, so a backup from someone else cannot pick a program for Stow to run or turn GitHub on. **Hide note previews** and **Keep only selected organizations on disk** stay on if they're on here, the second with this profile's selection. Accessories keep their configuration but come back turned off.
 
 Backups are plaintext and are not encrypted. They can contain private notes, repository details, account identifiers, and sensitive module settings. Store full backups, migration backups, and pre-restore backups privately; do not commit or publicly attach them. Saving a backup in a synced cloud folder is fine, but it stays plaintext there: the provider and anyone the folder is shared with can read it.
 
@@ -53,7 +53,7 @@ Restore validates format, version, and data, previews note and cached pull-reque
 
 After restoring, reopen notes in external editors using **Show Markdown file**. An editor still pointing at the old folder is editing a retained backup, and those changes will not sync into the restored setup. Keep the pre-restore backup until you have checked the result.
 
-For unreadable normal state, use the separate flow in [privacy and recovery](privacy.md). Resolve unsaved-change errors before relying on a backup or transfer.
+For unreadable normal state, use the separate flow in [privacy and recovery](privacy.md). While saving fails, a backup or export has what Stow holds in memory, so make one if you can't fix the problem.
 
 ## Go back to 0.9
 
@@ -67,4 +67,4 @@ Notes come from their files, so what you wrote or deleted since the update stays
 
 ## Limits
 
-Only managed note files are live. Exported notes and configs remain copies; full backups are snapshots, not merges. Choosing a different managed folder and automatic cloud or cross-device synchronization are not implemented. External editing support is not a cloud-sync guarantee.
+Only managed note files are live. Exported notes and configs remain copies; full backups are snapshots, not merges. Stow doesn't sync between devices, and its notes folder can't be moved elsewhere.

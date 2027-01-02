@@ -61,8 +61,7 @@ enum SecretClipboard {
     /// The last secret copied, until it is cleared or something else is copied.
     private static var pending: (pasteboard: NSPasteboard, changeCount: Int, noteID: UUID?)?
 
-    /// Copies a secret marked as concealed, so clipboard managers skip it, for this Mac only, and clears it after
-    /// `delay` unless something else was copied since.
+    /// Copies a secret marked as concealed, on this Mac only, and clears it after `delay`.
     @discardableResult
     static func copy(
         _ secret: String, noteID: UUID? = nil, to pasteboard: NSPasteboard = .general,

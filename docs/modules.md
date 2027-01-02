@@ -25,7 +25,7 @@ Both switches start off. A module's window remembers its place, and it comes bac
 
 ## Build your own
 
-A module is one Swift file, compiled into your own copy of Stow. There's no way yet to install one that someone else built. To share a module today, share its file.
+A module is one Swift file, compiled into your own copy of Stow. To share a module, share its file; Stow can't install one that's already built.
 
 You need Xcode 16.4 or later and a clone of this repository. The example reads a weather station on your network, one that runs [ESPHome](https://esphome.io/web-api) with its web server on.
 
@@ -129,7 +129,7 @@ open -n build/DerivedData/Debug/Build/Products/Debug/Stow.app --args --stow-test
 
 `--stow-testing-state` keeps this copy's notes and settings in the folder you name, away from your own. Turn the module on under Settings → **Modules**.
 
-macOS can ask whether Stow may find devices on your local network. Choose **Allow** for a device at home. Plain `http://` works for a `.local` name or an IP address, as checked on macOS 26.5. For any other address, use `https://`, because macOS blocks plain `http://` there.
+macOS can ask whether Stow may find devices on your local network. Choose **Allow** for a device at home. Plain `http://` works for a `.local` name or an IP address. For any other address, use `https://`, because macOS blocks plain `http://` there.
 
 To use it every day, run `./scripts/package.sh`, quit Stow, unzip `build/Stow.zip`, and move Stow.app to Applications. Your own copy doesn't update itself: pull the repository and build again for a new version.
 
@@ -171,10 +171,10 @@ A detail row with a bad link only loses the link.
 
 `SyntheticModule.swift`, the sample cards, is another complete example.
 
-## What isn't there yet
+## Limits on what a module can ask for
 
 - Settings has no text field for a module, so an address or a name goes in the file. Keep keys and passwords out of the file too, if you share it.
-- `banners`, `wantsRefresh`, `linkPatterns`, and the `path` and `info` settings are part of the contract, but Stow doesn't use them yet. The same goes for the manifest's `stateVersion` and `reportsIdentity`, and for a facet's `title`, `noun`, and `ignoresCase`.
+- Stow ignores `banners`, `wantsRefresh`, `linkPatterns`, the `path` and `info` settings, the manifest's `stateVersion` and `reportsIdentity`, and a facet's `title`, `noun`, and `ignoresCase`.
 - Settings are saved with the profile and go into backups, so don't ask for something that belongs to one Mac.
 
 ## Trust

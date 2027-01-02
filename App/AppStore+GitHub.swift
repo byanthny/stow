@@ -5,8 +5,7 @@ import StowExtensions
 import StowGitHub
 import StowSampleExtension
 
-/// What only GitHub needs: finding `gh`, asking before using its login, and its settings. Its cards, pins, details
-/// and refreshes go through the same code as every module's.
+/// What only GitHub needs: finding `gh`, asking before using its login, and its settings.
 extension AppStore {
     /// GitHub, then the modules Stow is built with, in the order the board shows them.
     static let moduleIDs = [GitHubModuleID.module] + BuiltInModules.all.map(\.descriptor.id)

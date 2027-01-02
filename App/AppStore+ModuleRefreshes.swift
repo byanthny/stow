@@ -201,8 +201,7 @@ extension AppStore {
         await refreshNow(moduleID)
     }
 
-    /// Cancels the refreshes in flight and starts a new host, so the next refresh never joins one that asked with
-    /// the old login or program, whose answer would otherwise come back under the new one.
+    /// Cancels the refreshes in flight and starts a new host.
     func restartModules() {
         cancelModuleRefreshes()
         modules = makeModules()

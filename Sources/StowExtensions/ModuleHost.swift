@@ -100,8 +100,7 @@ extension ModuleBoard {
     }
 }
 
-/// Runs modules for the host: one refresh in flight per instance, a timeout, revisions, limits and identity checks.
-/// Cancelling any caller cancels the shared refresh, as a trusted in-process module must honor cancellation.
+/// Runs modules: one refresh at a time each, with a timeout and limits.
 public actor ModuleHost {
     public nonisolated let registry: ModuleRegistry
     private let timeoutOverride: Duration?
@@ -140,8 +139,7 @@ public actor ModuleHost {
         timeoutOverride = timeout
     }
 
-    /// Starts a refresh, or joins the one in flight. Data is never handed from one request to the next here, because
-    /// only the caller knows what it kept.
+    /// Starts a refresh, or joins the one in flight.
     public func refresh(_ request: ModuleRequest, moduleID: String, enabled: Bool) async -> ModuleAnswer {
         let key = Key(moduleID: moduleID, instanceID: request.instanceID)
         guard enabled else {

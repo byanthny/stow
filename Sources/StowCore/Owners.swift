@@ -1,7 +1,6 @@
 import Foundation
 
-// Owner rules. These only decide what is visible; they never touch classification, refresh, dismissals, or pins.
-// Owners compare ignoring case and display as GitHub spells them on the cards.
+// Owner rules: they decide only what is visible, and compare ignoring case.
 
 public struct OwnerSummary: Equatable, Sendable {
     public var owner: String

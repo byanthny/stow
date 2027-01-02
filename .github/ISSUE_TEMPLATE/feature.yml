@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check the [roadmap](https://github.com/byanthny/stow/blob/main/docs/roadmap.md) first; your idea may already be queued. Use synthetic examples only, and never paste private notes, pull request data, or tokens.
+        Check the open issues first. Use synthetic examples only, and never paste private notes, pull request data, or tokens.
   - type: textarea
     id: problem
     attributes:

@@ -80,7 +80,7 @@ extension SettingsCatalog {
             },
             .control(
                 "appearance.file", "Theme file",
-                hint: "Import and export .conf text files. Existing JSON themes can still be imported.",
+                hint: "Import and export .conf text files. JSON themes can be imported too.",
                 keywords: "save load open"
             ) {
                 Button("Import…") { transfer.importTheme() }.accessibilityIdentifier("appearance.import")

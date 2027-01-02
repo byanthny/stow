@@ -1,12 +1,7 @@
 import Darwin
 import Foundation
 
-/// Keeps one writable session per state folder.
-///
-/// Two processes writing the same index would silently revert each other's metadata, because the index is
-/// replaced as a whole. The lock is an advisory BSD `flock` lock on a private file beside the index, taken once
-/// the open file is checked; `open(O_EXLOCK)` in earlier builds takes the same lock. The kernel drops it when the
-/// holder exits or crashes, so there is never a stale lock to clean up.
+/// Keeps one writing process per state folder, with a `flock` lock the system drops on exit.
 public final class StateLock: @unchecked Sendable {
     public enum Outcome: Sendable {
         case acquired(StateLock)

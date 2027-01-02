@@ -159,8 +159,7 @@ extension AppStore {
         }
     }
 
-    /// The final save at quit, from the state in memory now. From here on edits schedule no saves. A save that
-    /// succeeds closes the repository, so a save still running cannot write an older state over it.
+    /// The final save at quit. It closes the repository when it succeeds.
     func terminationSave() -> Task<Bool, Never> {
         isTerminating = true
         saveTask?.cancel()
@@ -185,8 +184,7 @@ extension AppStore {
         return save
     }
 
-    /// Undoes a quit the person cancelled: edits schedule saves again, and a repository the final save closed
-    /// opens again before the next write, so the profile never silently stops saving.
+    /// Undoes a quit the person cancelled, so edits save again.
     func cancelTermination() {
         isTerminating = false
         guard let save = terminationTask else { return }
@@ -205,8 +203,7 @@ extension AppStore {
         return await persist()
     }
 
-    /// The last write of a closing profile, after `stop()`. Waits for a restore, recovery, or save still running,
-    /// writes the final state, and closes the writer, so nothing writes once the profile releases its lock.
+    /// The last write of a closing profile, after `stop()` and any write still running.
     func saveAndClose() async -> Bool {
         if let restoreTask { _ = await restoreTask.value }
         if let recoveryTask { await recoveryTask.value }

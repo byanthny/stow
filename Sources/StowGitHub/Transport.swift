@@ -76,7 +76,7 @@ public enum GitHubError: Error, LocalizedError, Sendable, Equatable {
         case .invalidResponse: "GitHub returned an unreadable response."
         case .timedOut: "GitHub took too long to respond. Try again later."
         case .unavailable: "This pull request is unavailable or you do not have access."
-        case .unsupportedHost: "Stow currently supports github.com pull requests."
+        case .unsupportedHost: "Stow works with github.com pull requests only."
         case .accountMismatch: "GitHub is signed in as a different account than this profile uses."
         case .rateLimited(let date):
             "GitHub requests are paused until \(date.formatted(date: .omitted, time: .standard))."

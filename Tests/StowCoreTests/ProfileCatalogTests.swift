@@ -177,7 +177,7 @@ final class ProfileCatalogTests: XCTestCase {
 
     func testCorruptOrNewerIndexIsPreservedAndNeedsReset() async throws {
         try write("{}", "state.json")
-        try addProfile(name: "Zed")
+        try addProfile(name: "Zulu")
         try addProfile(name: "Alpha")
         let cases: [(String, ProfileIndexStatus)] = [
             ("not json", .needsReset), ("{\"schemaVersion\":99,\"future\":true}", .newer),
@@ -188,7 +188,7 @@ final class ProfileCatalogTests: XCTestCase {
             XCTAssertEqual(snapshot.indexStatus, status)
             XCTAssertTrue(snapshot.indexStatus.blocksChanges)
             XCTAssertFalse(snapshot.isNewInstallation)
-            XCTAssertEqual(snapshot.profiles.map(\.name), ["Alpha", "Stow", "Zed"])
+            XCTAssertEqual(snapshot.profiles.map(\.name), ["Alpha", "Stow", "Zulu"])
             XCTAssertEqual(try Data(contentsOf: root.appendingPathComponent(ProfileIndex.filename)), Data(bytes.utf8))
         }
     }

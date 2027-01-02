@@ -99,7 +99,7 @@ final class StateLockTests: XCTestCase {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let path = directory.appendingPathComponent(StateLock.filename).path
-        // Earlier builds take the lock with open(O_EXLOCK).
+        // A lock taken with open(O_EXLOCK) counts too.
         func openLocked() -> (descriptor: Int32, error: Int32) {
             let descriptor = open(path, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC | O_EXLOCK | O_NONBLOCK, 0o600)
             return (descriptor, errno)

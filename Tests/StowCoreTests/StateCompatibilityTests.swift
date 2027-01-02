@@ -331,7 +331,7 @@ final class StateCompatibilityTests: XCTestCase {
         XCTAssertTrue(selection.contains("ACME"))
         XCTAssertFalse(selection.contains("gamma"))
         XCTAssertFalse(selection.isAll)
-        XCTAssertEqual(OwnerSelection(["Zed", "alpha", "ZED"]).owners, ["alpha", "Zed"])
+        XCTAssertEqual(OwnerSelection(["Zulu", "alpha", "ZULU"]).owners, ["alpha", "Zulu"])
         var state = AppState()
         state.ownerSelection = selection
         XCTAssertEqual(try decode(encode(state)).ownerSelection, selection)

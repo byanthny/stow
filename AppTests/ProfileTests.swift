@@ -706,8 +706,7 @@ final class ProfileTests: XCTestCase {
 
         // While Stow is inactive no window is key, so only the sessions say which profile is on screen.
         manager.hide(workEntry.id)
-        // When the test host is the active app, as on CI, AppKit makes the remaining board key during the hide,
-        // which records Stow as last active. Mark Work as last active, as it stays while Stow is inactive.
+        // Mark Work as last active, as it stays while Stow is inactive.
         work.onActivate?()
         XCTAssertEqual(manager.lastActiveID, workEntry.id)
         XCTAssertTrue(manager.activeSession === main, "Menus act on the profile that shows")
@@ -2463,7 +2462,7 @@ final class ProfileTests: XCTestCase {
         try await manager.rename(main.entry.id, to: "Home")
         try await manager.setColor(main.entry.id, to: "#FF375F")
 
-        // One profile: the board's title is its name, but windows and colors read as before.
+        // One profile: the board's title is its name; windows and colors don't show it.
         XCTAssertFalse(manager.showsProfileNames)
         XCTAssertEqual(header(of: main).title, "Home")
         XCTAssertNil(header(of: main).tint)
@@ -3199,7 +3198,7 @@ private final class ReleaseFeed: @unchecked Sendable {
         }
     }
 
-    /// Answers with these tags as pre-releases, as every Stow release is before 1.0.
+    /// Answers with these tags as pre-releases.
     func answer(_ tags: [String]) {
         let releases = tags.compactMap { tag in
             ReleaseVersion(tag).flatMap {

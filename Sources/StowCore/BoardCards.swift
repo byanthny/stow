@@ -67,8 +67,7 @@ public func pinnedFirst(_ cards: [BoardCard]) -> [BoardCard] {
 }
 
 extension BoardLayout {
-    /// The cards that show before Show more, in the order given. Pinned cards and the cards in `keeping` count toward
-    /// the section's limit but always show, and the rest fill the room left. `hidden` counts the cards after Show more.
+    /// The cards before Show more; pinned ones and those in `keeping` always show.
     public func visibleCards(
         _ cards: [BoardCard], keeping: Set<ModuleItemKey> = [], expanded: Bool
     ) -> (shown: [BoardCard], hidden: Int) {
@@ -84,8 +83,7 @@ extension BoardLayout {
     }
 }
 
-/// A section's cards as the board lists them: under organization or repository subheadings when Settings → Modules
-/// groups them, and only as many as show before Show more, which still counts cards per section.
+/// A section's cards as the board lists them, grouped and cut at Show more.
 public struct SectionCards: Sendable {
     public struct Group: Identifiable, Sendable {
         /// The subheading, such as "example" or "example/desktop", or nil for cards under none.
@@ -128,9 +126,7 @@ public struct SectionCards: Sendable {
     }
 }
 
-/// Cards grouped by a facet's value, ignoring case, keeping their order within each group and its first card's
-/// spelling. With `.mostCards` the largest group leads; otherwise groups sort by name, "owner/repository" by owner
-/// first. Cards without a value come before every group, under no name.
+/// Cards grouped by a facet's value, ignoring case; cards without one come first.
 public func groupedByFacet(
     _ cards: [BoardCard], _ facet: String, order: BoardLayout.OwnerOrder
 ) -> [(name: String?, cards: [BoardCard])] {

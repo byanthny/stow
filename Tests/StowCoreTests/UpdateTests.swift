@@ -115,7 +115,7 @@ final class UpdateTests: XCTestCase {
             return UpdatePolicy.standard.newest(releases, above: try XCTUnwrap(ReleaseVersion(running)))?.version
                 .description
         }
-        // While every release is a pre-release, as before 1.0, the newest one is offered.
+        // With only pre-releases, the newest one is offered.
         let alpha = [("v0.2.0", true), ("v0.3.0-beta.1", true), ("v0.2.1", true), ("v0.3.0-alpha.2", true)]
         XCTAssertEqual(try newest(alpha, above: "0.2.1"), "0.3.0-beta.1")
         XCTAssertEqual(try newest(alpha, above: "0.3.0-alpha.2"), "0.3.0-beta.1")

@@ -168,8 +168,7 @@ struct NativeEditor: NSViewRepresentable {
             range: NSRange(location: 0, length: editor.textStorage?.length ?? 0))
     }
 
-    /// Shows the note's Markdown as it reads, leaving its text, and so its Markdown file, as typed.
-    /// Restyles only `range`, whole lines, when given, using `spans` parsed from the whole text.
+    /// Styles the note's Markdown in `range`, or all of it, without changing its text.
     static func styleMarkdown(
         in editor: NSTextView, appearance: AppearanceSettings, spans: [MarkdownStyle.Span]? = nil,
         range: NSRange? = nil

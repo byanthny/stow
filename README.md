@@ -27,7 +27,7 @@ You need macOS 14 or later.
 2. Open it. Stow is signed and notarized by Apple.
 3. For pull requests, install [GitHub CLI](https://cli.github.com/), run `gh auth login`, and choose **Use GitHub** in Stow.
 
-See [installation](docs/install.md) for tested Macs, checking a download, and moving to another Mac.
+See [installation](docs/install.md) for checking a download, updating, uninstalling, and moving to another Mac.
 
 ## Privacy
 

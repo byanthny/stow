@@ -13,11 +13,7 @@ public enum ProfileIcon: Codable, Equatable, Sendable {
     public static let maximumSymbolNameLength = 64
     public static let maximumEmojiBytes = 32
 
-    /// The icon when it is well formed, else nil. A symbol name is 1 to 64 ASCII letters, digits, and dots. An emoji
-    /// is exactly one character of at most 32 UTF-8 bytes that shows as an emoji: it has a scalar with emoji
-    /// presentation, or an emoji scalar with U+FE0F asking for that presentation. Digits, #, *, and © alone show
-    /// as text, although Unicode lists them as emoji. Whether macOS has a symbol of that name is for the app to
-    /// check.
+    /// The icon when well formed: a symbol name of up to 64 characters or one emoji; else nil.
     public static func validated(_ icon: ProfileIcon) -> ProfileIcon? {
         switch icon {
         case .symbol(let name):
@@ -73,8 +69,7 @@ public enum ProfileIcon: Codable, Equatable, Sendable {
 /// Folders can be copied in from elsewhere, so decoding treats the bytes as untrusted.
 public struct ProfileIdentity: Codable, Equatable, Sendable {
     public static let currentVersion = 1
-    /// A file without a version predates versions and reads as version 1. A newer version shows as far as this
-    /// build can read it, and this build never rewrites it, so a newer build's fields are never dropped.
+    /// A missing version reads as 1. A file from a newer version is never rewritten.
     public var schemaVersion = currentVersion
     public var id: UUID
     public var name: String
@@ -106,9 +101,7 @@ public struct ProfileIdentity: Codable, Equatable, Sendable {
         icon = (try? container.decodeIfPresent(ProfileIcon.self, forKey: .icon)).flatMap(ProfileIcon.validated)
     }
 
-    /// Removes control characters and every invisible character except the joiners and variation selectors that
-    /// emoji and some scripts need, writes every kind of space as one plain space, trims, and limits the length.
-    /// Nil when nothing visible is left.
+    /// Removes invisible characters, trims, and limits the length; nil when nothing is left.
     public static func sanitizedName(_ raw: String) -> String? {
         let space: Unicode.Scalar = " "
         var kept = String.UnicodeScalarView()
@@ -130,9 +123,7 @@ public struct ProfileIdentity: Codable, Equatable, Sendable {
         return limited
     }
 
-    /// The form names are compared in for uniqueness and for numbering duplicates: compatibility-normalized,
-    /// without joiners, selectors, or any other invisible character, with runs of spaces as one, and lowercased.
-    /// Names that look alike on screen, such as "Work" and a fullwidth "Ｗork", have the same key.
+    /// The form names are compared in, so names that look alike match.
     static func comparisonKey(_ name: String) -> String {
         let visible = name.precomposedStringWithCompatibilityMapping.unicodeScalars.filter {
             !isRemoved($0) && !$0.properties.isDefaultIgnorableCodePoint
@@ -141,8 +132,7 @@ public struct ProfileIdentity: Codable, Equatable, Sendable {
         return words.joined(separator: " ").lowercased()
     }
 
-    /// The version an identity file was written with, read without its other fields, so a file a newer build
-    /// wrote is recognized even where this build cannot read the rest. Nil when the bytes are not an identity.
+    /// The identity file's version, read on its own; nil when it isn't an identity.
     static func storedVersion(_ data: Data) -> Int? {
         struct Probe: Decodable { var schemaVersion: Int? }
         guard data.count <= maximumBytes, let probe = try? JSONDecoder().decode(Probe.self, from: data) else {
@@ -172,9 +162,7 @@ public struct ProfileIdentity: Codable, Equatable, Sendable {
         return identity
     }
 
-    /// Control characters, line and paragraph separators, every format character except the zero-width joiner
-    /// and non-joiner (bidirectional overrides, invisible operators, and tags among them), and other invisible
-    /// characters, such as the combining grapheme joiner and Hangul fillers, except variation selectors.
+    /// Control and invisible characters, except joiners and variation selectors.
     private static func isRemoved(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.properties.generalCategory {
         case .control, .lineSeparator, .paragraphSeparator: return true
@@ -196,8 +184,7 @@ public struct ProfileIdentity: Codable, Equatable, Sendable {
 public enum ProfilePalette {
     public static let colors = ["#0A84FF", "#30D158", "#FF9F0A", "#BF5AF2", "#FF375F", "#64D2FF", "#FFD60A", "#AC8E68"]
 
-    /// The first color that no profile uses, ignoring case: the palette in order, then further hues spread around
-    /// the color wheel, so a new profile's default always differs from the colors in use.
+    /// The first color no profile uses: the palette in order, then further hues.
     public static func firstUnused(among used: [String]) -> String {
         let taken = Set(used.map { $0.uppercased() })
         if let color = colors.first(where: { !taken.contains($0) }) { return color }
@@ -263,8 +250,7 @@ public struct ProfileIndex: Codable, Equatable, Sendable {
         desktop = (try? container.decodeIfPresent(DesktopSettings.self, forKey: .desktop)) ?? DesktopSettings()
     }
 
-    /// Decodes untrusted bytes. A newer version is reported before its fields are read,
-    /// so a future shape never counts as corrupt.
+    /// Decodes untrusted bytes, checking the version first.
     public static func decode(_ data: Data) throws -> ProfileIndex {
         struct VersionProbe: Decodable { var schemaVersion: Int }
         guard data.count <= maximumBytes,

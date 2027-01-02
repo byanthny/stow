@@ -111,9 +111,7 @@ public enum PrivateFile {
         return FileSignature(info)
     }
 
-    /// Writes `data` to a new owner-only file beside `url`, then renames it over `url`, replacing a link rather than
-    /// following it. With `replacing` false it links the file there instead, refusing anything already at `url`.
-    /// `prepared` gets the new file's signature before the file reaches `url`.
+    /// Writes an owner-only file beside `url`, then moves it there; never follows a link.
     public static func writeAtomically(
         _ data: Data, to url: URL, replacing: Bool = true, temporaryPrefix: String = ".stow-",
         prepared: (FileSignature) -> Void = { _ in }

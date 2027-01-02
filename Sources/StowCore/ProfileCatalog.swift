@@ -46,8 +46,7 @@ public actor ProfileCatalog {
     let moveToTrash: @Sendable (URL) throws -> Void
     /// The owner of a path, without following links. A test seam for the per-folder owner check.
     let ownerOf: @Sendable (URL) -> uid_t?
-    /// Whether a profile file exists, without following links; throws when it cannot be checked. A test seam for
-    /// a folder that stops being readable.
+    /// Whether a profile file exists, without following links; throws when it can't be checked.
     let fileExists: @Sendable (URL) throws -> Bool
     /// The ID minted for a data folder profile without a readable identity. Cleared when that profile is trashed.
     var dataFolderID: UUID?
@@ -100,8 +99,7 @@ public actor ProfileCatalog {
             isNewInstallation: !hasIndexFile && profiles.isEmpty)
     }
 
-    /// The data folder profile, also before its first save creates it. Without an identity file it takes the ID
-    /// this catalog minted, the same one `load()` reports once the profile exists. Writes nothing.
+    /// The data folder profile, also before its first save. Writes nothing.
     public func dataFolderEntry() -> ProfileEntry {
         let identity = try? readIdentity(in: dataFolder, folderID: nil)
         return ProfileEntry(
@@ -113,8 +111,7 @@ public actor ProfileCatalog {
 
     // MARK: changes
 
-    /// Makes a new empty profile folder with its identity, then records it in the index. Returns the profile as it
-    /// was made, without reading the folder again, so nothing can fail once it exists.
+    /// Makes a new, empty profile folder and adds it to the index.
     public func createProfile(name: String, color: String) throws -> ProfileEntry {
         let snapshot = try writableSnapshot()
         let clean = try Self.validName(name)
@@ -193,8 +190,7 @@ public actor ProfileCatalog {
         try writeIndex(index, after: snapshot)
     }
 
-    /// Records which profiles are open and which was last active. Profiles that no longer exist are dropped.
-    /// Writes nothing when the record is unchanged, so a quit that changes nothing leaves the index alone.
+    /// Records which profiles are open and which was last active, when that changed.
     public func recordSession(open: [ProfileIndex.OpenProfile], lastActiveID: UUID?) throws {
         let snapshot = try writableSnapshot()
         let known = Set(snapshot.profiles.map(\.id))
@@ -240,8 +236,7 @@ public actor ProfileCatalog {
         try writeIndex(index, after: snapshot)
     }
 
-    /// Moves the unusable index aside, byte for byte, and starts a new one. The seen list starts empty, so every
-    /// profile outside the data folder is an arrival again and opens once with GitHub and accessories off.
+    /// Moves the unusable index aside and starts a new one.
     public func resetIndex() throws -> URL {
         let snapshot = try load()
         guard snapshot.indexStatus.blocksChanges else { throw ProfileError.notFound }
@@ -313,9 +308,7 @@ public actor ProfileCatalog {
         throw ProfileError.newerIdentity(version)
     }
 
-    /// The name in the identity file, which differs from the displayed name when a duplicate is numbered.
-    /// A folder without an identity file gets the fallback name. An identity file that exists but cannot be
-    /// read may still hold the real name, so it is refused rather than replaced.
+    /// The name in the identity file, or the fallback without one; throws when it can't be read.
     private func storedName(of entry: ProfileEntry) throws -> String {
         let file = entry.folder.appendingPathComponent(ProfileIdentity.filename)
         // A file that cannot even be checked counts as present, so it is never replaced.
@@ -335,8 +328,7 @@ public actor ProfileCatalog {
         }
     }
 
-    /// Writes the index atomically. The first write also saves the data folder profile's identity,
-    /// so the ID shown to the app stays the same across launches.
+    /// Writes the index atomically, and the data folder profile's identity the first time.
     func writeIndex(_ index: ProfileIndex, after snapshot: ProfileCatalogSnapshot) throws {
         if let main = snapshot.profiles.first(where: \.isDataFolder), snapshot.indexStatus == .absent,
             try !wrapping({ try LiveNoteIO.exists(dataFolder.appendingPathComponent(ProfileIdentity.filename)) })

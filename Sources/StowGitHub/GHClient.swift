@@ -22,7 +22,7 @@ extension GitHubClient {
         try await refresh(pins: pins, previous: previous, expectedViewerLogin: nil)
     }
 
-    /// A client without the reviewed search refreshes as it always does.
+    /// A client without the reviewed search.
     public func refresh(
         pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String?,
         includeReviewed: Bool
@@ -262,9 +262,8 @@ public actor GHClient: GitHubClient {
         return paths.first { isUsableExecutable(atPath: $0, excluding: folder) }.map { URL(fileURLWithPath: $0) }
     }
 
-    /// Stow launches only an absolute path named `gh` that resolves to a regular executable file whose permission
-    /// bits allow no writes by its group or other users and no setuid or setgid, outside `folder` both where it is
-    /// and where it leads. Anything else is ignored, whatever saved state or a restore says.
+    /// Whether `path` is a `gh` Stow may launch: a regular executable outside `folder` that only its owner can write,
+    /// without setuid or setgid.
     public nonisolated static func isUsableExecutable(atPath path: String, excluding folder: URL? = nil) -> Bool {
         checkedExecutable(atPath: path, excluding: folder) != nil
     }
@@ -272,7 +271,7 @@ public actor GHClient: GitHubClient {
     /// The file `path` resolves to, when `isUsableExecutable` accepts it.
     nonisolated static func checkedExecutable(atPath path: String, excluding folder: URL?) -> URL? {
         guard path.hasPrefix("/"), (path as NSString).lastPathComponent == "gh" else { return nil }
-        // A link named gh must also lead to a program named gh, as Homebrew and installer links do.
+        // A link named gh must lead to a program named gh.
         let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
         var info = stat()
         guard (resolved as NSString).lastPathComponent == "gh",
@@ -732,8 +731,7 @@ public actor GHClient: GitHubClient {
         return ReviewActivity(threads: threads)
     }
 
-    /// The states of every latest review, leaving out approvals of an earlier commit than `head`. Nil when there
-    /// are more than a refresh reads, or a state, a reviewed commit, or the head can't be read.
+    /// The states of every latest review of `head`, or nil when they can't all be read.
     private static func latestReviewStates(_ connection: GraphQLValue, head: String?) -> [String]? {
         guard let head, let total = connection["totalCount"].int, total <= latestReviewLimit,
             case .array(let nodes) = connection["nodes"], nodes.count == total
