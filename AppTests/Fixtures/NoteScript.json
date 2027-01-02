@@ -325,6 +325,7 @@
       "schemaVersion" : 2,
       "terminalCardKeepTime" : "day"
     },
+    "notesDirectoryInode" : "inode",
     "notesDirectoryName" : "notes",
     "schemaVersion" : 2
   }

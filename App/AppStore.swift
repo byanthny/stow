@@ -147,7 +147,7 @@ final class AppStore {
     /// A profile this Mac has not seen before, which opens with GitHub and accessories off.
     let isArrival: Bool
     /// An arrival whose folder is its own, such as one put back from the Trash, still finds its secure notes' text.
-    private let arrivalKeepsSecrets: Bool
+    let arrivalKeepsSecrets: Bool
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
@@ -231,7 +231,10 @@ final class AppStore {
             }
         } catch {
             storageNeedsRecovery = true
-            saveError = "Saved data could not be opened. Your original file has been preserved."
+            saveError =
+                error as? StateError == .notesMissing
+                ? "The notes folder is missing or was replaced, and some notes aren’t in it. Put it back and reopen Stow, or recover what’s there."
+                : "Saved data could not be opened. Your original file has been preserved."
             // Nothing turns on unless the person turns it on: state that cannot be read starts, and is recovered,
             // with GitHub and accessories off, and offers GitHub as a new installation does.
             base = base.preparedForArrival()

@@ -7,6 +7,7 @@ public enum StateError: Error, LocalizedError, Equatable, Sendable {
     case recoveryRequired
     case unwritable
     case recoveryFailed
+    case notesMissing
 
     public var errorDescription: String? {
         switch self {
@@ -18,8 +19,16 @@ public enum StateError: Error, LocalizedError, Equatable, Sendable {
         case .recoveryRequired: return "Saved state must be repaired or explicitly backed up before it can be replaced."
         case .unwritable: return "Stow could not save state. Check access to the storage folder."
         case .recoveryFailed: return "Stow could not back up the saved state. The originals have been preserved."
+        case .notesMissing: return "The notes folder is missing or was replaced, and some notes aren't in it."
         }
     }
+}
+
+/// What an explicit recovery kept: where the index was copied or moved, and the state read from it, or nil when
+/// nothing could be read and Stow starts fresh.
+public struct StateRecovery: Equatable, Sendable {
+    public var backup: URL?
+    public var state: AppState?
 }
 
 /// The JSON index holds metadata; UUID.md files are the canonical, unmodified Markdown sources.
@@ -36,6 +45,8 @@ public actor StateRepository {
         var schemaVersion = 2
         var metadata: AppState
         var notesDirectoryName: String?
+        /// Tells the notes folder from one put in its place while Stow was closed.
+        var notesDirectoryInode: UInt64?
     }
     private let url: URL
     public private(set) var notesDirectory: URL
@@ -45,7 +56,9 @@ public actor StateRepository {
     public private(set) var foundSavedIndex = false
     private var hasLoaded = false
     private var expectsNotesDirectory = false
-    /// A save found the notes folder missing. Until one works, a file that isn't back yet doesn't mean a deleted note.
+    /// The notes folder that the last load, save, or restore read or made.
+    private var notesDirectoryIdentity: FolderIdentity?
+    /// The notes folder went missing or was replaced. Until a save works, a missing file doesn't mean a deleted note.
     private var notesDirectoryWentMissing = false
     private var requiresRecovery = false
     private var isClosed = false
@@ -55,6 +68,8 @@ public actor StateRepository {
     private var retainedNotes: [UUID: Note] = [:]
     private var unacknowledgedAdoptions: [UUID: SourceAdoption] = [:]
     private var deletionBaselines: [UUID: Data] = [:]
+    /// What files held before the notes folder went missing, for notes changed or deleted until it was back.
+    private var staleSources: [UUID: Data] = [:]
     private var migrationSource: Data?
     private var migrationIDs = Set<UUID>()
     private var migrationBackup: URL?
@@ -74,44 +89,48 @@ public actor StateRepository {
 
     public func load() async throws -> AppState { try loadState() }
 
-    private func loadState() throws -> AppState {
+    /// The state an index holds, whether it is the old one with the text inside, and its notes folder's inode.
+    private func readIndex(_ data: Data) throws -> (state: AppState, legacy: Bool, inode: UInt64?) {
+        struct Version: Decodable { var schemaVersion: Int }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        switch try decoder.decode(Version.self, from: data).schemaVersion {
+        case 1:
+            let state = try decoder.decode(AppState.self, from: data)
+            migrationSource = data
+            migrationIDs = Set(state.notes.map(\.id))
+            return (state, true, nil)
+        case 2:
+            struct Inner: Decodable {
+                struct Metadata: Decodable { var schemaVersion: Int }
+                var metadata: Metadata
+            }
+            if try decoder.decode(Inner.self, from: data).metadata.schemaVersion == 1 { schema1Source = data }
+            let diskState = try decoder.decode(DiskState.self, from: data)
+            let directoryName = diskState.notesDirectoryName ?? "notes"
+            guard Self.validDirectoryName(directoryName) else { throw StateError.corrupt }
+            notesDirectory = url.deletingLastPathComponent().appendingPathComponent(directoryName, isDirectory: true)
+            let state = diskState.metadata
+            guard state.schemaVersion == AppState.currentVersion else {
+                throw StateError.unsupportedVersion(state.schemaVersion)
+            }
+            guard state.notes.allSatisfy({ $0.markdown.isEmpty }) else { throw StateError.corrupt }
+            return (state, false, diskState.notesDirectoryInode)
+        case let version: throw StateError.unsupportedVersion(version)
+        }
+    }
+
+    private func loadState(withoutMissingNotes: Bool = false) throws -> AppState {
         guard !requiresRecovery else { throw StateError.recoveryRequired }
         do {
             let data = try LiveNoteIO.read(url, maximumBytes: LiveNoteIO.maximumIndexBytes)
             foundSavedIndex = data != nil
-            var state = AppState()
-            var legacy = false
-            if let data {
-                struct Version: Decodable { var schemaVersion: Int }
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                switch try decoder.decode(Version.self, from: data).schemaVersion {
-                case 1:
-                    state = try decoder.decode(AppState.self, from: data)
-                    legacy = true
-                    migrationSource = data
-                    migrationIDs = Set(state.notes.map(\.id))
-                case 2:
-                    struct Inner: Decodable {
-                        struct Metadata: Decodable { var schemaVersion: Int }
-                        var metadata: Metadata
-                    }
-                    if try decoder.decode(Inner.self, from: data).metadata.schemaVersion == 1 { schema1Source = data }
-                    let diskState = try decoder.decode(DiskState.self, from: data)
-                    let directoryName = diskState.notesDirectoryName ?? "notes"
-                    guard Self.validDirectoryName(directoryName) else { throw StateError.corrupt }
-                    notesDirectory = url.deletingLastPathComponent().appendingPathComponent(
-                        directoryName, isDirectory: true)
-                    state = diskState.metadata
-                    guard state.schemaVersion == AppState.currentVersion else {
-                        throw StateError.unsupportedVersion(state.schemaVersion)
-                    }
-                    guard state.notes.allSatisfy({ $0.markdown.isEmpty }) else { throw StateError.corrupt }
-                case let version: throw StateError.unsupportedVersion(version)
-                }
-            }
+            let (index, legacy, savedInode) = try data.map(readIndex) ?? (AppState(), false, nil)
+            var state = index
+            let identity = FolderIdentity(at: notesDirectory)
             let directoryExists = try LiveNoteIO.exists(notesDirectory)
-            if data != nil && !legacy && !directoryExists { throw StateError.unreadable }
+            if data != nil && !legacy && !directoryExists && !withoutMissingNotes { throw StateError.notesMissing }
+            let wasReplaced = savedInode != nil && savedInode != identity?.inode
             let files = try LiveNoteIO.files(in: notesDirectory)
             var loaded: [Note] = []
             var seen = Set<UUID>()
@@ -148,6 +167,8 @@ public actor StateRepository {
                 } else if note.secure != nil {
                     // A secure note's file is always empty, so a missing one is written again.
                     note.markdown = ""
+                } else if wasReplaced && !withoutMissingNotes {
+                    throw StateError.notesMissing
                 } else {
                     continue
                 }
@@ -167,7 +188,9 @@ public actor StateRepository {
             locations = files
             lastState = state
             expectsNotesDirectory = try LiveNoteIO.exists(notesDirectory)
+            notesDirectoryIdentity = identity
             notesDirectoryWentMissing = false
+            staleSources = [:]
             hasLoaded = true
             noteFiles.replace(with: signatures)
             return state
@@ -222,13 +245,15 @@ public actor StateRepository {
         guard incomingIDs.count == incoming.notes.count else { throw StateError.corrupt }
         for id in incomingIDs { pendingRetained.removeValue(forKey: id) }
         for id in deletedNoteIDs { pendingRetained.removeValue(forKey: id) }
-        let removedIDs = Set(baselineNotes.keys).subtracting(incomingIDs).subtracting(pendingRetained.keys)
+        var removedIDs = Set(baselineNotes.keys).subtracting(incomingIDs).subtracting(pendingRetained.keys)
             .union(deletedNoteIDs)
         for id in removedIDs { pendingAdoptions.removeValue(forKey: id) }
         var candidates = incoming.notes.filter { !deletedNoteIDs.contains($0.id) }
         candidates.append(contentsOf: pendingRetained.values.sorted { $0.id.uuidString < $1.id.uuidString })
         let currentFiles: [UUID: URL]
         var diskData: [UUID: Data] = [:]
+        var pendingStale = staleSources
+        var identity = FolderIdentity(at: notesDirectory)
         do {
             let directoryExists = try LiveNoteIO.exists(notesDirectory)
             if expectsNotesDirectory && !directoryExists {
@@ -244,6 +269,12 @@ public actor StateRepository {
                     signatures[file.lastPathComponent] = read.signature
                 }
             }
+            // Replaced since the last save, or during these reads.
+            if expectsNotesDirectory,
+                identity != notesDirectoryIdentity || identity != FolderIdentity(at: notesDirectory)
+            {
+                notesDirectoryWentMissing = true
+            }
         } catch {
             // Nothing is written yet, so the next save may succeed once the folder is right again.
             throw (error as? StateError) ?? StateError.unreadable
@@ -252,6 +283,12 @@ public actor StateRepository {
         for id in currentFiles.keys.sorted(by: { $0.uuidString < $1.uuidString })
         where !candidateIDs.contains(id) && !removedIDs.contains(id) {
             guard let data = diskData[id] else { continue }
+            // The old file of a note deleted while the folder was away came back.
+            if pendingStale[id] == data {
+                pendingStale[id] = nil
+                removedIDs.insert(id)
+                continue
+            }
             let note = Note(id: id, markdown: try LiveNoteIO.source(data))
             candidates.append(note)
             pendingRetained[id] = note
@@ -289,6 +326,9 @@ public actor StateRepository {
             let baseline = baselines[note.id] ?? pendingDeletions[note.id]
             var disk = diskData[note.id]
             if disk == nil, migrationSource != nil, migrationIDs.contains(note.id) { disk = baseline }
+            // The file the note had before the folder went missing came back over its newer text.
+            let isStale = disk != nil && disk == pendingStale[note.id]
+            if isStale { pendingStale[note.id] = nil }
             if let baseline {
                 // A secure note's file is always empty, so a missing one is written again, as on load.
                 if disk == nil, note.secure == nil, !notesDirectoryWentMissing {
@@ -301,9 +341,9 @@ public actor StateRepository {
                     }
                     // The external file was deleted while this note had unsaved edits. Keep those edits.
                     conflictIDs.append(note.id)
-                } else if disk != baseline, let disk {
+                } else if disk != baseline, let disk, !(isStale && note.secure != nil) {
                     // Text another app wrote into a secure note's file is kept as a plain note of its own.
-                    if local == baseline, note.secure == nil {
+                    if local == baseline, note.secure == nil, !isStale {
                         note.markdown = try LiveNoteIO.source(disk)
                         note.updatedAt = now
                         let caller = priorAdoption?.caller == originalLocal ? priorAdoption!.caller : originalLocal
@@ -339,6 +379,21 @@ public actor StateRepository {
             merged.append(note)
         }
         for id in pendingDeletions.keys where !incomingIDs.contains(id) { pendingDeletions.removeValue(forKey: id) }
+        if notesDirectoryWentMissing {
+            let changed = merged.filter { baselines[$0.id] != Data($0.markdown.utf8) }.map(\.id)
+            for id in removedIDs.union(changed) where diskData[id] == nil { pendingStale[id] = baselines[id] }
+        }
+        do {
+            try LiveNoteIO.ensureDirectory(url.deletingLastPathComponent())
+            try LiveNoteIO.ensureDirectory(notesDirectory)
+        } catch { throw StateError.unwritable }
+        let folder = FolderIdentity(at: notesDirectory)
+        // Files read before the folder was replaced aren't in this one.
+        guard identity == nil || identity == folder else {
+            notesDirectoryWentMissing = true
+            throw StateError.unreadable
+        }
+        identity = folder
         result.notes = merged
         var metadata = result
         for index in metadata.notes.indices { metadata.notes[index].markdown = "" }
@@ -348,15 +403,15 @@ public actor StateRepository {
             encoder.dateEncodingStrategy = .iso8601
             encoder.outputFormatting = [.sortedKeys]
             indexData = try encoder.encode(
-                DiskState(metadata: metadata, notesDirectoryName: notesDirectory.lastPathComponent))
+                DiskState(
+                    metadata: metadata, notesDirectoryName: notesDirectory.lastPathComponent,
+                    notesDirectoryInode: identity?.inode))
             guard indexData.count <= LiveNoteIO.maximumIndexBytes else { throw StateError.unwritable }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             _ = try decoder.decode(DiskState.self, from: indexData)
         } catch { throw StateError.unwritable }
         do {
-            try LiveNoteIO.ensureDirectory(url.deletingLastPathComponent())
-            try LiveNoteIO.ensureDirectory(notesDirectory)
             if let migrationSource, migrationBackup == nil {
                 let backup = url.appendingPathExtension("v1-\(UUID().uuidString).backup")
                 try LiveNoteIO.write(migrationSource, to: backup, replace: false)
@@ -400,11 +455,13 @@ public actor StateRepository {
         retainedNotes = pendingRetained
         unacknowledgedAdoptions = pendingAdoptions
         deletionBaselines = pendingDeletions
+        staleSources = pendingStale
         migrationSource = nil
         migrationIDs = []
         schema1Source = nil
         lastState = result
         expectsNotesDirectory = true
+        notesDirectoryIdentity = identity
         notesDirectoryWentMissing = false
         return LiveSaveResult(state: result, conflictNoteIDs: conflictIDs, externallyDeletedIDs: externallyDeletedIDs)
     }
@@ -435,20 +492,25 @@ public actor StateRepository {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]
         let data: Data
+        var committed = false
+        var identity: FolderIdentity?
+        defer { if !committed { try? FileManager.default.removeItem(at: newDirectory) } }
         do {
             try state.appearance.validated()
-            data = try encoder.encode(DiskState(metadata: metadata, notesDirectoryName: newDirectory.lastPathComponent))
+            try LiveNoteIO.ensureDirectory(url.deletingLastPathComponent())
+            try LiveNoteIO.ensureDirectory(newDirectory)
+            identity = FolderIdentity(at: newDirectory)
+            data = try encoder.encode(
+                DiskState(
+                    metadata: metadata, notesDirectoryName: newDirectory.lastPathComponent,
+                    notesDirectoryInode: identity?.inode))
             guard data.count <= LiveNoteIO.maximumIndexBytes else { throw StateError.unwritable }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             _ = try decoder.decode(DiskState.self, from: data)
         } catch { throw StateError.unwritable }
-        var committed = false
         var signatures: [String: FileSignature] = [:]
-        defer { if !committed { try? FileManager.default.removeItem(at: newDirectory) } }
         do {
-            try LiveNoteIO.ensureDirectory(url.deletingLastPathComponent())
-            try LiveNoteIO.ensureDirectory(newDirectory)
             for note in state.notes {
                 let file = newDirectory.appendingPathComponent("\(note.id.uuidString).md")
                 try LiveNoteIO.write(Data(note.markdown.utf8), to: file, replace: false) {
@@ -465,6 +527,7 @@ public actor StateRepository {
         notesDirectory = newDirectory
         noteFiles.replace(with: signatures)
         expectsNotesDirectory = true
+        notesDirectoryIdentity = identity
         notesDirectoryWentMissing = false
         baselines = Dictionary(uniqueKeysWithValues: state.notes.map { ($0.id, Data($0.markdown.utf8)) })
         baselineNotes = Dictionary(uniqueKeysWithValues: state.notes.map { ($0.id, $0) })
@@ -475,6 +538,7 @@ public actor StateRepository {
         retainedNotes = [:]
         unacknowledgedAdoptions = [:]
         deletionBaselines = [:]
+        staleSources = [:]
         migrationSource = nil
         migrationIDs = []
         migrationBackup = nil
@@ -487,8 +551,10 @@ public actor StateRepository {
         return LiveSaveResult(state: state)
     }
 
-    /// Explicit recovery preserves both the index and managed Markdown directory before starting fresh.
-    @discardableResult public func recoverByBackingUp() async throws -> URL? {
+    /// Explicit recovery. An index that reads is copied to a backup and keeps its settings, its secure notes, and
+    /// each note whose file reads. Otherwise the index and the notes folder move to backups before starting fresh.
+    @discardableResult public func recoverByBackingUp() async throws -> StateRecovery {
+        if let recovery = recoverReadableIndex() { return recovery }
         let suffix = "backup-\(UUID().uuidString)"
         var backup: URL?
         var movedIndex = false
@@ -515,6 +581,7 @@ public actor StateRepository {
         retainedNotes = [:]
         unacknowledgedAdoptions = [:]
         deletionBaselines = [:]
+        staleSources = [:]
         migrationSource = nil
         migrationIDs = []
         migrationBackup = nil
@@ -522,7 +589,40 @@ public actor StateRepository {
         schema1Backup = nil
         lastState = AppState()
         expectsNotesDirectory = false
+        notesDirectoryIdentity = nil
         notesDirectoryWentMissing = false
-        return backup
+        return StateRecovery(backup: backup)
+    }
+
+    /// Opens what the index and the notes folder still hold, or nil when the index can't be read.
+    private func recoverReadableIndex() -> StateRecovery? {
+        let suffix = "backup-\(UUID().uuidString)"
+        do {
+            guard let data = try LiveNoteIO.read(url, maximumBytes: LiveNoteIO.maximumIndexBytes) else { return nil }
+            _ = try readIndex(data)
+            let backup = url.appendingPathExtension(suffix)
+            try LiveNoteIO.write(data, to: backup, replace: false)
+            try setAsideUnreadableFiles(suffix)
+            requiresRecovery = false
+            return StateRecovery(backup: backup, state: try loadState(withoutMissingNotes: true))
+        } catch {
+            requiresRecovery = true
+            return nil
+        }
+    }
+
+    /// Moves note files that can't be read, or a folder that can't be listed, beside the notes folder.
+    private func setAsideUnreadableFiles(_ suffix: String) throws {
+        guard try LiveNoteIO.exists(notesDirectory) else { return }
+        let aside = notesDirectory.appendingPathExtension(suffix)
+        guard let files = try? LiveNoteIO.files(in: notesDirectory) else {
+            return try FileManager.default.moveItem(at: notesDirectory, to: aside)
+        }
+        for file in files.values {
+            let data = try? LiveNoteIO.read(file, maximumBytes: MarkdownTransfer.maximumNoteByteCount)
+            if let data, (try? LiveNoteIO.source(data)) != nil { continue }
+            try LiveNoteIO.ensureDirectory(aside)
+            try FileManager.default.moveItem(at: file, to: aside.appendingPathComponent(file.lastPathComponent))
+        }
     }
 }

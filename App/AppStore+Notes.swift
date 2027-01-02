@@ -25,6 +25,7 @@ extension AppStore {
     @discardableResult func addSecureNote(
         title: String, secret: String, expiry: SecureNoteExpiry, expiresAt: Date? = nil
     ) -> UUID? {
+        guard canKeepSecrets() else { return nil }
         let now = Date.now
         let expires = expiresAt ?? expiry.expiry(from: now)
         let note = Note(secure: SecureNote(title: title, expiresAt: expires), createdAt: now, updatedAt: now)
@@ -41,10 +42,16 @@ extension AppStore {
         return note.id
     }
 
+    /// Whether the name of the profile's secrets can be saved; until a recovery it can't.
+    private func canKeepSecrets() -> Bool {
+        if storageNeedsRecovery { noteFileMessage = "Recover the saved data before keeping text in the Keychain." }
+        return !storageNeedsRecovery
+    }
+
     /// Makes a note secure: its text becomes the secret, saved to the Keychain before the note changes, so a failed
     /// write leaves the note as it was. The note's file is emptied on the next save.
     @discardableResult func makeSecure(_ id: UUID, title: String, expiry: SecureNoteExpiry) -> Bool {
-        guard let note = note(id), note.secure == nil, !note.markdown.isEmpty else { return false }
+        guard let note = note(id), note.secure == nil, !note.markdown.isEmpty, canKeepSecrets() else { return false }
         if base.secretScope == nil { base.secretScope = UUID() }
         do { try secrets.setSecret(note.markdown, for: id) } catch {
             noteFileMessage = "The note couldn’t be saved to the Keychain, so it stays as it was."

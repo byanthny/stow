@@ -379,7 +379,7 @@ struct BoardView: View {
     private func confirmRecovery() {
         let choice = StowAlert.run(
             "Back up saved data and start recovery?",
-            "The existing file will be kept beside state.json as a backup. Notes currently in memory will be saved as the new state.",
+            "Stow keeps a backup of state.json and of any note files it can’t read. Then it opens the notes and settings it can read, or starts fresh, and adds the notes you’ve written since.",
             buttons: ["Back up and recover", "Cancel"])
         if choice == 0 { Task { await store.recoverState() } }
     }

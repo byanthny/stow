@@ -180,8 +180,8 @@ final class StateRepositoryTests: XCTestCase {
         } catch { XCTAssertEqual(error as? StateError, .recoveryRequired) }
         XCTAssertEqual(try Data(contentsOf: url), corrupt)
         let backup = try await repository.recoverByBackingUp()
-        XCTAssertNotNil(backup)
-        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(backup)), corrupt)
+        XCTAssertNil(backup.state)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(backup.backup)), corrupt)
         try await repository.save(state("recovered"))
         let recovered = try await repository.load()
         XCTAssertEqual(recovered, state("recovered"))

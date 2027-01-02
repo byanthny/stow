@@ -155,6 +155,66 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertEqual(store.secret(of: id), .found("kept"))
     }
 
+    func testTheLastSaveTakesTheTextOfANoteMadePlainOutOfTheKeychain() async throws {
+        for quits in [true, false] {
+            let directory = try makeDirectory()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let secrets = InMemorySecretStore()
+            let store = AppStore(
+                stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+            await store.start()
+            let id = try XCTUnwrap(store.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+            var saved = await store.flush()
+            XCTAssertTrue(saved)
+            let plain = Task { await store.makePlain(id) }
+            while store.note(id)?.secure != nil { await Task.yield() }
+            if quits {
+                saved = await store.terminationSave().value
+                store.stop()
+            } else {
+                store.stop()
+                saved = await store.saveAndClose()
+            }
+            XCTAssertTrue(saved)
+            _ = await plain.value
+            XCTAssertTrue(secrets.ids.isEmpty)
+            let loaded = try await StateRepository(url: directory.appendingPathComponent("state.json")).load()
+            XCTAssertEqual(loaded.notes.map(\.markdown), ["kept"])
+        }
+    }
+
+    func testRecoveryWithoutTheNotesFolderKeepsSecureNotesTextAndNotesWrittenSince() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("state.json")
+        let secrets = InMemorySecretStore()
+        let first = AppStore(stateURL: url, accessoryProviders: [], secrets: secrets)
+        await first.start()
+        first.secureNotesEnabled = true
+        let secure = try XCTUnwrap(first.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        _ = first.addNote("Synthetic note")
+        first.stop()
+        let saved = await first.saveAndClose()
+        XCTAssertTrue(saved)
+        let notes = directory.appendingPathComponent("notes")
+        try FileManager.default.moveItem(at: notes, to: directory.appendingPathComponent("elsewhere"))
+
+        let store = AppStore(stateURL: url, accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        XCTAssertTrue(store.storageNeedsRecovery)
+        XCTAssertNil(store.addSecureNote(title: "Too early", secret: "x", expiry: .never))
+        let written = store.addNote("Written since")
+        await store.recoverState()
+        XCTAssertFalse(store.storageNeedsRecovery)
+        XCTAssertNil(store.saveError)
+        XCTAssertEqual(Set(store.notes.map(\.id)), [secure, written])
+        XCTAssertTrue(store.secureNotesEnabled, "Settings stay")
+        XCTAssertEqual(store.secret(of: secure), .found("kept"))
+        let loaded = try await StateRepository(url: url).load()
+        XCTAssertEqual(Set(loaded.notes.map(\.id)), [secure, written])
+    }
+
     func testAFailedKeychainWriteLeavesTheNoteAsItWas() async throws {
         struct Refusing: SecretStore {
             struct Refused: Error {}

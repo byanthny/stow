@@ -145,6 +145,7 @@ extension AppStore {
         saveTask?.cancel()
         let snapshot = self.snapshot()
         let deletions = deletedNoteIDs
+        let (madePlain, secrets) = (madePlainIDs, secrets)
         let writer = repository
         let reopening = reopenTask
         // An empty state saved before the profile loads would delete its notes.
@@ -155,6 +156,7 @@ extension AppStore {
             await reopening?.value
             do {
                 try await writer.saveAndClose(snapshot, deletedNoteIDs: deletions)
+                for id in madePlain { try? secrets.removeSecret(for: id) }
                 return true
             } catch { return false }
         }
@@ -192,6 +194,7 @@ extension AppStore {
         guard isStopped, isLoaded, !storageNeedsRecovery, !isRestoringBackup else { return false }
         do {
             try await repository.saveAndClose(snapshot(), deletedNoteIDs: deletedNoteIDs)
+            removeSecretsOfPlainNotes()
             return true
         } catch { return false }
     }
@@ -204,7 +207,7 @@ extension AppStore {
         return snapshot()
     }
 
-    /// Backs up unreadable saved data and starts fresh. A closing profile waits for it to finish.
+    /// Backs up unreadable saved data, then opens what can be read or starts fresh. A closing profile waits for it to finish.
     func recoverState() async {
         guard !isStopped, recoveryTask == nil else { return }
         let recovery = Task { await recover() }
@@ -216,11 +219,27 @@ extension AppStore {
     private func recover() async {
         guard !isStopped else { return }
         do {
-            try await repository.recoverByBackingUp()
+            let readable = try await repository.recoverByBackingUp().state
+            if let readable { adoptRecovered(readable) }
             storageNeedsRecovery = false
             _ = await flush()
             await watchNotesFolder()
+            guard readable != nil else { return }
+            configureGitHub()
+            onRestoreWindows?()
         } catch { saveError = "Recovery could not create a backup. The original files are unchanged." }
+    }
+
+    /// Shows what a recovery read, with the notes written since. A store stopped meanwhile needs it for its final save.
+    private func adoptRecovered(_ state: AppState) {
+        let written = notes
+        notes = []
+        adopt(state)
+        notes.append(contentsOf: written)
+        if isArrival { base = base.preparedForArrival(keepingSecretScope: arrivalKeepsSecrets) }
+        offersGitHubSetup = false
+        theme.apply(base.appearance)
+        if !base.boardLayout.notesStartCollapsed { expandedNoteIDs = Set(notes.map(\.id)) }
     }
 
     /// Replaces the profile's notes and settings with a backup. A closing profile waits for it to finish.
