@@ -13,7 +13,10 @@
                 isHeld(StateLock.acquire(named: StateLock.instanceFilename, in: directory))
                 && isHeld(StateLock.acquire(forStateAt: store.stateURL))
             try? await Task.sleep(for: .milliseconds(500))
-            // README captures use this same fresh synthetic state, before any acceptance mutations.
+            // README captures, before any acceptance mutations. Both board pictures have one size, to fit every section.
+            let frame = board.frame
+            board.setFrame(
+                NSRect(x: frame.minX, y: frame.maxY - 800, width: frame.width, height: 800), display: true)
             store.toggleSection(BoardLayout.Section.waiting.rawValue)
             try? await Task.sleep(for: .milliseconds(250))
             capture(board.contentView, to: directory.appendingPathComponent("board.png"))
@@ -29,6 +32,7 @@
             capture(settings?.contentView, to: directory.appendingPathComponent("appearance.png"))
             settings?.close()
             await capturePanels(to: directory.appendingPathComponent("panels.png"))
+            board.setFrame(frame, display: true)
             store.toggleSection(BoardLayout.Section.waiting.rawValue)
             let noteID = store.addNote("# Smoke note\n\n- **bold**\n- `code`\n\n[link](https://example.com)")
             store.editNote(noteID, markdown: "# Last keystroke\n\n**Saved before quit.**")
@@ -93,21 +97,13 @@
 
         /// The board with module panels, while Waiting is folded. Puts back every switch it turns.
         private func capturePanels(to url: URL) async {
-            let frame = board.frame
-            let linkedNote = store.notes.first { $0.link != nil }?.id
             let folded = [BoardLayout.Section.notes.rawValue, SyntheticModule.sectionID]
             store.setShowsModulePanels(true)
             store.setModule(SyntheticModule.id, on: true)
             await store.refreshModule(SyntheticModule.id)
             folded.forEach(store.toggleSection)
-            linkedNote.map(store.toggleNoteExpanded)
-            // Tall enough to show every section.
-            board.setFrame(
-                NSRect(x: frame.minX, y: frame.maxY - 900, width: frame.width, height: 900), display: true)
             try? await Task.sleep(for: .milliseconds(500))
             capture(board.contentView, to: url)
-            board.setFrame(frame, display: true)
-            linkedNote.map(store.toggleNoteExpanded)
             folded.forEach(store.toggleSection)
             store.setModule(SyntheticModule.id, on: false)
             store.setShowsModulePanels(false)
