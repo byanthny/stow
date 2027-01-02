@@ -74,9 +74,13 @@ struct SettingsToggle: View, Equatable {
         let _ = clicks
         // The checkbox carries the label for VoiceOver; the visible title is a click target only.
         SettingsRow(title, hint: hint, readsTitle: false) {
-            let toggle = Toggle(title, isOn: Binding(get: { isOn }, set: { change(to: $0) })).labelsHidden()
-                .accessibilityIdentifier(identifier)
-            if isSwitch { toggle.toggleStyle(.switch).controlSize(.small) } else { toggle.toggleStyle(.checkbox) }
+            if isSwitch {
+                SettingsSwitch(title: title, identifier: identifier, isOn: isOn, clicks: clicks, set: change)
+                    .controlSize(.small).fixedSize()
+            } else {
+                Toggle(title, isOn: Binding(get: { isOn }, set: { change(to: $0) })).labelsHidden()
+                    .accessibilityIdentifier(identifier).toggleStyle(.checkbox)
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture { if isEnabled { change(to: !isOn) } }
@@ -85,6 +89,39 @@ struct SettingsToggle: View, Equatable {
     private func change(to value: Bool) {
         clicks += 1
         set(value)
+    }
+}
+
+/// A switch named by its row. SwiftUI's own, with its label hidden, leaves assistive apps a second, unnamed one.
+private struct SettingsSwitch: NSViewRepresentable {
+    let title: String
+    let identifier: String
+    let isOn: Bool
+    /// Updates the switch after every click, so one whose change was refused goes back.
+    let clicks: Int
+    let set: @MainActor (Bool) -> Void
+
+    @MainActor final class Coordinator: NSObject {
+        var set: @MainActor (Bool) -> Void
+        init(set: @escaping @MainActor (Bool) -> Void) { self.set = set }
+        @objc func change(_ sender: NSSwitch) { set(sender.state == .on) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(set: set) }
+
+    func makeNSView(context: Context) -> NSSwitch {
+        let control = NSSwitch()
+        control.target = context.coordinator
+        control.action = #selector(Coordinator.change)
+        return control
+    }
+
+    func updateNSView(_ control: NSSwitch, context: Context) {
+        context.coordinator.set = set
+        control.state = isOn ? .on : .off
+        control.isEnabled = context.environment.isEnabled
+        control.setAccessibilityLabel(title)
+        control.setAccessibilityIdentifier(identifier)
     }
 }
 
