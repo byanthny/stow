@@ -2,7 +2,7 @@
 
 An accessory adds a small value to the board or a note. To add cards to the board, build a [module](modules.md) instead. Both are Swift code compiled into the app.
 
-Accessories provide small display values for `boardAccessory` and `noteAccessory` slots. They are optional and independent of notes or GitHub. The bundled provider, `org.stow.sample`, is off until you turn on **Sample accessory** under Settings → **Modules**, or add it from a note’s actions menu.
+Accessories provide small display values for `boardAccessory` and `noteAccessory` slots. They are optional and independent of notes or GitHub. The bundled provider, `org.stow.sample`, is off until you turn on **Sample board accessory** under Settings → **Modules**, or add it from a note’s actions menu.
 
 ## Contract
 

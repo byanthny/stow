@@ -1,6 +1,6 @@
 # Profiles and organization views
 
-Design approved by the owner on 2026-11-03, after a final security, privacy, and cost pass. It replaces the earlier proposal. It is implemented and not yet released; the [implementation plan](profiles-plan.md) records the work. Calls made during the design, rather than by the owner, are marked *(call)* so they are easy to revisit.
+Design approved by the owner on 2026-11-03, after a final security, privacy, and cost pass. It replaces the earlier proposal. Profiles were released in 0.2.0; the [implementation plan](profiles-plan.md) records the work. Calls made during the design, rather than by the owner, are marked *(call)* so they are easy to revisit.
 
 ## Why
 
@@ -126,7 +126,7 @@ All of this section is an *(owner request)*.
 - A per-profile setting, off by default, keeps only the selected owners' pull requests on disk, plus pins *(call)*. With it on, the profile's files and backups leave out other owners' cards, the organization filter shows counts for other owners only from the latest refresh, and adding an owner refreshes at once.
 - Pinned cards stay visible whatever the selection, because pinning is an explicit choice made in that profile *(call)*.
 - An owner that disappears, for example after an organization rename, stays in the selection with a count of zero until the user removes it.
-- Board layout gains **Group by organization**, off by default, and **Organization order**, A to Z by default or most cards first. With grouping on, each pull-request section shows organization subheadings with counts. Cards keep their existing order within each owner, and Show more still counts cards per section *(call)*.
+- Board layout gains **Group pull requests by**, set to Nothing by default, and **Organization order**, A to Z by default or most cards first. Grouped by organization, each pull-request section shows organization subheadings with counts. Cards keep their existing order within each owner, and Show more still counts cards per section *(call)*.
 
 ## Notes and owner filters
 
