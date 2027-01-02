@@ -533,7 +533,8 @@ final class ProfileManager {
         return .opened
     }
 
-    /// The profile as the folders show it now, or nil when it is gone. Throws when a folder other than the data folder can't be read.
+    /// The profile as the folders show it now, or nil when it's gone or can't be read. Throws when the data folder can't be
+    /// read, except for its own profile.
     private func confirmed(_ entry: ProfileEntry) async throws -> ProfileEntry? {
         let snapshot: ProfileCatalogSnapshot
         do {

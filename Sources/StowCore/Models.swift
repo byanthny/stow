@@ -275,7 +275,7 @@ public struct OwnerSelection: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case owners }
 
-    /// Skips entries that can't be an owner name and keeps the rest, so damage never widens the selection.
+    /// Skips entries that can't be an owner name and keeps the rest. With none left, every owner is selected.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let entries = try container.decodeIfPresent([Entry].self, forKey: .owners) ?? []

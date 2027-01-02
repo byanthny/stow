@@ -247,7 +247,7 @@ public actor ProfileCatalog {
             backup.path.withCString { Darwin.rename(source, $0) }
         }
         guard moved == 0 else { throw ProfileError.unwritable }
-        // No profile counts as seen, so each opens with GitHub and accessories off.
+        // No profile outside the data folder counts as seen, so each opens with GitHub and accessories off.
         var index = ProfileIndex()
         index.order = snapshot.profiles.map(\.id)
         do {
