@@ -191,6 +191,7 @@ struct BoardView: View {
         case .cards(let section): cardSection(section, notes: notes.underCards)
         case .window(let moduleID):
             ModuleWindowLauncher(store: store, moduleID: moduleID)
+                .environment(\.stowTheme, theme.on(colors(of: moduleID)))
                 .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 14)
         }
     }
@@ -330,9 +331,10 @@ struct BoardView: View {
     ) -> some View {
         let isCollapsed = store.sectionIsCollapsed(id)
         let layout = store.base.boardLayout
-        // A module's own window already tells it apart.
+        // A module's own window already tells it apart, so only its cards keep their color there.
         let marked = module == nil ? moduleID : nil
-        let panel = marked.flatMap { layout.showsModulePanels ? AppStore.moduleIDs.firstIndex(of: $0) : nil }
+        let cardColors = moduleID.flatMap(colors)
+        let panel = marked == nil ? nil : cardColors
         let isNotes = id == BoardLayout.Section.notes.rawValue
         let symbol = layout.showsModuleIcons ? marked.map(store.symbol) ?? (isNotes ? "note.text" : nil) : nil
         return Section {
@@ -340,11 +342,13 @@ struct BoardView: View {
                 if isCollapsed {
                     summary()
                 } else {
-                    content()
+                    content().environment(\.stowTheme, theme.on(cardColors))
                 }
             }
+            // A short summary or an empty section fills its panel's width too.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, panel == nil ? 18 : 9)
-            .background { if let panel { PanelPart(index: panel, isTop: false) } }
+            .background { if let panel { PanelPart(panel: panel, isTop: false) } }
             .padding(.bottom, panel == nil ? 0 : 9)
             .animation(motion, value: animatesOn)
         } header: {
@@ -354,10 +358,15 @@ struct BoardView: View {
                 popOut: marked.map { id in { store.openModuleWindow(id) } }, needsAttention: needsAttention
             ) { store.toggleSection(id) }
             .padding(.horizontal, 14).padding(.vertical, 4)
-            .background { if let panel { PanelPart(index: panel, isTop: true) } }
+            .background { if let panel { PanelPart(panel: panel, isTop: true) } }
             // A pinned header covers cards scrolling beneath it, even on a translucent board.
             .background { Rectangle().fill(.ultraThinMaterial).overlay(.stowBackground) }
         }
+    }
+
+    /// A module's panel and card colors, while Settings → Modules → Panels behind modules is on.
+    private func colors(of moduleID: String) -> ModulePanel? {
+        store.base.boardLayout.showsModulePanels ? theme.panel(of: moduleID) : nil
     }
 
     /// New secure note…, from the lock beside the Notes composer.
@@ -389,21 +398,22 @@ extension BoardLayout.Section {
 
 /// Half of the panel behind a module's section: its header has the top corners, its content the bottom ones.
 private struct PanelPart: View {
-    let index: Int
+    let panel: ModulePanel
     let isTop: Bool
     @Environment(\.stowTheme) private var theme
 
     var body: some View {
         let radius: CGFloat = 11
-        let panel = theme.panel(at: index)
         // The corners and edge of the other half are drawn past the end and cut off.
-        RoundedRectangle(cornerRadius: radius).fill(panel.fill)
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(panel.edge) }
+        RoundedRectangle(cornerRadius: radius).fill(color(panel.fill))
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(color(panel.edge)) }
             .padding(isTop ? .bottom : .top, -radius - 1)
             .clipped()
             .padding(.horizontal, 7)
             .accessibilityHidden(true)
     }
+
+    private func color(_ hex: String) -> Color { Color(stowHex: hex).opacity(theme.effectiveBackgroundOpacity) }
 }
 
 private struct BoardSectionHeader: View {
@@ -412,7 +422,7 @@ private struct BoardSectionHeader: View {
     /// Words after the count, such as how many notes an owner filter hides.
     var detail: String?
     let isCollapsed: Bool
-    /// The module's icon, while Settings → Board → Module icons is on.
+    /// The module's icon, while Settings → Modules → Module icons is on.
     var symbol: String?
     /// The name of the module that fills the section.
     var source: String?

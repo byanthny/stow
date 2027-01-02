@@ -101,10 +101,10 @@ final class SettingsTests: XCTestCase {
             let found = catalog.sections(matching: SettingsQuery(word)).flatMap(\.entries).map(\.id)
             XCTAssertTrue(found.contains(id), "\(word) finds \(found)")
         }
-        let board = try XCTUnwrap(catalog.usableSections.first { $0.page == .board })
+        let modules = try XCTUnwrap(catalog.usableSections.first { $0.page == .modules })
         XCTAssertEqual(
-            board.entries.map(\.id),
-            ["board.showsTitle", "board.visibleCards", "board.showsModulePanels", "board.showsModuleIcons"])
+            modules.entries.map(\.id), ["board.showsModulePanels", "board.showsModuleIcons"],
+            "They come before the modules")
         XCTAssertFalse(store.base.boardLayout.showsModulePanels || store.base.boardLayout.showsModuleIcons)
     }
 

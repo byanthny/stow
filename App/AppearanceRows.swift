@@ -129,6 +129,7 @@ private struct ThemePresetMenu: View {
         var updated = store.base.appearance
         updated.name = preset.name
         updated.colors = preset.colors
+        updated.moduleColors = preset.moduleColors
         updated.colorScheme = preset.colorScheme
         store.applyAppearance(updated)
     }

@@ -15,7 +15,7 @@ A module that's off does nothing and shows nothing. It keeps its settings for wh
 
 ### Tell modules apart
 
-- **Panels behind modules**, under Settings → **Board**, puts each module's sections on a faint background of its own. The color comes from your theme and keeps text readable.
+- **Panels behind modules**, at the top of Settings → **Modules**, puts each module's sections on a background of its own, with its cards and their notes to match. The colors start out faint, mixed from your theme so that text stays readable. Pick a panel and a card color for each module under the switch, or click **Reset** to go back. They're part of your theme, so [configs](appearance.md#settings) and exports carry them.
 - **Module icons**, in the same place, puts a small icon beside each section's name.
 - **A window of its own**: point at a section's name and click the arrow at its end, or right-click the name. All of that module's sections move to one window, and a one-line summary stays on the board. Click the line to bring the window forward. Close the window, or right-click the line, to put the module back.
 

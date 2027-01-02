@@ -50,13 +50,20 @@ struct StowTheme: Equatable, Sendable {
         return Color(stowHex: mixed).opacity(effectiveBackgroundOpacity)
     }
 
-    /// The panel behind the sections of the module at `index` among the app's modules.
-    func panel(at index: Int) -> (fill: Color, edge: Color) {
-        let panel = ModulePanel(at: index, colors: settings.colors)
-        return (
-            Color(stowHex: panel.fill).opacity(effectiveBackgroundOpacity),
-            Color(stowHex: panel.edge).opacity(effectiveBackgroundOpacity)
-        )
+    /// The colors of a module's panel and the cards on it: the ones chosen for it, or mixed from the theme.
+    @MainActor func panel(of moduleID: String) -> ModulePanel {
+        ModulePanel(
+            at: AppStore.moduleIDs.firstIndex(of: moduleID) ?? 0, colors: settings.colors,
+            chosen: settings.moduleColors[moduleID])
+    }
+
+    /// This theme for views on `panel`: their cards and notes take its colors.
+    func on(_ panel: ModulePanel?) -> StowTheme {
+        guard let panel else { return self }
+        var theme = self
+        theme.settings.colors.surface = panel.card
+        theme.settings.colors.note = panel.note
+        return theme
     }
 
     var textNSColor: NSColor { NSColor(Color(stowHex: settings.colors.text)) }

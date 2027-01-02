@@ -119,13 +119,28 @@ extension AppStore {
         }
     }
 
-    /// Settings → Board → Panels behind modules.
+    /// Settings → Modules → Panels behind modules.
     func setShowsModulePanels(_ shown: Bool) {
         base.boardLayout.showsModulePanels = shown
         changed()
     }
 
-    /// Settings → Board → Module icons.
+    /// A color for a module's panel, or for the cards on it. It's part of the theme.
+    func setModuleColor(_ part: WritableKeyPath<ModuleColors, String?>, of moduleID: String, to hex: String) {
+        var updated = base.appearance
+        updated.moduleColors[moduleID, default: ModuleColors()][keyPath: part] = hex
+        updated.name = "Custom"
+        applyAppearance(updated)
+    }
+
+    /// Goes back to the colors mixed from the theme.
+    func resetModuleColors(of moduleID: String) {
+        var updated = base.appearance
+        updated.moduleColors[moduleID] = nil
+        applyAppearance(updated)
+    }
+
+    /// Settings → Modules → Module icons.
     func setShowsModuleIcons(_ shown: Bool) {
         base.boardLayout.showsModuleIcons = shown
         changed()

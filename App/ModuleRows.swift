@@ -9,7 +9,29 @@ import SwiftUI
 /// Each module has a switch, and its settings under it while it's on.
 extension SettingsCatalog {
     var modules: [SettingsSection] {
-        [github] + store.optionalModules.map(section(of:)) + [accessories]
+        [look, github] + store.optionalModules.map(section(of:)) + [accessories]
+    }
+
+    /// How the board tells modules apart.
+    private var look: SettingsSection {
+        let keywords = "module color background icon tell apart tint theme"
+        return SettingsSection(
+            .modules, title: "On the board", id: "modules.look",
+            [
+                .toggle(
+                    "board.showsModulePanels", "Panels behind modules",
+                    hint: "Gives each module’s sections and cards a color: a faint one from your theme, or your own.",
+                    keywords: keywords, get: { store.base.boardLayout.showsModulePanels },
+                    set: { store.setShowsModulePanels($0) }
+                ) {
+                    if store.base.boardLayout.showsModulePanels { ModuleColorPickers(store: store) }
+                },
+                .toggle(
+                    "board.showsModuleIcons", "Module icons",
+                    hint: "A small icon beside each section’s name says which module it comes from.",
+                    keywords: keywords, get: { store.base.boardLayout.showsModuleIcons },
+                    set: { store.setShowsModuleIcons($0) }),
+            ])
     }
 
     private func moduleSwitch(_ id: String, _ title: String, summary: String, keywords: String) -> SettingsEntry {
@@ -73,6 +95,46 @@ extension SettingsCatalog {
             ) {}
         }
         return SettingsSection(.modules, title: "Accessories", [sample] + missing)
+    }
+}
+
+/// A panel color and a card color for each module that's on. Until one is picked, it shows the theme's.
+private struct ModuleColorPickers: View {
+    let store: AppStore
+
+    var body: some View {
+        let modules = store.enabledModules
+        if modules.isEmpty {
+            SettingsMessage(text: "Turn on a module to pick its colors.")
+        } else {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                ForEach(modules, id: \.self) { id in
+                    let name = store.name(of: id)
+                    let colors = store.theme.snapshot.panel(of: id)
+                    GridRow {
+                        Text(verbatim: name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                        picker("Panel", shows: colors.fill, \.panel, of: id, name)
+                        picker("Cards", shows: colors.card, \.cards, of: id, name)
+                        Button("Reset") { store.resetModuleColors(of: id) }
+                            .disabled(store.base.appearance.moduleColors[id] == nil)
+                            .accessibilityLabel("Reset \(name) colors")
+                    }
+                }
+            }
+        }
+    }
+
+    private func picker(
+        _ title: String, shows hex: String, _ part: WritableKeyPath<ModuleColors, String?>, of id: String,
+        _ name: String
+    ) -> some View {
+        ColorPicker(
+            title,
+            selection: Binding(
+                get: { Color(stowHex: hex) },
+                set: { store.setModuleColor(part, of: id, to: $0.stowHex) }),
+            supportsOpacity: false
+        ).fixedSize().accessibilityLabel("\(name) \(title.lowercased()) color")
     }
 }
 

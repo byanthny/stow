@@ -434,6 +434,26 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertEqual(store.symbol(of: "org.example.unknown"), "puzzlepiece.extension")
     }
 
+    func testAModuleTakesTheColorsPickedForIt() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
+        let (picked, other) = ("org.stow.sample-cards", "org.stow.github")
+        let before = (picked: store.theme.snapshot.panel(of: picked), other: store.theme.snapshot.panel(of: other))
+        XCTAssertNotEqual(before.picked, before.other)
+        store.setModuleColor(\.panel, of: picked, to: "#10301F")
+        XCTAssertEqual(store.snapshot().appearance.moduleColors, [picked: ModuleColors(panel: "#10301F")])
+        let panel = store.theme.snapshot.panel(of: picked)
+        XCTAssertEqual(panel.fill, "#10301F")
+        XCTAssertNotEqual(panel.card, before.picked.card, "Its cards follow it")
+        XCTAssertEqual(store.theme.snapshot.panel(of: other), before.other)
+        let colors = store.theme.snapshot.on(panel).settings.colors
+        XCTAssertEqual([colors.surface, colors.note], [panel.card, panel.note])
+        store.resetModuleColors(of: picked)
+        XCTAssertEqual(store.base.appearance.moduleColors, [:])
+        XCTAssertEqual(store.theme.snapshot.panel(of: picked), before.picked)
+    }
+
     func testDetachedCloseHideReopenAndExplicitDelete() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
