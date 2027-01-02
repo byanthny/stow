@@ -105,6 +105,56 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertTrue(secrets.ids.isEmpty)
     }
 
+    func testAQuitLeavesASecureNoteSecure() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        let id = try XCTUnwrap(store.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        let saved = await store.terminationSave().value
+        XCTAssertTrue(saved)
+        let plain = await store.makePlain(id)
+        XCTAssertFalse(plain, "Nothing is saved after the final save")
+        XCTAssertNotNil(store.note(id)?.secure)
+        XCTAssertEqual(store.secret(of: id), .found("kept"))
+    }
+
+    func testANoteMadePlainKeepsItsSecretUntilASaveWorks() async throws {
+        let directory = try makeDirectory()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        let id = try XCTUnwrap(store.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        var saved = await store.flush()
+        XCTAssertTrue(saved)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        _ = await store.makePlain(id)
+        XCTAssertNotNil(store.saveError)
+        XCTAssertEqual(secrets.ids, [id], "The text isn't saved yet")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        saved = await store.flush()
+        XCTAssertTrue(saved)
+        XCTAssertTrue(secrets.ids.isEmpty)
+
+        // Made secure again while it's being saved as plain, it keeps its new secret.
+        XCTAssertTrue(store.makeSecure(id, title: "Synthetic", expiry: .never))
+        let plain = Task { await store.makePlain(id) }
+        while store.note(id)?.secure != nil { await Task.yield() }
+        XCTAssertTrue(store.makeSecure(id, title: "Synthetic", expiry: .never))
+        _ = await plain.value
+        XCTAssertEqual(store.secret(of: id), .found("kept"))
+    }
+
     func testAFailedKeychainWriteLeavesTheNoteAsItWas() async throws {
         struct Refusing: SecretStore {
             struct Refused: Error {}

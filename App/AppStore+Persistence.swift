@@ -78,6 +78,8 @@ extension AppStore {
                     return false
                 }
             } while persistedRevision != changeRevision
+            // A quit's final save closes the repository, and a closed one answers without saving.
+            if !isTerminating { removeSecretsOfPlainNotes() }
             return true
         }
         persistenceTask = task

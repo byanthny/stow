@@ -367,10 +367,17 @@ final class LiveNotesTests: XCTestCase {
         } catch { XCTAssertEqual(error as? StateError, .corrupt) }
         do {
             try await repository.save(original)
-            XCTFail("Expected recovery gate")
-        } catch { XCTAssertEqual(error as? StateError, .recoveryRequired) }
+            XCTFail("Expected invalid UTF8 again")
+        } catch { XCTAssertEqual(error as? StateError, .corrupt) }
         XCTAssertEqual(try Data(contentsOf: url), index)
         XCTAssertEqual(try Data(contentsOf: sourceURL), invalid)
+
+        // Once the file is right again, so is saving.
+        try Data("baseline".utf8).write(to: sourceURL)
+        var edited = original
+        edited.notes[0].markdown = "typed meanwhile"
+        try await repository.save(edited)
+        XCTAssertEqual(try String(contentsOf: sourceURL, encoding: .utf8), "typed meanwhile")
     }
 
     func testSymlinkSourceAndDirectoryAreRefusedWithoutChangingTarget() async throws {
@@ -420,6 +427,13 @@ final class LiveNotesTests: XCTestCase {
             _ = try await StateRepository(url: url).load()
             XCTFail("Expected missing directory on restart")
         } catch { XCTAssertEqual(error as? StateError, .unreadable) }
+
+        try FileManager.default.moveItem(at: notesDirectory.appendingPathExtension("moved"), to: notesDirectory)
+        var edited = original
+        edited.notes[0].markdown = "typed meanwhile"
+        try await repository.save(edited)
+        let saved = try await StateRepository(url: url).load()
+        XCTAssertEqual(saved.notes.map(\.markdown), ["typed meanwhile"], "Saving works once the folder is back")
     }
 
     func testRestorePublishesNewFolderAndPreservesOldFolderAndExactIndexBackup() async throws {

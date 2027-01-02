@@ -231,7 +231,7 @@ public actor StateRepository {
                 }
             }
         } catch {
-            requiresRecovery = true
+            // Nothing is written yet, so the next save may succeed once the folder is right again.
             throw (error as? StateError) ?? StateError.unreadable
         }
         let candidateIDs = Set(candidates.map(\.id))
@@ -348,18 +348,23 @@ public actor StateRepository {
                 try LiveNoteIO.write(migrationSource, to: backup, replace: false)
                 migrationBackup = backup
             }
-            for note in merged {
-                let data = Data(note.markdown.utf8)
-                // Skip unchanged files, preserving external editor replacement/mtime information.
-                let target = currentFiles[note.id] ?? noteFileURL(id: note.id)
-                if diskData[note.id] != data {
-                    try LiveNoteIO.write(data, to: target, expectedData: diskData[note.id], checkExpected: true) {
-                        noteFiles.record($0, for: target)
-                        signatures[target.lastPathComponent] = $0
+            func writeFiles(of notes: [Note]) throws {
+                for note in notes {
+                    let data = Data(note.markdown.utf8)
+                    // Skip unchanged files, preserving external editor replacement/mtime information.
+                    let target = currentFiles[note.id] ?? noteFileURL(id: note.id)
+                    if diskData[note.id] != data {
+                        try LiveNoteIO.write(data, to: target, expectedData: diskData[note.id], checkExpected: true) {
+                            noteFiles.record($0, for: target)
+                            signatures[target.lastPathComponent] = $0
+                        }
                     }
                 }
             }
+            try writeFiles(of: merged.filter { $0.secure == nil })
             try LiveNoteIO.write(indexData, to: url)
+            // A secure note's file is emptied only once the index says where its text went.
+            try writeFiles(of: merged.filter { $0.secure != nil })
             // Deletions are last: a failed metadata write never destroys note source.
             for id in removedIDs {
                 guard let file = currentFiles[id] else { continue }

@@ -105,6 +105,8 @@ final class AppStore {
     var expandedNoteIDs: Set<UUID> = []
     /// A note started by clicking the Notes area, kept only once something is typed into it.
     var draftNoteID: UUID?
+    /// Notes made plain whose text is still in the Keychain too, until a save holds it.
+    var madePlainIDs: Set<UUID> = []
     var loadingDetails: Set<ModuleItemKey> = []
     var accessoryResults: [UUID: AccessoryResult] = [:]
     var focusNoteID: UUID?

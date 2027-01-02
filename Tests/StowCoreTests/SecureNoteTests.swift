@@ -82,6 +82,41 @@ final class SecureNoteTests: XCTestCase {
         XCTAssertNil(copy.secure, "The outside text becomes a plain note")
     }
 
+    func testTheTextStaysInItsFileUntilTheIndexSaysTheNoteIsSecure() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StowSecureNoteTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let url = root.appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        var state = try await repository.load()
+        var note = Note(markdown: "Synthetic text")
+        state.notes = [note]
+        try await repository.save(state)
+        let file = await repository.noteFileURL(id: note.id)
+        note.markdown = ""
+        note.secure = SecureNote(title: "Synthetic")
+        state.notes = [note]
+
+        // The index can't be written, as when the disk fills up, but the notes folder can.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
+        do {
+            try await repository.save(state)
+            XCTFail("The index can't be written")
+        } catch { XCTAssertEqual(error as? StateError, .unwritable) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
+        let reopened = try await StateRepository(url: url).load()
+        XCTAssertEqual(reopened.notes.map(\.markdown), ["Synthetic text"], "Quitting now loses nothing")
+
+        try await repository.save(state)
+        XCTAssertEqual(try Data(contentsOf: file), Data(), "The next good save empties the file")
+        let saved = try await StateRepository(url: url).load()
+        XCTAssertEqual(saved.notes.first?.secure, note.secure)
+    }
+
     func testASecureNoteWhoseFileIsMissingStays() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("StowSecureNoteTests-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
