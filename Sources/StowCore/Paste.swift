@@ -22,7 +22,7 @@ extension PullRequestReference {
             let ownerRange = Range(match.range(at: 1), in: candidate),
             let repoRange = Range(match.range(at: 2), in: candidate),
             let numberRange = Range(match.range(at: 3), in: candidate),
-            let number = Int(candidate[numberRange]), (1...Int(Int32.max)).contains(number)
+            let number = Int(candidate[numberRange]), PullRequestReference.numbers.contains(number)
         else { return nil }
         let repository = String(candidate[repoRange])
         // GitHub allows 39 characters in an owner and 100 in a repository.

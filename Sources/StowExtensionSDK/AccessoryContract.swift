@@ -66,6 +66,11 @@ public struct AccessoryDescriptor: Codable, Equatable, Sendable, Identifiable {
         self.apiVersion = apiVersion
         self.supportedSlots = supportedSlots
     }
+
+    /// A module's descriptor, at the version of the contract `StowModule` belongs to.
+    public static func module(id: String, name: String) -> AccessoryDescriptor {
+        AccessoryDescriptor(id: id, name: name, apiVersion: 2, supportedSlots: [])
+    }
 }
 
 public struct AccessoryRequest: Codable, Equatable, Sendable {

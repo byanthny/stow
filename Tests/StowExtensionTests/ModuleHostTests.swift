@@ -94,12 +94,12 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
     @Test func aDisabledModuleIsNeverCalled() async {
         let module = ScriptedModule()
         let host = ModuleHost(modules: [module])
-        let outcome = await host.refresh(request(1), moduleID: module.descriptor.id, enabled: false)
+        let outcome = await host.refresh(request(1), moduleID: module.descriptor.id, enabled: false).outcome
         #expect(outcome == .failure(.disabled))
         #expect(await module.calls.isEmpty)
     }
 
-    @Test func overlappingRefreshesJoinAndChangedInputsFollowUp() async throws {
+    @Test func overlappingRefreshesJoinAndChangedInputsAskAgain() async throws {
         let module = ScriptedModule(answer: .board(ModuleBoard(cards: [card("a")]), identity: nil))
         await module.hold()
         let host = ModuleHost(modules: [module])
@@ -107,19 +107,21 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
         async let first = host.refresh(request(1), moduleID: id, enabled: true)
         try await waitForCalls(module, 1)
         async let joined = host.refresh(request(2), moduleID: id, enabled: true)
-        async let followed = host.refresh(request(3, pins: ["a"]), moduleID: id, enabled: true)
+        async let waited = host.refresh(request(3, pins: ["a"]), moduleID: id, enabled: true)
         try await Task.sleep(for: .milliseconds(200))
         #expect(await module.calls.count == 1, "Requests with the same inputs share one refresh")
         await module.release()
-        let results = await [first, joined, followed]
-        #expect(results.allSatisfy { if case .success = $0 { true } else { false } })
-        #expect(await module.calls.map(\.revision) == [1, 3], "Changed pins get a refresh of their own")
+        let answers = await [first, joined, waited]
+        #expect(answers.allSatisfy { if case .success = $0.outcome { true } else { false } })
+        #expect(answers.map(\.request.revision) == [1, 1, 1], "Each says which request it answers")
+        #expect(answers.map(\.needsFollowup) == [false, false, true], "Changed pins need a refresh of their own")
+        #expect(await module.calls.count == 1, "The caller asks again, from what it kept")
     }
 
     @Test func cancellingACallerCancelsTheRefresh() async throws {
         let module = ScriptedModule(answer: .hang)
         let host = ModuleHost(modules: [module])
-        let task = Task { await host.refresh(request(1), moduleID: module.descriptor.id, enabled: true) }
+        let task = Task { await host.refresh(request(1), moduleID: module.descriptor.id, enabled: true).outcome }
         try await waitForCalls(module, 1)
         task.cancel()
         #expect(await task.value == .failure(.cancelled))
@@ -129,27 +131,31 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
         let module = ScriptedModule(answer: .hang)
         let host = ModuleHost(modules: [module])
         let id = module.descriptor.id
-        let running = Task { await host.refresh(request(1), moduleID: id, enabled: true) }
+        let running = Task { await host.refresh(request(1), moduleID: id, enabled: true).outcome }
         try await waitForCalls(module, 1)
-        #expect(await host.refresh(request(2), moduleID: id, enabled: false) == .failure(.disabled))
+        #expect(await host.refresh(request(2), moduleID: id, enabled: false).outcome == .failure(.disabled))
         #expect(await running.value == .failure(.cancelled))
     }
 
     @Test func aRefreshThatTakesTooLongTimesOut() async {
         let module = ScriptedModule(answer: .hang)
         let host = ModuleHost(modules: [module], timeout: .milliseconds(50))
-        #expect(await host.refresh(request(1), moduleID: module.descriptor.id, enabled: true) == .failure(.timedOut))
+        #expect(
+            await host.refresh(request(1), moduleID: module.descriptor.id, enabled: true).outcome == .failure(.timedOut)
+        )
     }
 
     @Test func anOlderRevisionIsRejectedAfterANewerOneCommits() async {
         let module = ScriptedModule()
         let host = ModuleHost(modules: [module])
         let id = module.descriptor.id
-        guard case .success = await host.refresh(request(5), moduleID: id, enabled: true) else {
+        guard case .success = await host.refresh(request(5), moduleID: id, enabled: true).outcome else {
             Issue.record("The newer refresh commits")
             return
         }
-        #expect(await host.refresh(request(4, pins: ["x"]), moduleID: id, enabled: true) == .failure(.staleRevision))
+        #expect(
+            await host.refresh(request(4, pins: ["x"]), moduleID: id, enabled: true).outcome == .failure(.staleRevision)
+        )
     }
 
     @Test func anotherAccountCommitsNothing() async {
@@ -157,14 +163,15 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
         let host = ModuleHost(modules: [module])
         let id = module.descriptor.id
         #expect(
-            await host.refresh(request(1, expected: "Synthetic"), moduleID: id, enabled: true)
+            await host.refresh(request(1, expected: "Synthetic"), moduleID: id, enabled: true).outcome
                 == .failure(.identityMismatch(.init(account: "other"))))
         await module.set(.throwing(.identityMismatch(.init(account: "thrown"))))
         #expect(
-            await host.refresh(request(2, expected: "synthetic"), moduleID: id, enabled: true)
+            await host.refresh(request(2, expected: "synthetic"), moduleID: id, enabled: true).outcome
                 == .failure(.identityMismatch(.init(account: "thrown"))))
         await module.set(.board(.init(), identity: "SYNTHETIC"))
-        guard case .success = await host.refresh(request(3, expected: "synthetic"), moduleID: id, enabled: true) else {
+        guard case .success = await host.refresh(request(3, expected: "synthetic"), moduleID: id, enabled: true).outcome
+        else {
             Issue.record("The same account in another case is accepted")
             return
         }
@@ -186,14 +193,14 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
         ]
         for (index, board) in broken.enumerated() {
             await module.set(.board(board, identity: nil))
-            let outcome = await host.refresh(request(UInt64(index + 1)), moduleID: id, enabled: true)
+            let outcome = await host.refresh(request(UInt64(index + 1)), moduleID: id, enabled: true).outcome
             guard case .failure(.invalidResult) = outcome else {
                 Issue.record("Board \(index) should be rejected")
                 continue
             }
         }
         await module.set(.board(ModuleBoard(cards: [card("w", section: watchingSectionID)]), identity: nil))
-        guard case .success = await host.refresh(request(100), moduleID: id, enabled: true) else {
+        guard case .success = await host.refresh(request(100), moduleID: id, enabled: true).outcome else {
             Issue.record("Cards may join the shared Watching section")
             return
         }
@@ -203,12 +210,12 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
         let module = ScriptedModule(answer: .data(.string("not a board")))
         let host = ModuleHost(modules: [module])
         let id = module.descriptor.id
-        guard case .failure(.failed) = await host.refresh(request(2), moduleID: id, enabled: true) else {
+        guard case .failure(.failed) = await host.refresh(request(2), moduleID: id, enabled: true).outcome else {
             Issue.record("Data the module can't draw is refused")
             return
         }
         await module.set(.board(.init(), identity: nil))
-        guard case .success = await host.refresh(request(1), moduleID: id, enabled: true) else {
+        guard case .success = await host.refresh(request(1), moduleID: id, enabled: true).outcome else {
             Issue.record("A refused result commits no revision")
             return
         }
@@ -218,7 +225,8 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
         let module = ScriptedModule(answer: .board(.init(), identity: nil))
         let host = ModuleHost(modules: [module])
         let outcome = await host.refresh(
-            request(1, expected: "synthetic"), moduleID: module.descriptor.id, enabled: true)
+            request(1, expected: "synthetic"), moduleID: module.descriptor.id, enabled: true
+        ).outcome
         guard case .failure(.invalidResult) = outcome else {
             Issue.record("A result that doesn't say whose it is can't be used")
             return
@@ -246,7 +254,6 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
         badged.badge = CardBadge(count: -1, label: "")
         let broken = [
             ModuleBoard(cards: [card("a", section: "elsewhere")]), ModuleBoard(cards: [badged]),
-            details(DetailBlock(rows: [DetailRow(label: "x", url: "file:///etc/hosts")])),
             details(DetailBlock(rows: [DetailRow(label: String(repeating: "x", count: 1_025))])),
             details(DetailBlock(rows: (0...500).map { DetailRow(label: "\($0)") })),
             details(DetailBlock(quote: DetailQuote(String(repeating: "x", count: 8_193)))),
@@ -258,6 +265,25 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
                 continue
             }
         }
+    }
+
+    @Test func aBadDetailLinkLosesOnlyTheLink() throws {
+        let module = ScriptedModule()
+        let host = ModuleHost(modules: [module])
+        func board(_ urls: [String?]) -> ModuleBoard {
+            var card = card("a")
+            card.details = ModuleDetails(
+                blocks: [DetailBlock(rows: urls.map { DetailRow(label: "build", url: $0) })],
+                fetchedAt: Date(timeIntervalSinceReferenceDate: 0))
+            return ModuleBoard(cards: [card])
+        }
+        var drawn = request(1)
+        // `URL` reads the second one and `URLComponents` doesn't.
+        let good = ["https://example.com/build/1", "https://xn--.example.com/build/1"]
+        let bad = ["file:///etc/hosts", "https://user:secret@example.com", "not a link", ""]
+        drawn.data = try ScriptedModule.data(of: board(good + bad))
+        #expect(
+            host.render(drawn, moduleID: module.descriptor.id) == .success(board(good + bad.map { _ in nil })))
     }
 
     @Test func aModuleWithoutDetailsSaysSo() async {
@@ -283,8 +309,10 @@ private func waitForCalls(_ module: ScriptedModule, _ count: Int) async throws {
         let module = ScriptedModule(answer: .throwing(.failed("Synthetic failure")))
         let host = ModuleHost(modules: [module])
         #expect(
-            await host.refresh(request(1), moduleID: module.descriptor.id, enabled: true)
+            await host.refresh(request(1), moduleID: module.descriptor.id, enabled: true).outcome
                 == .failure(.failed("Synthetic failure")))
-        #expect(await host.refresh(request(1), moduleID: "org.stow.missing", enabled: true) == .failure(.unavailable))
+        #expect(
+            await host.refresh(request(1), moduleID: "org.stow.missing", enabled: true).outcome
+                == .failure(.unavailable))
     }
 }

@@ -6,6 +6,8 @@ public struct PullRequestReference: Codable, Hashable, Sendable, Identifiable {
     public var owner: String
     public var repository: String
     public var number: Int
+    /// The numbers a pull request on GitHub can have.
+    static let numbers = 1...Int(Int32.max)
     public var id: String { "\(host.lowercased())/\(owner.lowercased())/\(repository.lowercased())/\(number)" }
     /// The pull request on github.com, the only host Stow reads, whatever `host` says.
     public var url: URL {
@@ -428,9 +430,12 @@ public struct AppState: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
         notes = try container.decode([Note].self, forKey: .notes)
+        // A number GitHub never gives would keep the whole board from being drawn.
         pins = try container.decode([PullRequestReference].self, forKey: .pins)
+            .filter { PullRequestReference.numbers.contains($0.number) }
         dismissedIDs = try container.decode([String].self, forKey: .dismissedIDs)
         pullRequests = try container.decode([PullRequestSnapshot].self, forKey: .pullRequests)
+            .filter { PullRequestReference.numbers.contains($0.reference.number) }
         boardFrame = try container.decodeIfPresent(WindowFrame.self, forKey: .boardFrame)
         boardAlwaysOnTop = try container.decodeIfPresent(Bool.self, forKey: .boardAlwaysOnTop) ?? true
         githubEnabled = try container.decode(Bool.self, forKey: .githubEnabled)

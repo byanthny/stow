@@ -16,7 +16,7 @@ public struct WeatherStationModule: StowModule {
 
     public init() {}
 
-    public let descriptor = AccessoryDescriptor(id: id, name: "Weather station", apiVersion: 2, supportedSlots: [])
+    public let descriptor = AccessoryDescriptor.module(id: id, name: "Weather station")
     public let manifest = ModuleManifest(
         enableTitle: "Show weather station", summary: "The latest readings from the station outside.",
         symbol: "cloud.sun", refresh: RefreshPolicy(intervalSeconds: 300, timeoutSeconds: 10),

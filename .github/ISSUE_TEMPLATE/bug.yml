@@ -37,7 +37,7 @@ body:
     id: github
     attributes:
       label: Is GitHub on?
-      description: Settings → GitHub → Show pull requests, in the profile where the bug happens.
+      description: Settings → Modules → GitHub, in the profile where the bug happens.
       options:
         - "Yes"
         - "No"

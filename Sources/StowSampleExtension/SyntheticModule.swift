@@ -10,7 +10,7 @@ public struct SyntheticModule: StowModule {
 
     public init() {}
 
-    public let descriptor = AccessoryDescriptor(id: id, name: "Sample cards", apiVersion: 2, supportedSlots: [])
+    public let descriptor = AccessoryDescriptor.module(id: id, name: "Sample cards")
     public let manifest = ModuleManifest(
         enableTitle: "Show sample cards",
         summary: "Made-up cards in a section of their own, to see how a module looks. Uses no network.",

@@ -40,7 +40,7 @@ private final class SyntheticStation: URLProtocol, @unchecked Sendable {
         #expect(try host.render(request, moduleID: id).get().cards.isEmpty)
 
         SyntheticStation.isUp = true
-        request.data = try await host.refresh(request, moduleID: id, enabled: true).get().data
+        request.data = try await host.refresh(request, moduleID: id, enabled: true).outcome.get().data
         var cards = try host.render(request, moduleID: id).get().cards
         #expect(cards.map(\.title) == ["1.76 °C", "61 %", "12 km/h"])
         #expect(cards.map(\.status?.headline) == ["Cold out", nil, nil])
@@ -51,7 +51,7 @@ private final class SyntheticStation: URLProtocol, @unchecked Sendable {
 
         SyntheticStation.isUp = false
         request.revision = 2
-        let failed = await host.refresh(request, moduleID: id, enabled: true)
+        let failed = await host.refresh(request, moduleID: id, enabled: true).outcome
         #expect(failed == .failure(.failed("The station didn't answer for Outside Temperature.")))
         request.configuration = .object([:])
         request.isStale = true

@@ -5,6 +5,19 @@ import XCTest
 @testable import StowCore
 
 final class ModuleSlotTests: XCTestCase {
+    func testNumbersGitHubNeverGivesAreLeftOut() throws {
+        func reference(_ number: Int) -> PullRequestReference {
+            PullRequestReference(owner: "example", repository: "app", number: number)
+        }
+        var state = AppState()
+        state.pins = [0, 1, Int(Int32.max), Int(Int32.max) + 1, .max].map(reference)
+        state.pullRequests = state.pins.map { PullRequestSnapshot(reference: $0, title: "Synthetic") }
+        let read = try JSONDecoder().decode(AppState.self, from: JSONEncoder().encode(state))
+        XCTAssertEqual(read.pins.map(\.number), [1, Int(Int32.max)])
+        XCTAssertEqual(read.pullRequests.map(\.reference), read.pins)
+        XCTAssertNoThrow(try read.githubState())
+    }
+
     private func state() -> AppState {
         var state = AppState()
         let reference = PullRequestReference(owner: "Example", repository: "Desktop", number: 27)

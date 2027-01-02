@@ -48,7 +48,7 @@ import Testing
             facets: [ModuleFacetSpec(id: "owner", title: "Organizations", noun: "organization")],
             settings: [
                 ModuleSettingSpec(id: "count", title: "Items", kind: .number(range: 0...20, default: 3)),
-                ModuleSettingSpec(id: "path", title: "Tool", kind: .path, isMachineLocal: true),
+                ModuleSettingSpec(id: "path", title: "Tool", kind: .path),
                 ModuleSettingSpec(id: "mode", title: "Mode", kind: .choice(options: ["a", "b"], default: "a")),
             ],
             linkPatterns: [ModuleLinkPattern(host: "example.com", pathPattern: "^/items/[0-9]+$")],

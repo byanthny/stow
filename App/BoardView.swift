@@ -306,7 +306,8 @@ struct BoardView: View {
                         store: store, item: item, isExpanded: store.expandedItems.contains(item.id),
                         isLoading: store.loadingDetails.contains(item.id), badge: store.badge(for: item),
                         noun: store.manifest(of: item.moduleID)?.itemNoun ?? "card",
-                        source: store.name(of: item.moduleID))
+                        source: store.name(of: item.moduleID),
+                        fetchesDetails: store.manifest(of: item.moduleID)?.hasDetails == true)
                     ForEach(notes[item.id] ?? []) { note in noteRow(note).padding(.leading, 12) }
                 }
             }

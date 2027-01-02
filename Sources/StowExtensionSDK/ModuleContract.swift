@@ -120,7 +120,7 @@ public struct ModuleCard: Codable, Equatable, Sendable, Identifiable {
     /// Shown for the card while its section is collapsed.
     public var summary: String?
     public var facts: [Timestamp]
-    /// The card opens to show its details, facts and links.
+    /// The card opens to show its details, facts and links. Without it, none of them show.
     public var hasDetails: Bool
     /// The details last fetched, or nil when there are none yet.
     public var details: ModuleDetails?
@@ -412,14 +412,11 @@ public struct ModuleSettingSpec: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var title: String
     public var kind: Kind
-    /// Kept per Mac, never in a profile's files or a backup.
-    public var isMachineLocal: Bool
 
-    public init(id: String, title: String, kind: Kind, isMachineLocal: Bool = false) {
+    public init(id: String, title: String, kind: Kind) {
         self.id = id
         self.title = title
         self.kind = kind
-        self.isMachineLocal = isMachineLocal
     }
 
     /// What the setting is until the person changes it; null for a path or an info line.
@@ -493,6 +490,7 @@ public struct ModuleManifest: Codable, Equatable, Sendable {
     public var settings: [ModuleSettingSpec]
     public var linkPatterns: [ModuleLinkPattern]
     public var reportsIdentity: Bool
+    /// The module has a `details` function. Without it, a card that opens shows only what it came with.
     public var hasDetails: Bool
 
     public init(
@@ -528,7 +526,7 @@ public let watchingSectionID = "stow.watching"
 /// A trusted, compiled-in module that adds sections and cards to the board. Its values are plain data; the host
 /// alone decides how to draw them.
 public protocol StowModule: Sendable {
-    /// `apiVersion` 2.
+    /// Made with `AccessoryDescriptor.module(id:name:)`.
     var descriptor: AccessoryDescriptor { get }
     var manifest: ModuleManifest { get }
     /// Reads the module's source and returns its new data. The host then draws the board from it with `render`.

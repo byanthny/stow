@@ -16,6 +16,8 @@ final class ModuleRun {
     var isRefreshing = false
     /// When the last refresh that didn't fail began.
     @ObservationIgnored var lastAttempt: ContinuousClock.Instant?
+    /// The last refresh kept, and the newest request made by then. Any other request up to it began from older data.
+    @ObservationIgnored var kept: (revision: UInt64, newestRequest: UInt64) = (0, 0)
     /// What the board says about the last refresh, when there is something to say.
     var message: String?
     /// The account the module reads as while it differs from the one this profile uses. Cleared when it reads as the
@@ -588,20 +590,34 @@ extension AppStore {
     private func ask(_ moduleID: String) async -> Bool {
         let run = run(of: moduleID)
         let generation = sessionGeneration
-        run.isRefreshing = true
         defer { if generation == sessionGeneration { run.isRefreshing = false } }
-        moduleRevision += 1
-        guard let asked = try? request(for: moduleID, revision: moduleRevision) else { return false }
-        let outcome = await modules.refresh(asked, moduleID: moduleID, enabled: true)
-        // One that ended after the account, the program or the profile's data changed brings nothing.
-        let isCurrent = generation == sessionGeneration && enabledModules.contains(moduleID)
-        switch outcome {
+        while true {
+            run.isRefreshing = true
+            moduleRevision += 1
+            guard let asked = try? request(for: moduleID, revision: moduleRevision) else { return false }
+            let answer = await modules.refresh(asked, moduleID: moduleID, enabled: true)
+            // One that ended after the account, the program or the profile's data changed brings nothing.
+            let isCurrent = generation == sessionGeneration && enabledModules.contains(moduleID)
+            let revision = answer.request.revision
+            // Keeping cards that began from older data could bring back what a newer refresh replaced.
+            let isOutdated = revision <= run.kept.newestRequest && revision != run.kept.revision
+            let succeeded = isOutdated || settle(answer, of: moduleID, isCurrent: isCurrent)
+            // The next request is made from what was just kept.
+            guard isCurrent, !Task.isCancelled, answer.needsFollowup || isOutdated else { return succeeded }
+        }
+    }
+
+    /// Keeps what a refresh brought, once for all its callers, or says why it failed. False when it failed.
+    private func settle(_ answer: ModuleAnswer, of moduleID: String, isCurrent: Bool) -> Bool {
+        let run = run(of: moduleID)
+        switch answer.outcome {
         case .success(let result):
-            guard isCurrent else { return true }
-            do { try commit(result, of: moduleID, asked: asked) } catch {
+            guard isCurrent, run.kept.revision != answer.request.revision else { return true }
+            do { try commit(result, of: moduleID, asked: answer.request) } catch {
                 failRefresh(of: moduleID, message: ModuleFailure.invalidResult("").message)
                 return false
             }
+            run.kept = (answer.request.revision, moduleRevision)
             return true
         // A newer refresh applies its own result.
         case .failure(.staleRevision): return true
