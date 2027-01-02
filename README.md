@@ -24,7 +24,7 @@ The [guide](docs/guide.md) covers all of it, with shortcuts.
 You need macOS 14 or later.
 
 1. Download the DMG from [Releases](https://github.com/byanthny/stow/releases) and drag Stow to Applications.
-2. Open it. Beta builds are unsigned, so macOS asks you to allow Stow the first time.
+2. Open it. Stow is signed and notarized by Apple.
 3. For pull requests, install [GitHub CLI](https://cli.github.com/), run `gh auth login`, and choose **Use GitHub** in Stow.
 
 See [installation](docs/install.md) for tested Macs, checking a download, and moving to another Mac.

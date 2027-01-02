@@ -17,7 +17,7 @@ From the repository root:
 
 - `scripts/test.sh` runs the Swift package's tests, which cover the core, GitHub transport, and the module and accessory contracts without the app. Then it runs the hosted app tests, with local ad-hoc signing and an isolated test host.
 - The scripts put their output in `build/`. Pass another directory as the second build argument or the first test or package argument, for example `./scripts/package.sh build/local`.
-- `scripts/package.sh` builds a universal Release app for Apple silicon and Intel, signs it ad hoc for local use, and writes `Stow.zip` and its SHA256 checksum. It's a development package: Developer ID distribution and notarization aren't configured.
+- `scripts/package.sh` builds a universal Release app for Apple silicon and Intel, signs it ad hoc for local use, and writes `Stow.zip` and its SHA256 checksum. It's a development package; the `release` workflow signs and notarizes the public DMG.
 
 XcodeGen is only needed when changing targets or dependencies in `project.yml`; keep the checked-in Xcode project in sync. Generate it from a checkout folder named `stow`, because the local package reference takes its name from the folder.
 

@@ -4,10 +4,11 @@ set -euo pipefail
 # Prepares a release on a branch cut from an up-to-date main. It never pushes, tags, or publishes; it prints the next steps.
 repository=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repository"
-version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+release_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+version_pattern='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$'
 build_pattern='^(0|[1-9][0-9]*)$'
 if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && ! [[ $1 =~ $version_pattern ]]; }; then
-    printf 'usage: %s [X.Y.Z]\n' "$0" >&2
+    printf 'usage: %s [X.Y.Z | X.Y.Z-rc.N]\n' "$0" >&2
     exit 2
 fi
 
@@ -35,12 +36,14 @@ replace() {
     /usr/bin/sed -i '' -E "s/^([[:space:]]*$1 = )$old;\$/\1$3;/" Stow.xcodeproj/project.pbxproj
 }
 
-# Succeeds when version $1 is higher than version $2.
+# Succeeds when version $1 is higher than version $2. A release candidate comes before its release.
 higher() {
     local new old i
-    IFS=. read -r -a new <<< "$1"
-    IFS=. read -r -a old <<< "$2"
-    for i in 0 1 2; do
+    IFS=. read -r -a new <<< "${1%-rc.*}.${1##*-rc.}"
+    IFS=. read -r -a old <<< "${2%-rc.*}.${2##*-rc.}"
+    case $1 in *-rc.*) ;; *) new[3]=999999 ;; esac
+    case $2 in *-rc.*) ;; *) old[3]=999999 ;; esac
+    for i in 0 1 2 3; do
         if [ "${new[i]}" -gt "${old[i]}" ]; then return 0; fi
         if [ "${new[i]}" -lt "${old[i]}" ]; then return 1; fi
     done
@@ -60,7 +63,7 @@ bump() {
 
 current=$(setting MARKETING_VERSION)
 build=$(setting CURRENT_PROJECT_VERSION)
-[[ $current =~ $version_pattern ]] || fail "MARKETING_VERSION isn't X.Y.Z: $current"
+[[ $current =~ $version_pattern ]] || fail "MARKETING_VERSION isn't X.Y.Z or X.Y.Z-rc.N: $current"
 [[ $build =~ $build_pattern ]] || fail "CURRENT_PROJECT_VERSION isn't a whole number: $build"
 
 [ -z "$(git status --porcelain)" ] || fail 'Commit or stash your changes first.'
@@ -72,7 +75,7 @@ git merge-base --is-ancestor origin/main HEAD || fail "$branch doesn't include t
 tag=
 tags=$(git tag --merged HEAD --sort=-version:refname --list 'v*')
 for candidate in $tags; do
-    if [[ ${candidate#v} =~ $version_pattern ]]; then
+    if [[ ${candidate#v} =~ $release_pattern ]]; then
         tag=$candidate
         break
     fi
@@ -131,5 +134,5 @@ Prepared $version, build $next_build. Next steps:
    git commit -m 'chore(release): $version' -m 'Set the version to $version, build $next_build.'
    git push -u origin HEAD
    gh pr create --title 'chore(release): $version'
-3. Merge it. The ship workflow tags the merge v$version, publishes the pre-release, and attaches the DMG.
+3. Merge it. The ship workflow tags the merge v$version, publishes the release, and attaches the DMG.
 EOF

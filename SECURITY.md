@@ -28,4 +28,4 @@ Out of scope: attacks that already require running code as your macOS user, phys
 
 ## Builds
 
-Release DMGs are unsigned while Stow is in beta. GitHub Actions builds each one from its release tag and attaches its SHA-256 and a build provenance attestation; check one with `gh attestation verify Stow-<version>.dmg --repo byanthny/stow`. Use builds only from this repository's Releases. Packages from `./scripts/package.sh` are signed ad hoc for your own Mac, so don't share them, and don't run Stow builds from anywhere else.
+From 1.0 on, release DMGs are signed with a Developer ID and notarized by Apple. GitHub Actions builds each one from its release tag and attaches its SHA-256 and a build provenance attestation; check one with `gh attestation verify Stow-<version>.dmg --repo byanthny/stow`. Use builds only from this repository's Releases. Packages from `./scripts/package.sh` are signed ad hoc for your own Mac, so don't share them, and don't run Stow builds from anywhere else.

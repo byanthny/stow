@@ -1,10 +1,11 @@
 name: ship
 
 # Merging a release pull request ships it. When a merge into main changes MARKETING_VERSION and is titled
-# `chore(release): X.Y.Z`, `publish` tags it `vX.Y.Z`, publishes the pre-release with the notes in
+# `chore(release): X.Y.Z`, `publish` tags it `vX.Y.Z`, publishes the release with the notes in
 # `docs/releases/X.Y.Z.md`, then starts the `release` workflow at that tag and waits for its DMG. No other merge ships.
 # On a pull request, only `check` runs. `publish` holds the write permissions and runs no repository code. A failed
-# run can be rerun: it keeps the tag, release, and DMG that already exist.
+# run can be rerun: it keeps the tag, release, and DMG that already exist. Versions below 1.0.0 and release candidates,
+# `X.Y.Z-rc.N`, are pre-releases.
 on:
   push:
     branches: [main]
@@ -34,6 +35,7 @@ jobs:
         id: release
         env:
           STOW_PR_TITLE: ${{ github.event.pull_request.title }}
+          STOW_TEAM_ID: ${{ vars.STOW_TEAM_ID }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
@@ -48,10 +50,11 @@ jobs:
             exit 0
           fi
           title=${STOW_PR_TITLE:-$(git log -1 --format=%s)}
-          pattern='^chore\(release\): ([0-9]+\.[0-9]+\.[0-9]+)( \(#[0-9]+\))?$'
+          pattern='^chore\(release\): ([0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)( \(#[0-9]+\))?$'
           [[ $title =~ $pattern && ${BASH_REMATCH[1]} = "$version" ]] ||
             fail "The version changes from $previous to $version, but the title isn't 'chore(release): $version'."
           grep -qs '[^[:space:]]' "docs/releases/$version.md" || fail "Write the release notes in docs/releases/$version.md."
+          [[ $version = 0.* || -n $STOW_TEAM_ID ]] || fail "Set up Developer ID signing before $version; see docs/maintaining.md."
           echo "Merging this ships $version."
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
@@ -70,7 +73,7 @@ jobs:
       STOW_VERSION: ${{ needs.check.outputs.version }}
       STOW_TAG: v${{ needs.check.outputs.version }}
     steps:
-      - name: tag the merge and publish its pre-release
+      - name: tag the merge and publish its release
         run: |
           set -euo pipefail
           tag=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$STOW_TAG" --jq '.[].ref | select(. == "refs/tags/" + env.STOW_TAG)')
@@ -85,8 +88,12 @@ jobs:
             *)
               gh api -H 'Accept: application/vnd.github.raw+json' \
                 "repos/$GH_REPO/contents/docs/releases/$STOW_VERSION.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
-              gh release create "$STOW_TAG" --target "$GITHUB_SHA" --prerelease \
-                --title "Stow $STOW_VERSION (beta)" --notes-file "$RUNNER_TEMP/notes.md"
+              case $STOW_VERSION in
+                0.*) kind=(--prerelease --title "Stow $STOW_VERSION (beta)") ;;
+                *-rc.*) kind=(--prerelease --title "Stow $STOW_VERSION (release candidate)") ;;
+                *) kind=(--latest --title "Stow $STOW_VERSION") ;;
+              esac
+              gh release create "$STOW_TAG" --target "$GITHUB_SHA" "${kind[@]}" --notes-file "$RUNNER_TEMP/notes.md"
               ;;
           esac
       - name: build and attach the DMG
