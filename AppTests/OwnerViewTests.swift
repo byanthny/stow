@@ -518,7 +518,7 @@ final class OwnerViewTests: XCTestCase {
         await store.refresh()
         let waiting = store.cards(in: .waiting)
         XCTAssertEqual(waiting.map(\.number), [1, 2, 3, 4, 5])
-        store.setGroupByOwner(true)
+        store.setGrouping(.organization)
         store.setOwnerOrder(.mostCards)
         let saved = await store.flush()
         XCTAssertTrue(saved)

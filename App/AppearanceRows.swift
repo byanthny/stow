@@ -192,7 +192,7 @@ final class ThemeTransfer {
     /// Why the last one failed.
     var problem: String?
     var isEditing = false
-    let draft = ThemeConfigDraft()
+    var draft = ThemeConfigDraft()
     private var copied: AppearanceSettings?
     @ObservationIgnored private let store: AppStore
 
@@ -213,7 +213,7 @@ final class ThemeTransfer {
     func importTheme() {
         let panel = NSOpenPanel()
         panel.title = "Import Stow theme"
-        panel.allowedContentTypes = [Self.configContentType, .plainText, .json]
+        panel.allowedContentTypes = [.stowConfig, .plainText, .json]
         panel.allowsOtherFileTypes = true
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -229,17 +229,13 @@ final class ThemeTransfer {
     func exportTheme() {
         let panel = NSSavePanel()
         panel.title = "Export Stow theme"
-        panel.allowedContentTypes = [Self.configContentType]
+        panel.allowedContentTypes = [.stowConfig]
         panel.allowsOtherFileTypes = true
         panel.nameFieldStringValue = "stow-theme.conf"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try store.base.appearance.encodedConfig().write(to: url, atomically: true, encoding: .utf8) } catch {
             problem = "The theme could not be saved. \(error.localizedDescription)"
         }
-    }
-
-    private static var configContentType: UTType {
-        UTType(filenameExtension: "conf", conformingTo: .plainText) ?? .plainText
     }
 
     func copy() {
@@ -270,7 +266,12 @@ private struct ThemeTransferPresenter: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $transfer.isEditing) {
-                ThemeConfigEditor(draft: transfer.draft) {
+                ConfigEditor(
+                    title: "Theme config",
+                    hint:
+                        "Paste a config from a message, edit the values, then apply. Cancel keeps your current appearance.",
+                    id: "appearance.config", source: $transfer.draft.source, error: transfer.draft.error
+                ) {
                     transfer.applyDraft()
                 } cancel: {
                     transfer.isEditing = false
@@ -314,66 +315,6 @@ final class ThemeConfigDraft {
         } catch {
             self.error = "Your current appearance has been kept. \(error.localizedDescription)"
             return false
-        }
-    }
-}
-
-private struct ThemeConfigEditor: View {
-    @Bindable var draft: ThemeConfigDraft
-    @Environment(\.stowTheme) private var theme
-    var apply: () -> Void
-    var cancel: () -> Void
-    @FocusState private var sourceFocused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Theme config").font(theme.font(size: 16, weight: .semibold))
-            Text("Paste a config from a message, edit the values, then apply. Cancel keeps your current appearance.")
-                .font(theme.font(size: 11)).foregroundStyle(.stowMuted)
-            TextEditor(text: $draft.source)
-                .font(.system(size: 12, design: .monospaced))
-                .disableAutocorrection(true)
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .background(.stowSurface, in: RoundedRectangle(cornerRadius: 8))
-                .focused($sourceFocused)
-                .accessibilityLabel("Theme config source")
-                .accessibilityIdentifier("appearance.config.source")
-            if let error = draft.error {
-                Text(error).font(theme.font(size: 11)).foregroundStyle(.stowRed)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("appearance.config.error")
-            }
-            HStack {
-                Text("UTF-8 text · maximum 1 MB").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
-                Spacer()
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button("Apply", action: apply).keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("appearance.config.apply")
-            }
-        }
-        .padding(20)
-        .frame(
-            minWidth: 520, idealWidth: 640, maxWidth: .infinity,
-            minHeight: 420, idealHeight: 560, maxHeight: .infinity
-        )
-        .background(.stowBackground)
-        .background(ResizableThemeSheet())
-        .foregroundStyle(.stowText)
-        .preferredColorScheme(theme.colorScheme)
-        .onAppear { sourceFocused = true }
-    }
-}
-
-private struct ResizableThemeSheet: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { SizingView() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    private final class SizingView: NSView {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            window?.styleMask.insert(.resizable)
-            window?.contentMinSize = NSSize(width: 520, height: 420)
         }
     }
 }

@@ -150,6 +150,17 @@ struct ShortcutRecorder: View {
         isRecording = false
     }
 
+    /// The shortcut with the key that has this name on the keyboard in use, or nil when no key does.
+    static func shortcut(named name: ShortcutName) -> Shortcut? {
+        for code in 0..<CGKeyCode(128) {
+            guard let pressed = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true) else { continue }
+            pressed.flags = name.modifiers.contains(.shift) ? .maskShift : []
+            guard let event = NSEvent(cgEvent: pressed), keyLabel(event) == name.key else { continue }
+            return Shortcut(keyCode: code, modifiers: name.modifiers, key: name.key)
+        }
+        return nil
+    }
+
     /// The pressed key as a shortcut, or nil without Command, Option, or Control.
     static func shortcut(from event: NSEvent) -> Shortcut? {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)

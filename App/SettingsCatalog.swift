@@ -54,10 +54,12 @@ final class SettingsState {
     /// The modules with a card restored here, whose list stays once it's empty.
     var restoredModules: Set<String> = []
     let theme: ThemeTransfer
+    let config: SettingsTransfer
     let data: DataTransfer
 
     init(store: AppStore) {
         theme = ThemeTransfer(store: store)
+        config = SettingsTransfer(store: store)
         data = DataTransfer(store: store)
     }
 
@@ -207,8 +209,9 @@ private struct SectionOrderRow: View {
 extension SettingsCatalog {
     private var backup: [SettingsSection] {
         [
+            SettingsSection(.backup, title: "Settings as text", settingsTextEntries),
             SettingsSection(
-                .backup,
+                .backup, title: "Everything",
                 [
                     .transfer(
                         .saveBackup, "Save a backup", button: "Save backup…", in: state.data,

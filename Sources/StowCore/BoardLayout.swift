@@ -1,5 +1,8 @@
 import Foundation
 
+/// How each section groups its pull requests.
+public enum PullRequestGrouping: String, CaseIterable, Sendable { case nothing, organization, repository }
+
 /// How the board arranges its sections. Every value is a preference with a default, not a rule.
 public struct BoardLayout: Codable, Equatable, Sendable {
     public enum Section: String, Codable, CaseIterable, Sendable {
@@ -32,6 +35,14 @@ public struct BoardLayout: Codable, Equatable, Sendable {
         set { storedGroupByRepository = newValue ? true : nil }
     }
     private var storedGroupByRepository: Bool?
+    /// What cards are grouped by. Repository wins when a file has both.
+    public var grouping: PullRequestGrouping {
+        get { groupByRepository ? .repository : groupByOwner ? .organization : .nothing }
+        set {
+            groupByOwner = newValue == .organization
+            groupByRepository = newValue == .repository
+        }
+    }
     /// Each module's sections sit on a faint background of its own. Older versions drop it when they save.
     public var showsModulePanels: Bool {
         get { storedShowsModulePanels ?? false }

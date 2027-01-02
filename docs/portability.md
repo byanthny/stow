@@ -1,6 +1,6 @@
 # Notes, configs, and backups
 
-Stow keeps live notes as Markdown, offers independent exports, and can back up the complete local setup. Theme configs share appearance separately.
+Stow keeps live notes as Markdown, offers independent exports, and can back up the complete local setup. Settings can be shared as text.
 
 ## Live Markdown files
 
@@ -28,9 +28,20 @@ Before exporting notes or saving a full backup, Stow synchronizes live edits. If
 
 A backup, export, or import acts on the profile whose Settings window you use. A backup holds one profile's setup and never the profile list, names, or colors. Restoring replaces only that profile. The organization selection, grouping, order, and related settings travel in a backup with the board layout. A backup includes cached cards from every organization unless the profile keeps only its selected organizations on disk; see [privacy](privacy.md#profiles).
 
-## Appearance configs
+## Settings as text
 
-Use **Copy config**, **Edit config…**, or `.conf` import/export to share short `key = value` appearance settings. These configs contain no notes or cached pull requests. See [appearance](appearance.md).
+Settings → **Backup** → **Settings as text** has every setting in one short `key = value` text, each with what it accepts and its default. **Copy** it, or **Export…** it as a `.conf` file. To use one, paste it into **Edit…** or choose **Import…**, check the list of what changes, and click **Apply**.
+
+- A setting that isn't in the text stays as it is, so a few lines are enough to share one change.
+- The theme is one setting: any theme line replaces the whole theme. A [theme config](appearance.md) works here too.
+- A mistake names its line and changes nothing.
+- It holds no notes, pull requests, accounts, organizations, profile names, or file locations.
+- It never turns on GitHub, a module, an accessory, an update check, or opening at login. Turn those on yourself.
+- Settings of a module your Stow doesn't have are skipped.
+
+Lines under **Every profile** change this Mac's menu bar item, quick note shortcut, and profile names. The rest change only the profile whose Settings you use.
+
+To share only colors and fonts, use the theme config under Settings → **Appearance**.
 
 ## Full backup and restore
 

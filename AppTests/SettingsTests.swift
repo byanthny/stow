@@ -54,6 +54,51 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(Set(ids).count, ids.count)
     }
 
+    func testSettingsAsTextMoveToAnotherProfile() async throws {
+        let manager = ProfileManager(dataFolder: try makeFolder(), isDemo: false, updateFetch: { [] })
+        let profile = ProfileHandle(id: UUID(), manager: manager)
+        let (first, second) = (try makeStore(), try makeStore())
+        first.applyAppearance(.paper)
+        first.setShowsModulePanels(true)
+        first.setShowsModuleIcons(true)
+        first.setHidesNotePreviews(true)
+        first.setGrouping(.repository)
+        first.setModuleSetting("itemCount", of: SyntheticModule.id, to: .number(7))
+        first.setModule(SyntheticModule.id, on: true)
+        let text = try first.settingsConfig(for: nil).encoded()
+
+        let transfer = SettingsTransfer(store: second)
+        transfer.begin(text + "always-show-profile-name = true\n", in: profile)
+        XCTAssertFalse(second.hidesNotePreviews, "Opening settings changes nothing")
+        XCTAssertEqual(
+            transfer.changes,
+            "Changes: Always show profile name, Hide note previews, Panels behind modules, Module icons, Group pull requests by, Sample cards: Cards, Theme."
+        )
+        await transfer.applyDraft()
+        XCTAssertNil(transfer.mistake)
+        XCTAssertNil(transfer.problem)
+        XCTAssertFalse(transfer.isEditing)
+        XCTAssertEqual(second.settingsConfig(for: nil), first.settingsConfig(for: nil))
+        XCTAssertTrue(manager.alwaysShowsProfileName)
+        XCTAssertFalse(second.isModuleOn(SyntheticModule.id), "Settings never turn a module on")
+        XCTAssertFalse(second.base.githubEnabled)
+
+        transfer.begin("hide-note-previews = false\nboard-title = maybe", in: profile)
+        await transfer.applyDraft()
+        XCTAssertNotNil(transfer.mistake)
+        XCTAssertTrue(transfer.isEditing, "The editor stays open with the mistake")
+        XCTAssertTrue(second.hidesNotePreviews)
+    }
+
+    func testAShortcutNameFindsItsKey() throws {
+        let space = try XCTUnwrap(ShortcutName("option+command+Space").flatMap(ShortcutRecorder.shortcut(named:)))
+        XCTAssertEqual(space.title, "⌥⌘Space")
+        XCTAssertEqual(space.keyCode, 49)
+        let letter = try XCTUnwrap(ShortcutName("control+shift+N").flatMap(ShortcutRecorder.shortcut(named:)))
+        XCTAssertEqual(ShortcutName(letter).text, "control+shift+N")
+        XCTAssertNil(ShortcutName("command+NoSuchKey").flatMap(ShortcutRecorder.shortcut(named:)))
+    }
+
     func testASettingFoundWhileItsModuleIsOffStaysWhenItTurnsOn() throws {
         let store = try makeStore()
         let catalog = catalog(store)

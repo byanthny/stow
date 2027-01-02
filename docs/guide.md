@@ -104,7 +104,7 @@ A profile is a separate setup, such as work or personal, with its own notes, pul
 
 Settings is one page with a search box at the top. Type a word, such as "font" or "login", to see only the settings that match.
 
-Settings → **General** has four settings for every profile on this Mac. Each is off until you turn it on, and a backup never carries them.
+Settings → **General** has four settings for every profile on this Mac. Each is off until you turn it on, and a backup never carries them. [Settings as text](portability.md#settings-as-text) can carry the menu bar item and the shortcut.
 
 - **Open at login**.
 - **Show in menu bar** adds an item with **New note**, **Show board**, and the active profile's five most recent notes.

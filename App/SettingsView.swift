@@ -38,6 +38,7 @@ struct SettingsView: View {
         .disabled(store.isRestoringBackup)
         .newProfileSheet(for: profile)
         .themeTransfer(state.theme)
+        .settingsTransfer(state.config)
     }
 }
 

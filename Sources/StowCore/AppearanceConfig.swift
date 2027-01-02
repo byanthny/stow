@@ -6,7 +6,7 @@ public enum AppearanceConfigError: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .tooLarge: "The theme config is larger than 1 MB."
+        case .tooLarge: "The config is larger than 1 MB."
         case .invalidLine(let line, let message): "Line \(line): \(message)"
         }
     }
@@ -43,40 +43,10 @@ extension AppearanceSettings {
     /// Applies partial overrides to a deterministic built-in preset, never the current app state.
     /// Values may be unquoted, or JSON strings when leading/trailing spaces or quotes must be preserved.
     public static func decodeConfig(_ text: String) throws -> AppearanceSettings {
-        guard text.utf8.count <= 1_048_576 else { throw AppearanceConfigError.tooLarge }
-        var entries: [ConfigEntry] = []
-        var seen: Set<String> = []
-        for (offset, rawLine) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated()
-        {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty, !line.hasPrefix("#") else { continue }
-            let number = offset + 1
-            guard let separator = line.firstIndex(of: "=") else {
-                throw AppearanceConfigError.invalidLine(number, "Use key = value.")
-            }
-            let key = line[..<separator].trimmingCharacters(in: .whitespaces)
-            guard ConfigEntry.keys.contains(key) || ConfigEntry.modulePart(of: key) != nil else {
-                throw AppearanceConfigError.invalidLine(number, "Unknown setting ‘\(key.prefix(80))’.")
-            }
-            guard seen.insert(key).inserted else {
-                throw AppearanceConfigError.invalidLine(number, "‘\(key)’ appears more than once.")
-            }
-            let rawValue = line[line.index(after: separator)...].trimmingCharacters(in: .whitespaces)
-            guard !rawValue.isEmpty else {
-                throw AppearanceConfigError.invalidLine(number, "‘\(key)’ needs a value.")
-            }
-            let quoted = rawValue.hasPrefix("\"")
-            let value: String
-            if quoted {
-                do { value = try JSONDecoder().decode(String.self, from: Data(rawValue.utf8)) } catch {
-                    throw AppearanceConfigError.invalidLine(number, "Use a complete JSON-quoted string.")
-                }
-            } else {
-                value = rawValue
-            }
-            entries.append(ConfigEntry(key: key, value: value, line: number, quoted: quoted))
-        }
+        try AppearanceSettings(entries: ConfigEntry.parse(text, isKnown: ConfigEntry.isThemeKey))
+    }
 
+    init(entries: [ConfigEntry]) throws {
         var result = AppearanceSettings.default
         if let preset = entries.first(where: { $0.key == "preset" }) {
             guard let theme = ConfigEntry.presets.first(where: { $0.key == preset.value })?.settings else {
@@ -116,7 +86,7 @@ extension AppearanceSettings {
                 throw AppearanceConfigError.invalidLine(entry.line, error.localizedDescription)
             }
         }
-        return try result.validated()
+        self = try result.validated()
     }
 
     /// Emits only differences from the closest built-in preset, in a stable order.
@@ -168,54 +138,5 @@ extension AppearanceSettings {
             if let cards = chosen.cards { lines.append("cards.\(id) = \(cards)") }
         }
         return lines
-    }
-}
-
-private struct ConfigEntry {
-    let key: String
-    let value: String
-    let line: Int
-    let quoted: Bool
-
-    static let keys: Set<String> = [
-        "preset", "name", "color-scheme", "font-family", "font-size", "ui-font-family", "ui-font-size",
-        "line-height", "background-opacity", "background", "surface", "note", "text", "muted", "amber", "red", "green",
-    ]
-    static let presets: [(key: String, settings: AppearanceSettings)] = [
-        ("stow", .default), ("graphite", .graphite), ("paper", .paper),
-    ]
-
-    /// The color that `panel.<module ID>` or `cards.<module ID>` sets, and the module's ID.
-    static func modulePart(of key: String) -> (part: WritableKeyPath<ModuleColors, String?>, id: String)? {
-        let pieces = key.split(separator: ".", maxSplits: 1).map(String.init)
-        guard pieces.count == 2, ModuleColors.isValidID(pieces[1]) else { return nil }
-        switch pieces[0] {
-        case "panel": return (\.panel, pieces[1])
-        case "cards": return (\.cards, pieces[1])
-        default: return nil
-        }
-    }
-
-    var fontName: String? { !quoted && value == "system" ? nil : value }
-
-    func number() throws -> Double {
-        guard let number = Double(value), number.isFinite else {
-            throw AppearanceConfigError.invalidLine(line, "‘\(key)’ needs a finite number.")
-        }
-        return number
-    }
-
-    static func number(_ value: Double) -> String {
-        value.rounded(.towardZero) == value ? String(Int(value)) : String(value)
-    }
-
-    static func string(_ value: String) throws -> String {
-        guard
-            value.hasPrefix("\"") || value == "system"
-                || value.trimmingCharacters(in: .whitespacesAndNewlines) != value
-        else { return value }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.withoutEscapingSlashes]
-        return String(decoding: try encoder.encode(value), as: UTF8.self)
     }
 }
