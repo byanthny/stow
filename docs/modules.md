@@ -151,7 +151,23 @@ Stow calls a module at four moments:
 - **Old data must not look fresh.** While `request.isStale` is true, pass `isStale` on to each card and leave out any status that says how things stand now.
 - **Errors**: throw `ModuleError.failed` with a sentence for people. The board shows it with the module's name.
 
-A board holds at most 1,000 cards. Section IDs are limited to 64 bytes of UTF-8, card IDs to 256, and titles to 1,024, and links must be web addresses. Stow refuses a board that breaks a limit and keeps the cards from before. A detail row with a bad link only loses the link.
+### Limits
+
+Stow refuses a board that breaks a limit, keeps the cards from before, and says which limit it was. Text is counted in bytes of UTF-8.
+
+| part | limit |
+| --- | --- |
+| a refresh's interval | 60 seconds or more |
+| a section's ID | 1 to 64 bytes, used once |
+| cards on a board | 1,000 |
+| a card's ID | 1 to 256 bytes, used once |
+| a card's title | 1 to 1,024 bytes |
+| the line above the title | 8 parts of 256 bytes each |
+| a card's summary | 2,048 bytes |
+| a card's links | 8, each an `http` or `https` address of up to 2,048 bytes |
+| a card's details | 8 blocks of 500 rows, 1,024 bytes for each label and value, and 8,192 for a quote |
+
+A detail row with a bad link only loses the link.
 
 `SyntheticModule.swift`, the sample cards, is another complete example.
 

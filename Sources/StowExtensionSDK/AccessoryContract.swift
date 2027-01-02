@@ -40,7 +40,21 @@ public enum JSONValue: Codable, Equatable, Sendable {
 
     /// The value as its JSON, for keeping a type of your own in a module's data.
     public init(encoding value: some Encodable) throws {
-        self = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+        // JSONSerialization reads a long list several times faster than decoding a JSONValue does.
+        self.init(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(value), options: .fragmentsAllowed))
+    }
+
+    private init(_ object: Any) {
+        self =
+            switch object {
+            case let object as [String: Any]: .object(object.mapValues(JSONValue.init))
+            case let array as [Any]: .array(array.map(JSONValue.init))
+            case let string as String: .string(string)
+            case let number as NSNumber:
+                CFGetTypeID(number) == CFBooleanGetTypeID() ? .bool(number.boolValue) : .number(number.doubleValue)
+            default: .null
+            }
     }
 
     /// Reads back what `init(encoding:)` kept.

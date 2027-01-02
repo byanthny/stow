@@ -291,7 +291,7 @@ extension SettingsCatalog {
     private var connection: [SettingsEntry] {
         let id = GitHubModuleID.module
         var entries: [SettingsEntry] = [
-            SettingsEntry("github.executable", "gh location", keywords: "command line cli path", moduleID: id) {
+            SettingsEntry("github.executable", "gh location", keywords: "choose command line cli path", moduleID: id) {
                 let path = store.base.ghExecutablePath
                 SettingsRow("gh location", hint: path ?? "Find gh automatically") {
                     Button("Choose gh…") { store.chooseGH() }

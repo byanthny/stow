@@ -225,7 +225,7 @@ extension SettingsCatalog {
                     .control(
                         "data.folder", "Data folder",
                         hint: "Notes, cached pull requests, and settings are stored on this Mac. No analytics or sync.",
-                        keywords: "local finder storage privacy"
+                        keywords: "show local finder storage privacy"
                     ) {
                         Button("Show data folder") {
                             NSWorkspace.shared.selectFile(

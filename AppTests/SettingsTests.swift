@@ -30,6 +30,8 @@ final class SettingsTests: XCTestCase {
             ("blur", "Hide note previews"), ("organization", "Group pull requests by"),
             ("repository", "Group pull requests by"), ("restore", "Dismissed pull requests"),
             ("privacy secure", "Secure notes"), ("show pull requests", "GitHub"),
+            ("import markdown", "Import notes"), ("export all notes", "Export notes"), ("choose gh", "gh location"),
+            ("show data folder", "Data folder"), ("export settings", "Settings file"),
         ] {
             XCTAssertTrue(found(word).contains(title), "\(word) finds \(found(word))")
         }
@@ -44,7 +46,7 @@ final class SettingsTests: XCTestCase {
         let catalog = SettingsCatalog(
             store: store, profile: ProfileHandle(id: profile.id, manager: manager), state: SettingsState(store: store))
         for (word, title) in [
-            ("startup", "Open at login"), ("hotkey", "Quick note shortcut"),
+            ("startup", "Open at login"), ("hotkey", "Quick note shortcut"), ("desktop", "Show in menu bar"),
             ("hide", "Keep always-on-top notes visible when hiding"),
         ] {
             let found = catalog.sections(matching: SettingsQuery(word)).flatMap(\.entries).map(\.title)

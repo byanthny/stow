@@ -22,16 +22,16 @@ public struct GitHubModule: StowModule {
             ModuleFacetSpec(id: BoardFacet.repository, title: "Repositories", noun: "repository"),
         ],
         settings: [
-            ModuleSettingSpec(id: "path", title: "GitHub CLI", kind: .path),
+            ModuleSettingSpec(id: GitHubModuleConfiguration.Key.path.rawValue, title: "GitHub CLI", kind: .path),
             ModuleSettingSpec(
-                id: "keepsReviewed", title: "Keep pull requests you’ve reviewed", kind: .toggle(default: false)),
+                id: GitHubModuleConfiguration.Key.keepsReviewed.rawValue, title: "Keep pull requests you’ve reviewed", kind: .toggle(default: false)),
             ModuleSettingSpec(
-                id: "keepTime", title: "Keep merged and closed",
+                id: GitHubModuleConfiguration.Key.keepTime.rawValue, title: "Keep merged and closed",
                 kind: .choice(
                     options: TerminalCardKeepTime.allCases.map(\.rawValue),
                     default: TerminalCardKeepTime.default.rawValue)),
             ModuleSettingSpec(
-                id: "keepsOnlySelectedOwners", title: "Keep only selected organizations on disk",
+                id: GitHubModuleConfiguration.Key.keepsOnlySelectedOwners.rawValue, title: "Keep only selected organizations on disk",
                 kind: .toggle(default: false)),
         ],
         linkPatterns: [ModuleLinkPattern(host: "github.com", pathPattern: "^/[^/]+/[^/]+/pull/[0-9]+/?$")],
@@ -107,7 +107,7 @@ public struct GitHubModule: StowModule {
         case .details(let fetched):
             for index in cards.indices {
                 guard let value = fetched[cards[index].id] else { continue }
-                let details = try ModuleJSON.decode(PullRequestDetails.self, from: value)
+                let details = try value.decoded(as: PullRequestDetails.self)
                 if let old = cards[index].details, old.fetchedAt > details.fetchedAt { continue }
                 cards[index].details = details
             }
@@ -120,7 +120,7 @@ public struct GitHubModule: StowModule {
         guard let client, let card = try KnownCards(request.data).all.first(where: { $0.id == request.itemID })
         else { throw ModuleError.failed(GitHubError.unavailable.localizedDescription) }
         do {
-            return try ModuleJSON.value(of: try await client.details(for: card.reference))
+            return try JSONValue(encoding: try await client.details(for: card.reference))
         } catch let error as GitHubError {
             throw ModuleError.failed(error.localizedDescription)
         }

@@ -39,7 +39,7 @@ extension SettingsCatalog {
         let (login, menuBar, shortcut) = ("desktop.opensAtLogin", "desktop.showsMenuBarItem", SettingsState.shortcutID)
         return [
             .toggle(
-                login, "Open at login", keywords: "startup start launch automatically login items",
+                login, "Open at login", keywords: "desktop startup start launch automatically login items",
                 get: { desktop.opensAtLogin },
                 set: { opens in
                     state.changedDesktopSetting = login
@@ -51,14 +51,14 @@ extension SettingsCatalog {
             },
             .toggle(
                 menuBar, "Show in menu bar", hint: "New note, Show board, and the active profile’s recent notes.",
-                keywords: "icon status item", get: { desktop.settings.showsMenuBarItem },
+                keywords: "desktop icon status item", get: { desktop.settings.showsMenuBarItem },
                 set: { shows in change(menuBar) { await desktop.setShowsMenuBarItem(shows) } }
             ) {
                 DesktopProblem(desktop: desktop, state: state, id: menuBar)
             },
             .control(
                 shortcut, "Quick note shortcut", hint: "Opens a new note in its own window from any app.",
-                keywords: "hotkey hot key keyboard global"
+                keywords: "desktop hotkey hot key keyboard global"
             ) {
                 ShortcutRecorder(shortcut: desktop.settings.quickNoteShortcut) { recorded in
                     change(shortcut) { await desktop.setQuickNoteShortcut(recorded) }

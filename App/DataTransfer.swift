@@ -146,7 +146,7 @@ extension SettingsEntry {
         _ action: DataTransfer.Action, _ title: String, button: String, in transfer: DataTransfer, hint: String,
         keywords: String
     ) -> SettingsEntry {
-        .control("data.\(action.rawValue)", title, hint: hint, keywords: keywords) {
+        .control("data.\(action.rawValue)", title, hint: hint, keywords: "\(button) \(keywords)") {
             if action == .restoreBackup, transfer.isRestoring {
                 ProgressView().controlSize(.small).accessibilityLabel("Restoring backup")
             }

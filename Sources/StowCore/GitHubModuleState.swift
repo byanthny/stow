@@ -20,18 +20,28 @@ public struct GitHubModuleState: Codable, Equatable, Sendable {
     public init(_ state: ModuleState) throws {
         if state.data == .object([:]) {
             self.init()
+        } else if let cards = RecentCards.cards(in: state.data) {
+            self.init(pullRequests: cards)
         } else {
-            self = try ModuleJSON.decode(Self.self, from: state.data)
+            self = try state.data.decoded()
+            RecentCards.remember(pullRequests, as: state.data)
         }
     }
 
     public var moduleState: ModuleState {
-        get throws { ModuleState(version: Self.version, data: try ModuleJSON.value(of: self)) }
+        get throws {
+            if let data = RecentCards.data(of: pullRequests) { return ModuleState(version: Self.version, data: data) }
+            let data = try JSONValue(encoding: self)
+            RecentCards.remember(pullRequests, as: data)
+            return ModuleState(version: Self.version, data: data)
+        }
     }
 }
 
 /// What the GitHub module is asked to keep.
 public struct GitHubModuleConfiguration: Equatable, Sendable {
+    /// The settings' IDs.
+    public enum Key: String { case path, keepsReviewed, keepTime, keepsOnlySelectedOwners }
     public var keepsReviewed: Bool
     public var keepTime: TerminalCardKeepTime
     /// Other owners' cards stay in memory and are never saved.
@@ -49,15 +59,16 @@ public struct GitHubModuleConfiguration: Equatable, Sendable {
     public init(_ value: JSONValue) {
         self.init()
         guard case .object(let object) = value else { return }
-        if case .bool(let keeps)? = object["keepsReviewed"] { keepsReviewed = keeps }
-        if case .string(let name)? = object["keepTime"] { keepTime = TerminalCardKeepTime(rawValue: name) ?? keepTime }
-        if case .bool(let keeps)? = object["keepsOnlySelectedOwners"] { keepsOnlySelectedOwners = keeps }
+        func saved(_ key: Key) -> JSONValue? { object[key.rawValue] }
+        if case .bool(let keeps)? = saved(.keepsReviewed) { keepsReviewed = keeps }
+        if case .string(let name)? = saved(.keepTime) { keepTime = TerminalCardKeepTime(rawValue: name) ?? keepTime }
+        if case .bool(let keeps)? = saved(.keepsOnlySelectedOwners) { keepsOnlySelectedOwners = keeps }
     }
 
     public var json: JSONValue {
         .object([
-            "keepsReviewed": .bool(keepsReviewed), "keepTime": .string(keepTime.rawValue),
-            "keepsOnlySelectedOwners": .bool(keepsOnlySelectedOwners),
+            Key.keepsReviewed.rawValue: .bool(keepsReviewed), Key.keepTime.rawValue: .string(keepTime.rawValue),
+            Key.keepsOnlySelectedOwners.rawValue: .bool(keepsOnlySelectedOwners),
         ])
     }
 }
@@ -75,32 +86,9 @@ extension PullRequestReference {
 
     /// The reference a GitHub pin carries, or nil when it carries none or another item's.
     public init?(pin: ModulePin) {
-        guard let data = pin.data, let reference = try? ModuleJSON.decode(Self.self, from: data),
+        guard let data = pin.data, let reference = try? data.decoded(as: Self.self),
             reference.id == pin.itemID
         else { return nil }
         self = reference
-    }
-}
-
-/// Converts between typed values and the plain JSON modules exchange. Dates keep their full precision.
-public enum ModuleJSON {
-    public static func value<T: Encodable>(of value: T) throws -> JSONValue {
-        // JSONSerialization reads a long list of cards several times faster than decoding JSONValue does.
-        jsonValue(try JSONSerialization.jsonObject(with: JSONEncoder().encode(value), options: .fragmentsAllowed))
-    }
-
-    private static func jsonValue(_ object: Any) -> JSONValue {
-        switch object {
-        case let object as [String: Any]: .object(object.mapValues(jsonValue))
-        case let array as [Any]: .array(array.map(jsonValue))
-        case let string as String: .string(string)
-        case let number as NSNumber:
-            CFGetTypeID(number) == CFBooleanGetTypeID() ? .bool(number.boolValue) : .number(number.doubleValue)
-        default: .null
-        }
-    }
-
-    public static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
-        try JSONDecoder().decode(type, from: JSONEncoder().encode(value))
     }
 }

@@ -266,7 +266,7 @@ final class GitHubModuleTests: XCTestCase {
         XCTAssertNil(cards.last?.details)
 
         let older = PullRequestDetails(checks: [], fetchedAt: Date(timeIntervalSince1970: 8))
-        let change = ModuleChange.details([mine.id: try ModuleJSON.value(of: older)])
+        let change = ModuleChange.details([mine.id: try JSONValue(encoding: older)])
         XCTAssertEqual(try module.apply(change, to: request), request.data, "Newer details stay")
     }
 
