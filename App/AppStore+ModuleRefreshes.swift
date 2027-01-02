@@ -145,9 +145,17 @@ extension AppStore {
         // What `keep` draws is the confirmed board.
         let wasStale = run.isStale
         run.isStale = false
+        let wasSlot = self.slot(of: moduleID)
+        updateSlot(of: moduleID) { $0.move(result.movedItems) }
         do { try keep(result.data, of: moduleID) } catch {
             run.isStale = wasStale
+            base.setSlot(wasSlot, of: moduleID)
             throw error
+        }
+        if !result.movedItems.isEmpty {
+            for note in notes where note.link != nil {
+                note.link = note.link?.following(result.movedItems, in: moduleID)
+            }
         }
         run.mismatch = nil
         updateSlot(of: moduleID) {
@@ -167,6 +175,7 @@ extension AppStore {
             updateSlot(of: moduleID) { for card in unseen { $0.seenAt[card.card.id] = result.refreshedAt } }
         }
         run.isRefreshing = false
+        run.isIncomplete = !result.isComplete
         let incomplete = "Some \(name(of: moduleID)) data is incomplete. Cached cards are retained."
         run.message = result.warning ?? (result.isComplete ? nil : incomplete)
         changed()

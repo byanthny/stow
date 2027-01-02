@@ -59,14 +59,30 @@ public struct GitHubModule: StowModule {
         } catch let error as GitHubError {
             throw ModuleError.failed(error.localizedDescription)
         }
+        let currentPins = pins.map { result.moved[$0.id] ?? $0 }
         let reconciled = reconcileSnapshots(
-            previous: start, incoming: result.snapshots, pins: pins, now: result.fetchedAt,
+            previous: Self.following(result, start), incoming: result.snapshots, pins: currentPins, now: result.fetchedAt,
             keepTime: configuration.keepTime)
-        let cards = configuration.keepsReviewed ? reconciled : droppingReviewedOnlyCards(reconciled, pins: pins)
+        let cards = configuration.keepsReviewed ? reconciled : droppingReviewedOnlyCards(reconciled, pins: currentPins)
         return ModuleRefreshResult(
             revision: request.revision, data: try KnownCards(cards, keptFor: request).data,
             identity: ModuleIdentity(account: result.viewerLogin), isComplete: result.isComplete,
-            warning: result.warning, refreshedAt: result.fetchedAt)
+            warning: result.warning, refreshedAt: result.fetchedAt, movedItems: result.moved.mapValues(\.modulePin))
+    }
+
+    /// The known cards without those GitHub says are gone, and with those it moved under their new ID.
+    private static func following(
+        _ result: GitHubRefreshResult, _ cards: [PullRequestSnapshot]
+    ) -> [PullRequestSnapshot] {
+        let ids = Set(cards.map(\.id))
+        return cards.compactMap { card in
+            if result.goneIDs.contains(card.id) { return nil }
+            guard let reference = result.moved[card.id] else { return card }
+            guard !ids.contains(reference.id) else { return nil }
+            var card = card
+            card.reference = reference
+            return card
+        }
     }
 
     public func render(_ request: ModuleRequest) throws -> ModuleBoard {
@@ -120,7 +136,11 @@ public struct GitHubModule: StowModule {
         guard let client, let card = try KnownCards(request.data).all.first(where: { $0.id == request.itemID })
         else { throw ModuleError.failed(GitHubError.unavailable.localizedDescription) }
         do {
-            return try JSONValue(encoding: try await client.details(for: card.reference))
+            return try JSONValue(
+                encoding: try await client.details(
+                    for: card.reference, expectedViewerLogin: request.expectedIdentity?.account))
+        } catch GitHubError.accountMismatch(let actual) {
+            throw ModuleError.identityMismatch(ModuleIdentity(account: actual))
         } catch let error as GitHubError {
             throw ModuleError.failed(error.localizedDescription)
         }

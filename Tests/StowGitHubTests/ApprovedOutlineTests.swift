@@ -65,8 +65,24 @@ final class ApprovedOutlineTests: XCTestCase {
         XCTAssertFalse(card(reviews: ["APPROVED"]).isApproved)
     }
 
-    func testReviewsNeverChangeClassificationOrReadiness() {
-        for decision in [nil, "APPROVED", "REVIEW_REQUIRED", "CHANGES_REQUESTED"] {
+    func testWithoutADecisionTheReviewsDecideReadiness() {
+        func reason(_ reviews: [String]?) -> AttentionReason { classify(card(reviews: reviews)).reason }
+        XCTAssertEqual(reason([]), .readyToMerge)
+        XCTAssertEqual(reason(["APPROVED"]), .readyToMerge)
+        XCTAssertEqual(reason(["CHANGES_REQUESTED"]), .changesRequested)
+        XCTAssertEqual(reason(["APPROVED", "CHANGES_REQUESTED"]), .changesRequested)
+        XCTAssertEqual(reason(nil), .readinessUnknown, "Reviews that couldn’t be read never mean ready")
+        let requested = card(reviews: ["CHANGES_REQUESTED"])
+        let status = requested.cardStatus(under: classify(requested))
+        XCTAssertEqual(status.headline, "Changes requested")
+        XCTAssertEqual(status.notes, [])
+        var others = requested
+        others.isViewerAuthor = false
+        XCTAssertEqual(others.cardStatus(under: classify(others)).notes, ["Changes requested"])
+    }
+
+    func testReviewsNeverChangeWhatADecisionSays() {
+        for decision in ["APPROVED", "REVIEW_REQUIRED", "CHANGES_REQUESTED"] {
             for reviews in [nil, [], ["APPROVED"], ["CHANGES_REQUESTED"]] as [[String]?] {
                 var with = card(decision: decision, reviews: reviews)
                 var without = card(decision: decision)

@@ -11,6 +11,8 @@ public protocol GitHubClient: Sendable {
         includeReviewed: Bool
     ) async throws -> GitHubRefreshResult
     func details(for reference: PullRequestReference) async throws -> PullRequestDetails
+    /// Throws `accountMismatch` when GitHub answers as another login.
+    func details(for reference: PullRequestReference, expectedViewerLogin: String?) async throws -> PullRequestDetails
 }
 
 extension GitHubClient {
@@ -27,16 +29,29 @@ extension GitHubClient {
     ) async throws -> GitHubRefreshResult {
         try await refresh(pins: pins, previous: previous, expectedViewerLogin: expectedViewerLogin)
     }
+
+    /// A client that can't check the login fetches as it always does.
+    public func details(for reference: PullRequestReference, expectedViewerLogin: String?) async throws
+        -> PullRequestDetails
+    {
+        try await details(for: reference)
+    }
 }
 
 extension GHClient {
     public func details(for reference: PullRequestReference) async throws -> PullRequestDetails {
+        try await details(for: reference, expectedViewerLogin: nil)
+    }
+
+    public func details(for reference: PullRequestReference, expectedViewerLogin: String?) async throws
+        -> PullRequestDetails
+    {
         guard reference.host.lowercased() == "github.com" else { throw GitHubError.unsupportedHost }
         let selectors: [String: String] = [
             "contexts":
                 "statusCheckRollup { contexts(first:100, after:$cursor) { nodes { __typename ... on CheckRun { name conclusion status detailsUrl } ... on StatusContext { context state targetUrl } } \(Self.pageInfo) } }",
             "latestReviews":
-                "latestReviews(first:100, after:$cursor) { nodes { author { login } state body submittedAt } \(Self.pageInfo) }",
+                "latestReviews(first:100, after:$cursor) { nodes { author { login } state } \(Self.pageInfo) }",
             "reviewThreads":
                 "reviewThreads(first:100, after:$cursor) { nodes { isResolved comments(last:1) { nodes { body createdAt author { login } } } } \(Self.pageInfo) }",
         ]
@@ -65,12 +80,13 @@ extension GHClient {
                         """
                         query StowDetails($owner:String!,$repository:String!,$number:Int!,$cursor:String) {
                           repository(owner:$owner,name:$repository) { pullRequest(number:$number) { \(fields) } }
+                          \(Self.viewerLogin)
                         }
                         """,
                         [
                             "owner": .string(reference.owner), "repository": .string(reference.repository),
                             "number": .integer(reference.number), "cursor": cursor.map(GraphQLValue.string) ?? .null,
-                        ])
+                        ], as: expectedViewerLogin)
                     let pr = page.data["repository"]["pullRequest"]
                     if pr.isNull { throw GitHubError.unavailable }
                     successfulPages += 1
@@ -159,6 +175,8 @@ extension GHClient {
                 } while true
             } catch is CancellationError { throw CancellationError() } catch GitHubError.unavailable {
                 throw GitHubError.unavailable
+            } catch GitHubError.accountMismatch(let actual) {
+                throw GitHubError.accountMismatch(actualLogin: actual)
             } catch {
                 complete = false
                 connectionComplete = false
@@ -203,15 +221,22 @@ public struct GitHubRefreshResult: Sendable {
     public var isComplete: Bool
     public var warning: String?
     public var fetchedAt: Date
+    /// Known cards GitHub says don't exist, which leave the board.
+    public var goneIDs: Set<String>
+    /// Where GitHub now keeps the pull requests of renamed or moved repositories, by their old ID.
+    public var moved: [String: PullRequestReference]
     public init(
         viewerLogin: String, snapshots: [PullRequestSnapshot], isComplete: Bool = true,
-        warning: String? = nil, fetchedAt: Date = .now
+        warning: String? = nil, fetchedAt: Date = .now, goneIDs: Set<String> = [],
+        moved: [String: PullRequestReference] = [:]
     ) {
         self.viewerLogin = viewerLogin
         self.snapshots = snapshots
         self.isComplete = isComplete
         self.warning = warning
         self.fetchedAt = fetchedAt
+        self.goneIDs = goneIDs
+        self.moved = moved
     }
 }
 
@@ -263,11 +288,30 @@ public actor GHClient: GitHubClient {
 
     private struct Envelope {
         var data: GraphQLValue
-        var hasErrors: Bool
-        var isRateLimited: Bool
+        /// Where each error happened. An empty path is about the whole answer.
+        var errorPaths: [[GraphQLValue]]
+        /// The top-level fields GitHub found nothing for.
+        var notFound: Set<String>
+
+        var hasErrors: Bool { !errorPaths.isEmpty }
+
+        /// True when no error is about what's at `path`, something inside it, or something around it.
+        func isClean(at path: [GraphQLValue]) -> Bool {
+            !errorPaths.contains { zip($0, path).allSatisfy { $0 == $1 } }
+        }
+
+        /// The list at `path`, each node with whether it came without errors.
+        func nodes(at path: [String]) -> [(node: GraphQLValue, isClean: Bool)] {
+            let keys = path.map(GraphQLValue.string)
+            return path.reduce(data) { $0[$1] }.array.enumerated()
+                .map { ($0.element, isClean(at: keys + [.integer($0.offset)])) }
+        }
     }
 
-    private func request(_ query: String, _ variables: [String: GraphQLValue] = [:]) async throws -> Envelope {
+    /// With a `login`, throws `accountMismatch` when GitHub answers as another one.
+    private func request(
+        _ query: String, _ variables: [String: GraphQLValue] = [:], as login: String? = nil
+    ) async throws -> Envelope {
         try Task.checkCancellation()
         if let retryAt, retryAt > .now { throw GitHubError.rateLimited(until: retryAt) }
         guard let transport else { throw GitHubError.executableNotFound }
@@ -313,13 +357,21 @@ public actor GHClient: GitHubClient {
             }
             throw GitHubError.requestFailed
         }
+        if let login, let actual = data["viewer"]["login"].string,
+            login.caseInsensitiveCompare(actual) != .orderedSame
+        {
+            throw GitHubError.accountMismatch(actualLogin: actual)
+        }
         // gh exits nonzero for GraphQL errors even when useful partial data is present.
-        return Envelope(
-            data: data, hasErrors: !errors.isEmpty || response.statusCode >= 400 || response.exitCode != 0,
-            isRateLimited: limited)
+        var errorPaths = errors.map { $0["path"].array }
+        if response.statusCode >= 400 || (errors.isEmpty && response.exitCode != 0) { errorPaths.append([]) }
+        let notFound = errors.filter { $0["type"].string == "NOT_FOUND" }.compactMap { $0["path"].array.first?.string }
+        return Envelope(data: data, errorPaths: errorPaths, notFound: Set(notFound))
     }
 
     private static let pageInfo = "pageInfo { hasNextPage endCursor }"
+    /// Asked with every query, to tell when the login changed.
+    private static let viewerLogin = "viewer { login }"
     private static let recentCommits = "commits(last:3) { nodes { commit { messageHeadline committedDate } } }"
     /// Pull requests per page of the authored list and the review-request search.
     private static let listPageSize = 25
@@ -331,9 +383,10 @@ public actor GHClient: GitHubClient {
     /// The last review threads, with no comment text.
     private static let reviewThreads =
         "reviewThreads(last:\(ReviewActivity.threadLimit)) { totalCount nodes { isResolved comments(last:1) { nodes { author { login } createdAt } } } }"
-    /// The latest approving or rejecting review of each reviewer and the commit it reviewed, with no text.
+    /// The latest approving or rejecting review of each reviewer with write access and the commit it reviewed, with
+    /// no text.
     private static let latestReviews =
-        "latestOpinionatedReviews(first:\(latestReviewLimit)) { totalCount nodes { state commit { oid } } }"
+        "latestOpinionatedReviews(first:\(latestReviewLimit), writersOnly:true) { totalCount nodes { state commit { oid } } }"
     private static let latestReviewLimit = 10
     private static let fields = """
         id number title url state isDraft mergeable mergeStateStatus reviewDecision createdAt updatedAt headRefOid
@@ -372,15 +425,21 @@ public actor GHClient: GitHubClient {
         }
         var complete = !first.hasErrors
         var nodes: [String: (GraphQLValue, Bool)] = [:]
-        func collect(_ values: [GraphQLValue], valid: Bool, authored: Bool = false) {
-            for value in values {
-                if authored && value["author"]["login"].string?.caseInsensitiveCompare(login) != .orderedSame {
+        func collect(_ values: [(node: GraphQLValue, isClean: Bool)], authored: Bool = false) {
+            for (node, isClean) in values {
+                if authored && node["author"]["login"].string?.caseInsensitiveCompare(login) != .orderedSame {
                     continue
                 }
-                if let ref = Self.reference(value) { nodes[ref.id] = (value, valid) }
+                if let ref = Self.reference(node) { nodes[ref.id] = (node, isClean) }
             }
         }
-        collect(first.data["viewer"]["pullRequests"]["nodes"].array, valid: !first.hasErrors, authored: true)
+        let authoredPath = ["viewer", "pullRequests", "nodes"]
+        collect(first.nodes(at: authoredPath), authored: true)
+        var oldByID = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let pinnedIDs = Set(pins.map(\.id))
+        var notFound: [PullRequestReference] = []
+        var goneIDs = Set<String>()
+        var moved: [String: PullRequestReference] = [:]
         var reviewedNodes: [String: GraphQLValue] = [:]
         var reviewedComplete = false
         do {
@@ -396,28 +455,28 @@ public actor GHClient: GitHubClient {
                 }
                 let page = try await request(
                     """
-                    query StowAuthored($cursor:String!) { viewer { pullRequests(first:\(Self.listPageSize), after:$cursor, states:OPEN, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { \(Self.fields) } \(Self.pageInfo) } } }
-                    """, ["cursor": .string(cursor)])
+                    query StowAuthored($cursor:String!) { viewer { login pullRequests(first:\(Self.listPageSize), after:$cursor, states:OPEN, orderBy:{field:UPDATED_AT,direction:DESC}) { nodes { \(Self.fields) } \(Self.pageInfo) } } }
+                    """, ["cursor": .string(cursor)], as: login)
                 connection = page.data["viewer"]["pullRequests"]
                 complete = complete && !page.hasErrors && Self.validConnection(connection)
-                collect(connection["nodes"].array, valid: !page.hasErrors, authored: true)
+                collect(page.nodes(at: authoredPath), authored: true)
                 pages += 1
             }
             complete = complete && Self.validConnection(connection)
             let requestsComplete = try await search(
-                "StowReviewRequests", "is:pr is:open user-review-requested:@me", selection: Self.fields
-            ) { collect($0, valid: $1) }
+                "StowReviewRequests", "is:pr is:open user-review-requested:@me", selection: Self.fields, as: login
+            ) { collect($0) }
             complete = complete && requestsComplete
             if includeReviewed {
                 reviewedComplete = try await search(
                     "StowReviewed", "is:pr is:open reviewed-by:@me -author:@me",
-                    selection: "\(Self.fields) \(Self.reviewedFields)"
-                ) { values, valid in
-                    for value in values {
-                        guard let ref = Self.reference(value) else { continue }
-                        reviewedNodes[ref.id] = value
+                    selection: "\(Self.fields) \(Self.reviewedFields)", as: login
+                ) { values in
+                    for (node, isClean) in values {
+                        guard let ref = Self.reference(node) else { continue }
+                        reviewedNodes[ref.id] = node
                         // Another list's good copy stays.
-                        if nodes[ref.id]?.1 != true { nodes[ref.id] = (value, valid) }
+                        if nodes[ref.id]?.1 != true { nodes[ref.id] = (node, isClean) }
                     }
                 }
                 complete = complete && reviewedComplete
@@ -444,23 +503,42 @@ public actor GHClient: GitHubClient {
                     )
                 }
                 if selections.isEmpty { continue }
-                let page = try await request("query StowPinned { \(selections.joined(separator: " ")) }")
-                complete = complete && !page.hasErrors
+                let page = try await request(
+                    "query StowPinned { \(Self.viewerLogin) \(selections.joined(separator: " ")) }", as: login)
+                if !page.isClean(at: [.string("viewer")]) { complete = false }
                 for (alias, ref) in aliases {
                     let node = page.data[alias]["pullRequest"]
+                    let isClean = page.isClean(at: [.string(alias)])
                     if node.isNull {
+                        if page.notFound.contains(alias) {
+                            // An unpinned card goes once it was never read, or wasn't found twice in a row.
+                            let old = oldByID[ref.id]
+                            if !pinnedIDs.contains(ref.id), old?.nodeID == nil || old?.isUnavailable == true {
+                                goneIDs.insert(ref.id)
+                                continue
+                            }
+                            notFound.append(ref)
+                        } else {
+                            complete = false
+                        }
                         // Explicit resolution failure retains the old card and never fabricates a terminal state.
                         nodes[ref.id] = (.object(["_unavailable": .bool(true)]), false)
-                        complete = false
-                    } else {
-                        nodes[ref.id] = (node, !page.hasErrors)
+                        continue
                     }
+                    complete = complete && isClean
+                    let current = Self.reference(node) ?? ref
+                    if current.id != ref.id { moved[ref.id] = current }
+                    if nodes[current.id]?.1 != true { nodes[current.id] = (node, isClean) }
                 }
             }
-        } catch is CancellationError { throw CancellationError() } catch { complete = false }
+        } catch is CancellationError { throw CancellationError() } catch GitHubError.accountMismatch(let actual) {
+            throw GitHubError.accountMismatch(actualLogin: actual)
+        } catch { complete = false }
 
         var snapshots: [PullRequestSnapshot] = []
-        let oldByID = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for (oldID, reference) in moved where oldByID[reference.id] == nil {
+            oldByID[reference.id] = oldByID[oldID]
+        }
         let refsByID = Dictionary(
             (pins + previous.map(\.reference)).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for id in nodes.keys.sorted() {
@@ -490,19 +568,21 @@ public actor GHClient: GitHubClient {
                     }
                     let page = try await request(
                         """
-                        query StowReviewerPage($id:ID!,$cursor:String!) { node(id:$id) { ... on PullRequest { reviewRequests(first:100,after:$cursor) { nodes { requestedReviewer { __typename ... on User { id login } ... on Team { id name } } } \(Self.pageInfo) } } } }
-                        """, ["id": .string(nodeID), "cursor": .string(cursor)])
+                        query StowReviewerPage($id:ID!,$cursor:String!) { \(Self.viewerLogin) node(id:$id) { ... on PullRequest { reviewRequests(first:100,after:$cursor) { nodes { requestedReviewer { __typename ... on User { id login } ... on Team { id name } } } \(Self.pageInfo) } } } }
+                        """, ["id": .string(nodeID), "cursor": .string(cursor)], as: login)
                     connection = page.data["node"]["reviewRequests"]
                     requestNodes += connection["nodes"].array
                     requestComplete = requestComplete && !page.hasErrors && Self.validConnection(connection)
                     pages += 1
                 }
-            } catch is CancellationError { throw CancellationError() } catch { requestComplete = false }
+            } catch is CancellationError { throw CancellationError() } catch GitHubError.accountMismatch(let actual) {
+                throw GitHubError.accountMismatch(actualLogin: actual)
+            } catch { requestComplete = false }
             complete = complete && requestComplete
             guard
                 var snapshot = Self.snapshot(
                     node, viewerLogin: login, viewerID: viewerID,
-                    requests: requestNodes, complete: requestComplete, now: now)
+                    requests: requestNodes, isClean: valid, complete: requestComplete, now: now)
             else {
                 complete = false
                 continue
@@ -526,7 +606,8 @@ public actor GHClient: GitHubClient {
         // On an incomplete fetch, absence conveys nothing. Retain previous data, marked stale.
         if !complete {
             let present = Set(snapshots.map(\.id))
-            for var old in previous where !present.contains(old.id) {
+            for var old in previous
+            where !present.contains(old.id) && !goneIDs.contains(old.id) && moved[old.id] == nil {
                 old.markStale()
                 old.readinessIsComplete = false
                 snapshots.append(old)
@@ -534,19 +615,28 @@ public actor GHClient: GitHubClient {
         }
         let warning: String?
         if complete {
-            warning = nil
+            warning = notFound.isEmpty ? nil : Self.notFoundWarning(notFound)
         } else if let retryAt, retryAt > .now {
             warning = GitHubError.rateLimited(until: retryAt).localizedDescription + " Partial results are retained."
         } else {
             warning =
                 "Some GitHub data could not be refreshed. Existing cards are retained; incomplete cards cannot be ready."
         }
-        return .init(viewerLogin: login, snapshots: snapshots, isComplete: complete, warning: warning, fetchedAt: now)
+        return .init(
+            viewerLogin: login, snapshots: snapshots, isComplete: complete && notFound.isEmpty, warning: warning,
+            fetchedAt: now, goneIDs: goneIDs, moved: moved)
+    }
+
+    private static func notFoundWarning(_ references: [PullRequestReference]) -> String {
+        let names = references.map(\.displayName).sorted()
+        let others = names.count > 1 ? " and \(names.count - 1) more" : ""
+        return "GitHub can’t find \(names[0])\(others). Check the link and your access, or unpin it."
     }
 
     /// Follows every page of a search, the same way for each list; false when it couldn't read them all.
     private func search(
-        _ operation: String, _ query: String, selection: String, collecting: ([GraphQLValue], Bool) -> Void
+        _ operation: String, _ query: String, selection: String, as login: String,
+        collecting: ([(node: GraphQLValue, isClean: Bool)]) -> Void
     ) async throws -> Bool {
         var complete = true
         var cursor: String?
@@ -555,12 +645,12 @@ public actor GHClient: GitHubClient {
         repeat {
             let page = try await request(
                 """
-                query \(operation)($cursor:String) { search(query:"\(query)", type:ISSUE, first:\(Self.listPageSize), after:$cursor) { issueCount nodes { ... on PullRequest { \(selection) } } \(Self.pageInfo) } }
-                """, ["cursor": cursor.map(GraphQLValue.string) ?? .null])
+                query \(operation)($cursor:String) { \(Self.viewerLogin) search(query:"\(query)", type:ISSUE, first:\(Self.listPageSize), after:$cursor) { issueCount nodes { ... on PullRequest { \(selection) } } \(Self.pageInfo) } }
+                """, ["cursor": cursor.map(GraphQLValue.string) ?? .null], as: login)
             let search = page.data["search"]
             complete = complete && !page.hasErrors && Self.validConnection(search)
             if (search["issueCount"].int ?? 0) > Self.searchResultLimit { complete = false }
-            collecting(search["nodes"].array, !page.hasErrors)
+            collecting(page.nodes(at: ["search", "nodes"]))
             pages += 1
             if search["pageInfo"]["hasNextPage"].bool != true { break }
             guard pages < maxPages, let next = search["pageInfo"]["endCursor"].string, seen.insert(next).inserted
@@ -572,20 +662,24 @@ public actor GHClient: GitHubClient {
 
     private static func snapshot(
         _ node: GraphQLValue, viewerLogin: String, viewerID: String,
-        requests: [GraphQLValue], complete: Bool, now: Date
+        requests: [GraphQLValue], isClean: Bool, complete: Bool, now: Date
     ) -> PullRequestSnapshot? {
         guard let ref = reference(node), let title = node["title"].string else { return nil }
         let author = node["author"]["login"].string
+        // No checks are known only from an answer without errors.
         let checksKnown =
-            node.object.keys.contains("statusCheckRollup")
-            && (node["statusCheckRollup"].isNull || node["statusCheckRollup"]["state"].string != nil)
+            node["statusCheckRollup"]["state"].string != nil
+            || (isClean && node.object.keys.contains("statusCheckRollup") && node["statusCheckRollup"].isNull)
         let direct = requests.contains {
             $0["requestedReviewer"]["__typename"].string == "User" && $0["requestedReviewer"]["id"].string == viewerID
         }
         let requestTypesKnown = requests.allSatisfy {
             let reviewer = $0["requestedReviewer"]
-            return reviewer["__typename"].string == "Team"
-                || (reviewer["__typename"].string == "User" && reviewer["id"].string != nil)
+            return switch reviewer["__typename"].string {
+            case "Team", "Bot", "Mannequin", "EnterpriseTeam": true
+            case "User": reviewer["id"].string != nil
+            default: false
+            }
         }
         let state = node["state"].string ?? "UNKNOWN"
         let mergeable = node["mergeable"].string
@@ -613,7 +707,7 @@ public actor GHClient: GitHubClient {
             updatedAt: node["updatedAt"].string.flatMap(date),
             fetchedAt: now, observedStateSince: now,
             terminalObservedAt: state == "CLOSED" || state == "MERGED" ? now : nil,
-            isStale: !readyComplete)
+            isStale: !complete)
         snapshot.reviewActivity = reviewActivity(node["reviewThreads"])
         snapshot.latestReviewStates = latestReviewStates(
             node["latestOpinionatedReviews"], head: node["headRefOid"].string)

@@ -1,4 +1,5 @@
 import Foundation
+import StowExtensionSDK
 
 /// What a note is about: a pull request, a module's item, or a web page.
 public enum NoteLink: Hashable, Sendable {

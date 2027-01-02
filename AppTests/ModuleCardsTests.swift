@@ -43,6 +43,50 @@ final class ModuleCardsTests: XCTestCase {
         XCTAssertNil(store.github.message)
     }
 
+    func testAnEmptySectionSaysNothingNeedsYouOnlyOnceARefreshConfirmsIt() async throws {
+        let others = card(2, "Synthetic card of another owner", owner: "beta")
+        let (store, client) = try await startStore { call, _ in
+            GitHubRefreshResult(
+                viewerLogin: "synthetic-viewer", snapshots: call == 4 ? [others] : [], isComplete: call != 2)
+        }
+        store.base.pullRequests = []
+        var text: String? { store.section(.waiting)?.emptyText }
+        XCTAssertEqual(text, "Not refreshed.")
+        await client.set(failure: .requestFailed)
+        await store.refresh()
+        XCTAssertEqual(text, "Not refreshed.")
+        await client.set(failure: nil)
+        await client.hold()
+        let refresh = Task { await store.refresh() }
+        let holding = await waitUntil { await client.isHolding }
+        XCTAssertTrue(holding)
+        XCTAssertEqual(text, "Checking…")
+        await client.release()
+        await refresh.value
+        XCTAssertEqual(text, "Nothing found, but the last refresh was incomplete.")
+        await store.refresh()
+        XCTAssertEqual(text, "No pull requests waiting.")
+        await store.refresh()
+        XCTAssertEqual(store.section(.waiting)?.cards.count, 1)
+        XCTAssertNil(text)
+        store.setOwnerSelection(OwnerSelection(["acme"]))
+        XCTAssertEqual(text, "Nothing from the selected organizations.")
+    }
+
+    func testARenamedRepositoryTakesItsPinAndNotesAlong() async throws {
+        let (old, new) = (ready.reference, PullRequestReference(owner: "acme", repository: "renamed", number: 1))
+        var moved = ready
+        moved.reference = new
+        let result = GitHubRefreshResult(viewerLogin: "synthetic-viewer", snapshots: [moved], moved: [old.id: new])
+        let (store, _) = try await startStore { _, _ in result }
+        store.pin(old)
+        let note = store.addNote("Synthetic", reference: old)
+        await store.refresh()
+        XCTAssertEqual(store.boardCards.map(\.card.id), [new.id])
+        XCTAssertEqual(store.boardCards.map(\.isPinned), [true])
+        XCTAssertEqual(store.note(note)?.pullRequest, new)
+    }
+
     func testTurningGitHubOffAndOnAgainWaitsForARefresh() async throws {
         let (store, client) = try await startStore()
         await store.refresh()
@@ -167,9 +211,9 @@ final class ModuleCardsTests: XCTestCase {
         return folder
     }
 
-    private func card(_ number: Int, _ title: String) -> PullRequestSnapshot {
+    private func card(_ number: Int, _ title: String, owner: String = "acme") -> PullRequestSnapshot {
         PullRequestSnapshot(
-            reference: .init(owner: "acme", repository: "app", number: number), title: title, isViewerAuthor: true)
+            reference: .init(owner: owner, repository: "app", number: number), title: title, isViewerAuthor: true)
     }
 
     /// Pins during a refresh, which asks for another one, and waits for both.

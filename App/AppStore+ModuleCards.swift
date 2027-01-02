@@ -119,8 +119,19 @@ extension AppStore {
         let cards = cards(in: spec.id)
         guard !cards.isEmpty || spec.emptyText != nil else { return nil }
         return BoardCardSection(
-            id: spec.id, title: spec.title, moduleID: moduleID, emptyText: spec.emptyText,
+            id: spec.id, title: spec.title, moduleID: moduleID,
+            emptyText: cards.isEmpty ? emptyText(of: spec, by: moduleID) : nil,
             raisesAttention: spec.raisesAttention, cards: cards)
+    }
+
+    /// What an empty section says. Only a refresh that brought everything says there is nothing.
+    private func emptyText(of spec: ModuleSectionSpec, by moduleID: String) -> String? {
+        let run = run(of: moduleID)
+        if run.isStale { return run.isRefreshing ? "Checking…" : "Not refreshed." }
+        if run.isIncomplete { return "Nothing found, but the last refresh was incomplete." }
+        let dismissed = dismissedItems
+        let isFiltered = cards(of: moduleID).contains { $0.card.sectionID == spec.id && !dismissed.contains($0.id) }
+        return isFiltered ? "Nothing from the selected organizations." : spec.emptyText
     }
 
     /// Where the board shows each note. A note on a card the board lists sits under it. With Settings → Modules →

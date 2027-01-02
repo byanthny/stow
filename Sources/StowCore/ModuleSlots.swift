@@ -27,6 +27,19 @@ public struct ModuleSlot: Equatable, Sendable {
     }
 
     public func isPinned(_ itemID: String) -> Bool { pins.contains { $0.itemID == itemID } }
+
+    /// Moves what the slot holds about items to their new IDs.
+    public mutating func move(_ items: [String: ModulePin]) {
+        guard !items.isEmpty else { return }
+        var ids = Set<String>()
+        pins = pins.map { items[$0.itemID] ?? $0 }.filter { ids.insert($0.itemID).inserted }
+        ids = []
+        dismissedItemIDs = dismissedItemIDs.map { items[$0]?.itemID ?? $0 }.filter { ids.insert($0).inserted }
+        for (old, new) in items {
+            guard let date = seenAt.removeValue(forKey: old) else { continue }
+            seenAt[new.itemID] = max(seenAt[new.itemID] ?? date, date)
+        }
+    }
 }
 
 /// What the state saves for a module, by its ID.

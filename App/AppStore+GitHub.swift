@@ -26,17 +26,26 @@ extension AppStore {
         if base.githubEnabled, !isDemo, !isStopped {
             if let githubOverride {
                 githubClient = githubOverride
-            } else if let executable = GHClient.discoverExecutable(
-                preferredPath: base.ghExecutablePath, excluding: dataFolder)
-            {
+            } else if let executable = foundGH {
                 githubClient =
                     githubClientFactory?(executable) ?? GHClient(executableURL: executable, excluding: dataFolder)
             } else {
                 run.isStale = true
-                run.message = "GitHub is unavailable. Install gh or choose its executable in Settings."
+                run.message =
+                    "Stow can’t find the GitHub CLI (gh). Install it, or choose its location in Settings → Modules."
             }
         }
         restartModules()
+    }
+
+    private var foundGH: URL? {
+        GHClient.discoverExecutable(preferredPath: base.ghExecutablePath, excluding: dataFolder)
+    }
+
+    /// True while GitHub is on and there is no `gh` to ask it with.
+    var needsGitHubCLI: Bool {
+        base.githubEnabled && !isDemo && run(of: GitHubModuleID.module).message != nil
+            && !canAsk(GitHubModuleID.module)
     }
 
     func answerGitHubSetup(useGitHub: Bool) {
@@ -86,6 +95,8 @@ extension AppStore {
     func canAsk(_ moduleID: String) -> Bool { moduleID != GitHubModuleID.module || githubClient != nil }
 
     func refresh() async {
+        // `gh` may have been installed since.
+        if needsGitHubCLI, !isStopped, foundGH != nil { configureGitHub() }
         guard isLoaded, !isRestoringBackup, !isPaused, !isStopped, base.githubEnabled, !isDemo,
             canAsk(GitHubModuleID.module)
         else { return }

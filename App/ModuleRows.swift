@@ -281,8 +281,8 @@ extension SettingsCatalog {
                 get: { layout.hidesNotesForHiddenOwners }, set: { store.setHidesNotesForHiddenOwners($0) }),
             .toggle(
                 "board.keepsOnlySelectedOwners", "Keep only selected organizations on disk",
-                hint:
-                    "Leaves other organizations’ pull requests out of this profile’s files and backups. Pins are kept.",
+                hint: "Leaves other organizations’ pull requests out of this profile’s files and backups. Pins are kept."
+                    + (store.base.ownerSelection.isAll ? " Every organization is selected now, so all are kept." : ""),
                 keywords: "privacy save", moduleID: id, get: { store.base.keepsOnlySelectedOwners },
                 set: { store.setKeepsOnlySelectedOwners($0) }),
         ]
@@ -293,7 +293,9 @@ extension SettingsCatalog {
         var entries: [SettingsEntry] = [
             SettingsEntry("github.executable", "gh location", keywords: "choose command line cli path", moduleID: id) {
                 let path = store.base.ghExecutablePath
-                SettingsRow("gh location", hint: path ?? "Find gh automatically") {
+                let missing = "Stow can’t find gh. Install the GitHub CLI, or choose where it is."
+                SettingsRow("gh location", hint: store.needsGitHubCLI ? missing : path ?? "Find gh automatically") {
+                    if store.needsGitHubCLI { GitHubCLIButton() }
                     Button("Choose gh…") { store.chooseGH() }
                     if path != nil {
                         Button("Reset") { store.setExecutablePath(nil) }.accessibilityLabel("Reset gh location")
@@ -308,6 +310,15 @@ extension SettingsCatalog {
                 })
         }
         return entries + [dismissedEntry(id)]
+    }
+}
+
+/// Opens the GitHub CLI's page, where it can be installed from.
+struct GitHubCLIButton: View {
+    var body: some View {
+        Button("Get GitHub CLI") {
+            if let url = URL(string: "https://cli.github.com") { AppStore.openLink(url) }
+        }.controlSize(.small).accessibilityIdentifier("github.getCLI")
     }
 }
 

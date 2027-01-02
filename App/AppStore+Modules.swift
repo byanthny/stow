@@ -14,6 +14,8 @@ final class ModuleRun {
     /// True until a refresh confirms the saved data this session, and again after one fails.
     var isStale: Bool
     var isRefreshing = false
+    /// True while the last refresh kept couldn't read everything.
+    var isIncomplete = false
     /// When the last refresh that didn't fail began.
     @ObservationIgnored var lastAttempt: ContinuousClock.Instant?
     /// The last refresh kept, and the newest request made by then. Any other request up to it began from older data.
@@ -34,6 +36,7 @@ final class ModuleRun {
     func forget() {
         memory = .object([:])
         isStale = true
+        isIncomplete = false
         drawn = nil
         details = [:]
     }

@@ -113,8 +113,9 @@ struct GitHubTests {
         let snapshot = try #require(result.snapshots.first)
         #expect(snapshot.mergeStateStatus == "FUTURE_STATE")
         #expect(snapshot.reviewDecision == "FUTURE_REVIEW")
-        #expect(snapshot.isStale)
+        #expect(!snapshot.isStale)
         #expect(!snapshot.readinessIsComplete)
+        #expect(classify(snapshot).reason == .readinessUnknown)
     }
 
     @Test func authoredConnectionConfirmsViewerAuthorInsteadOfAssuming() async throws {
@@ -357,7 +358,7 @@ struct GitHubTests {
             #expect(card.readinessIsComplete)
             #expect(await transport.count == 2)
             let list = try #require(await transport.queries.first)
-            #expect(list.contains("latestOpinionatedReviews(first:10) { totalCount nodes { state commit { oid } } }"))
+            #expect(list.contains("latestOpinionatedReviews(first:10, writersOnly:true) { totalCount nodes { state commit { oid } } }"))
             #expect(list.contains("headRefOid"))
         }
     }
@@ -1156,6 +1157,17 @@ struct GHProcessTests {
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: gh)
         let response = try await request(link, timeout: 30)
         #expect(String(decoding: response.body, as: UTF8.self) == gh.resolvingSymlinksInPath().path)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func ghIsAskedForOneGraphQLRequestWithItsUsageReportsOff() async throws {
+        let gh = try fakeGH(
+            #"cat >/dev/null; printf 'HTTP/2.0 200 OK\r\n\r\n%s|%s|%s' "$*" "$GH_TELEMETRY" "$HOME""#)
+        defer { cleanUp(gh) }
+        let response = try await request(gh, timeout: 30)
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? ""
+        #expect(
+            String(decoding: response.body, as: UTF8.self)
+                == "api --hostname github.com graphql --input - --include|false|\(home)")
     }
 
     @Test(.timeLimit(.minutes(1))) func timedOutRequestLeavesNoChildAlive() async throws {

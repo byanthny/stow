@@ -18,6 +18,26 @@ final class ModuleSlotTests: XCTestCase {
         XCTAssertNoThrow(try read.githubState())
     }
 
+    func testAMovedItemTakesItsPinDismissalAndNotesAlong() throws {
+        let (old, new) = (
+            PullRequestReference(owner: "example", repository: "old", number: 1),
+            PullRequestReference(owner: "example", repository: "new", number: 1)
+        )
+        let (earlier, later) = (Date(timeIntervalSince1970: 1), Date(timeIntervalSince1970: 2))
+        var slot = ModuleSlot(
+            pins: [old.modulePin, new.modulePin], dismissedItemIDs: ["other", old.id], seenAt: [old.id: later, new.id: earlier])
+        slot.move([old.id: new.modulePin])
+        XCTAssertEqual(slot.pins, [new.modulePin])
+        XCTAssertEqual(slot.dismissedItemIDs, ["other", new.id])
+        XCTAssertEqual(slot.seenAt, [new.id: later])
+
+        let module = GitHubModuleID.module
+        let moved = [old.id: new.modulePin]
+        XCTAssertEqual(NoteLink.pullRequest(old).following(moved, in: module), .pullRequest(new))
+        XCTAssertEqual(NoteLink.pullRequest(old).following(moved, in: "org.example.other"), .pullRequest(old))
+        XCTAssertEqual(NoteLink.pullRequest(new).following(moved, in: module), .pullRequest(new))
+    }
+
     private func state() -> AppState {
         var state = AppState()
         let reference = PullRequestReference(owner: "Example", repository: "Desktop", number: 27)

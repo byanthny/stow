@@ -38,7 +38,7 @@ extension AppStore {
             let outcome = await host.details(
                 ModuleDetailsRequest(
                     instanceID: request.instanceID, itemID: item.itemID, configuration: request.configuration,
-                    data: request.data), moduleID: item.moduleID)
+                    data: request.data, expectedIdentity: request.expectedIdentity), moduleID: item.moduleID)
             guard !Task.isCancelled, detailTokens[item] == token, generation == sessionGeneration,
                 enabledModules.contains(item.moduleID)
             else { return }

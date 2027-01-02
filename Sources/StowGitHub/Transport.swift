@@ -129,6 +129,9 @@ private final class DataBuffer {
 
 /// One launch of `gh`. Its pipes, deadline, and cancellation are handled on one serial queue, and nothing blocks.
 private final class ProcessControl: @unchecked Sendable {
+    private static let arguments = ["api", "--hostname", "github.com", "graphql", "--input", "-", "--include"]
+    /// Stow's own, with the GitHub CLI's usage reports off.
+    private static let environment = ProcessInfo.processInfo.environment.merging(["GH_TELEMETRY": "false"]) { $1 }
     private let queue = DispatchQueue(label: "org.stow.gh")
     // The rest is used only on `queue`.
     private var continuation: CheckedContinuation<GraphQLResponse, any Error>?
@@ -174,7 +177,8 @@ private final class ProcessControl: @unchecked Sendable {
             return finish(throwing: GitHubError.requestFailed)
         }
         p.executableURL = executable
-        p.arguments = ["api", "--hostname", "github.com", "graphql", "--input", "-", "--include"]
+        p.arguments = Self.arguments
+        p.environment = Self.environment
         p.standardOutput = stdout
         p.standardError = stderr
         p.standardInput = stdin

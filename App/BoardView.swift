@@ -88,6 +88,9 @@ struct BoardView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 14).padding(.bottom, 14)
                         }
+                        if store.needsGitHubCLI, module ?? GitHubModuleID.module == GitHubModuleID.module {
+                            GitHubCLIButton().padding(.horizontal, 14).padding(.bottom, 14)
+                        }
                         if module == nil { AccessoryViews(store: store) }
                     }.accessibilityElement(children: .contain).accessibilityLabel("Board contents").padding(.bottom, 14)
                 }
