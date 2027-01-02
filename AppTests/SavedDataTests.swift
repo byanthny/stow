@@ -1,0 +1,117 @@
+import Foundation
+import StowCore
+import XCTest
+
+@testable import Stow
+
+/// What a profile's store does with saved data, without windows, with synthetic, temporary state.
+@MainActor
+final class SavedDataTests: XCTestCase {
+    private var folder = URL(fileURLWithPath: "/")
+    private let secrets = InMemorySecretStore()
+    private var stateURL: URL { folder.appendingPathComponent("state.json") }
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "StowSavedDataTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws { try FileManager.default.removeItem(at: folder) }
+
+    func testARestoreLeavesPrivacySettingsOn() async throws {
+        let store = await open()
+        defer { store.stop() }
+        store.setHidesNotePreviews(true)
+        store.setKeepsOnlySelectedOwners(true)
+        var backup = AppState()
+        backup.notes = [Note(markdown: "Synthetic restored note")]
+        let restored = await store.restoreBackup(backup)
+        XCTAssertTrue(restored)
+        XCTAssertEqual(store.notes.map(\.markdown), ["Synthetic restored note"])
+        XCTAssertTrue(store.hidesNotePreviews)
+        XCTAssertTrue(store.base.keepsOnlySelectedOwners)
+    }
+
+    func testARestoreOverDataThatDidNotOpenKeepsSecureNotesReadable() async throws {
+        let first = await open()
+        let secure = try XCTUnwrap(first.addSecureNote(title: "Synthetic", secret: "synthetic secret", expiry: .never))
+        let damaged = first.addNote("Synthetic note")
+        first.setHidesNotePreviews(true)
+        _ = await first.flush()
+        let backup = try StowBackup.decode(StowBackup.encode(first.snapshot()))
+        let scope = first.base.secretScope
+        first.stop()
+        try Data([0xFF]).write(to: first.notesDirectory.appendingPathComponent("\(damaged.uuidString).md"))
+
+        let store = await open()
+        defer { store.stop() }
+        XCTAssertTrue(store.storageNeedsRecovery)
+        let restored = await store.restoreBackup(backup)
+        XCTAssertTrue(restored)
+        XCTAssertNotNil(scope)
+        XCTAssertEqual(store.base.secretScope, scope)
+        XCTAssertEqual(store.secret(of: secure), .found("synthetic secret"))
+        XCTAssertTrue(store.hidesNotePreviews)
+        XCTAssertEqual(store.note(damaged)?.markdown, "Synthetic note")
+        XCTAssertEqual(store.noteFileMessage?.contains("What Stow couldn’t read"), true)
+    }
+
+    func testAProfileANewerStowSavedIsLeftAlone() async throws {
+        let saved = Data("{\"schemaVersion\":2,\"metadata\":{\"schemaVersion\":\(AppState.currentVersion + 1)}}".utf8)
+        try saved.write(to: stateURL)
+        let store = await open()
+        defer { store.stop() }
+        XCTAssertTrue(store.storageNeedsRecovery)
+        XCTAssertTrue(store.needsNewerStow)
+        XCTAssertEqual(
+            store.saveError,
+            "A newer version of Stow saved this profile. Nothing was changed. Update Stow to open it.")
+        store.addNote("Synthetic note")
+        let flushed = await store.flush()
+        XCTAssertFalse(flushed)
+        let restored = await store.restoreBackup(AppState())
+        XCTAssertFalse(restored)
+        XCTAssertEqual(try Data(contentsOf: stateURL), saved)
+    }
+
+    func testASecretLeftInItsNotesFileAddsNoNote() async throws {
+        let first = await open()
+        let id = try XCTUnwrap(first.addSecureNote(title: "Synthetic", secret: "synthetic secret", expiry: .never))
+        _ = await first.flush()
+        first.stop()
+        let file = first.notesDirectory.appendingPathComponent("\(id.uuidString).md")
+        try Data("synthetic secret".utf8).write(to: file)
+
+        let store = await open()
+        defer { store.stop() }
+        XCTAssertEqual(store.notes.map(\.id), [id])
+        XCTAssertEqual(store.secret(of: id), .found("synthetic secret"))
+        XCTAssertEqual(try Data(contentsOf: file), Data())
+
+        store.stop()
+        try Data("written by another app".utf8).write(to: file)
+        let reopened = await open()
+        defer { reopened.stop() }
+        XCTAssertEqual(reopened.notes.map(\.markdown).sorted(), ["", "written by another app"])
+    }
+
+    func testACopyMadeWhileSavingFailsKeepsWhatIsInMemory() async throws {
+        let store = await open()
+        defer { store.stop() }
+        let typed = store.addNote("first")
+        let damaged = store.addNote("second")
+        _ = await store.flush()
+        try Data([0xFF]).write(to: store.notesDirectory.appendingPathComponent("\(damaged.uuidString).md"))
+        store.editNote(typed, markdown: "typed since")
+        let copy = try await store.portableSnapshot()
+        XCTAssertEqual(copy.notes.map(\.markdown).sorted(), ["second", "typed since"])
+        XCTAssertNotNil(store.saveError, "An export says so when this is set")
+    }
+
+    private func open() async -> AppStore {
+        let store = AppStore(stateURL: stateURL, accessoryProviders: [], secrets: secrets, modules: [])
+        await store.start()
+        return store
+    }
+}

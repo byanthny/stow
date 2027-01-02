@@ -13,26 +13,36 @@ struct SaveFailure: View {
             Group {
                 if isCompact {
                     HStack(spacing: 8) {
-                        Label("Not saved", systemImage: "exclamationmark.triangle").help(error)
+                        message("Not saved").help(error)
                             .accessibilityLabel("Not saved. \(error)")
                         Spacer(minLength: 0)
                         action
                     }.padding(.horizontal, 12).padding(.vertical, 5)
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .fixedSize(horizontal: false, vertical: true)
+                        message(error).fixedSize(horizontal: false, vertical: true)
                         action
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 }
             }
-            .font(theme.font(size: 11)).foregroundStyle(.stowAmber)
+            .font(theme.font(size: 11))
             .accessibilityElement(children: .contain).accessibilityIdentifier("saveFailure")
         }
     }
 
+    /// Its words keep the text color, which every note color leaves readable.
+    private func message(_ text: String) -> some View {
+        Label {
+            Text(text).foregroundStyle(.stowText)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.stowAmber)
+        }
+    }
+
     @ViewBuilder private var action: some View {
-        if store.storageNeedsRecovery {
+        if store.needsNewerStow {
+            EmptyView()
+        } else if store.storageNeedsRecovery {
             Button("Recover saved data…", action: confirmRecovery).buttonStyle(.link)
         } else {
             Button("Retry saving") { Task { _ = await store.flush() } }.buttonStyle(.link)
@@ -43,7 +53,7 @@ struct SaveFailure: View {
         let choice = StowAlert.run(
             "Back up saved data and start recovery?",
             "Stow keeps a backup of state.json and of any note files it can’t read. Then it opens the notes and settings it can read, or starts fresh, and adds the notes you’ve written since.",
-            buttons: ["Back up and recover", "Cancel"])
-        if choice == 0 { Task { await store.recoverState() } }
+            buttons: ["Cancel", "Back up and recover"], escape: 0)
+        if choice == 1 { Task { await store.recoverState() } }
     }
 }

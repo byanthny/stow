@@ -12,8 +12,8 @@ final class DataTransfer {
 
     /// The action `status` and `error` are about.
     private(set) var lastAction: Action?
-    private(set) var status: String?
-    private(set) var error: String?
+    private(set) var status: String? { didSet { if let status { Announcement.post(status) } } }
+    private(set) var error: String? { didSet { if let error { Announcement.post(error) } } }
     private(set) var isRestoring = false
     @ObservationIgnored fileprivate let store: AppStore
 
@@ -72,11 +72,13 @@ final class DataTransfer {
                 let snapshot = try await store.portableSnapshot()
                 let files = MarkdownTransfer.files(for: snapshot.notes)
                 let folder = try DataTransferFiles.exportMarkdown(files, into: parent)
-                status = "Exported \(Self.counted(files.count, "note")) to \(folder.lastPathComponent)."
+                let secure = snapshot.notes.count - files.count
+                let leftOut = secure == 0 ? "" : " \(Self.counted(secure, "secure note")) left out."
+                status =
+                    "Exported \(Self.counted(files.count, "note")) to \(folder.lastPathComponent).\(leftOut)\(unsavedNotice)"
                 NSWorkspace.shared.activateFileViewerSelecting([folder])
             } catch DataTransferFileError.cannotSynchronize {
-                error =
-                    "Recover the saved data first. Your notes in memory have been kept."
+                error = DataTransferActions.recoverFirst(store)
             } catch {
                 self.error = "The notes could not be exported. Check the selected folder and available disk space."
             }
@@ -95,14 +97,11 @@ final class DataTransfer {
                 let snapshot = try await store.portableSnapshot()
                 let data = try StowBackup.encode(snapshot, createdAt: .now)
                 try DataTransferFiles.writePrivateAtomically(data, to: url)
-                status = "Saved backup to \(url.lastPathComponent)."
                 let secure = snapshot.notes.count { $0.secure != nil }
-                if secure > 0 {
-                    status? += " It has only the \(secure == 1 ? "title" : "titles") of \(Self.counted(secure, "secure note"))."
-                }
+                let titles = " It has only the \(secure == 1 ? "title" : "titles") of \(Self.counted(secure, "secure note"))."
+                status = "Saved backup to \(url.lastPathComponent).\(secure > 0 ? titles : "")\(unsavedNotice)"
             } catch DataTransferFileError.cannotSynchronize {
-                error =
-                    "Recover the saved data first. Your notes in memory have been kept."
+                error = DataTransferActions.recoverFirst(store)
             } catch {
                 let reason = (error as? PortabilityError)?.localizedDescription
                 self.error =
@@ -110,6 +109,9 @@ final class DataTransfer {
             }
         }
     }
+
+    /// What a copy made while saving fails can't have.
+    private var unsavedNotice: String { store.saveError == nil ? "" : " \(DataTransferActions.missesOutsideEdits)" }
 
     private static func counted(_ count: Int, _ noun: String) -> String { "\(count) \(noun)\(count == 1 ? "" : "s")" }
 
@@ -132,7 +134,7 @@ final class DataTransfer {
         let choice = StowAlert.run(
             "Replace current notes and settings?",
             "“\(url.lastPathComponent)” contains \(Self.counted(restored.notes.count, "note")) and \(Self.counted(restored.pullRequests.count, "cached pull request")). Restoring replaces current notes and settings. GitHub stays as it is here, privacy settings you’ve turned on stay on, and accessories come back turned off. Your current data and old notes folder are kept as backups. Reopen the new notes folder in external editors afterward; the old folder will no longer be watched.",
-            buttons: ["Cancel", "Replace and restore"])
+            buttons: ["Cancel", "Replace and restore"], escape: 0)
         guard choice == 1 else { return }
         isRestoring = true
         Task { @MainActor in
@@ -177,6 +179,15 @@ enum DataTransferActions {
     static var markdownType: UTType { UTType(filenameExtension: "md", conformingTo: .plainText) ?? .plainText }
     static var backupType: UTType { UTType(filenameExtension: "stowbackup", conformingTo: .json) ?? .json }
 
+    static let missesOutsideEdits = "Saving is failing, so edits made in other apps aren’t in it."
+
+    /// Why a profile whose saved data didn't open can't be copied.
+    static func recoverFirst(_ store: AppStore) -> String {
+        store.needsNewerStow
+            ? "Update Stow to open this profile first. Your notes in memory have been kept."
+            : "Recover the saved data first. Your notes in memory have been kept."
+    }
+
     static func exportNote(_ note: Note, store: AppStore) {
         guard let file = MarkdownTransfer.files(for: [note]).first else { return }
         let panel = NSSavePanel()
@@ -193,10 +204,11 @@ enum DataTransferActions {
                     return
                 }
                 try DataTransferFiles.writePrivateAtomically(Data(current.markdown.utf8), to: url)
+                if store.saveError != nil {
+                    StowAlert.run("Exported “\(url.lastPathComponent)”", missesOutsideEdits, buttons: ["OK"])
+                }
             } catch DataTransferFileError.cannotSynchronize {
-                showError(
-                    "Recover the saved data first. Your notes in memory have been kept."
-                )
+                showError(recoverFirst(store))
             } catch {
                 showError("The note could not be exported. Check the selected folder and available disk space.")
             }

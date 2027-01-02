@@ -6,7 +6,7 @@ struct ProfileMoveJournal: Codable, Equatable, Sendable {
     static let filename = ".moving.json"
     static let currentVersion = 1
     static let maximumBytes = 1024 * 1024
-    /// A profile's files, in the order they move.
+    /// A profile's files in move order: those that mark a folder as a profile go first.
     static let itemPatterns = [
         "state.json", ProfileIdentity.filename, "notes", "notes-<UUID>", "state.json.*", "notes.backup-*",
         "notes-*.backup-*", "pre-restore-*.stowbackup",

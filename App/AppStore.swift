@@ -97,7 +97,9 @@ final class AppStore {
     }
     /// A new installation asks once before using an existing GitHub CLI login.
     var offersGitHubSetup = false
-    var storageNeedsRecovery = false
+    var storageNeedsRecovery = false { didSet { if !storageNeedsRecovery { needsNewerStow = false } } }
+    /// The saved data is a newer Stow's, so updating opens it and a recovery isn't offered.
+    private(set) var needsNewerStow = false
     /// Each module's refreshes and memory this session, GitHub's too.
     let moduleRuns: [String: ModuleRun]
     /// The cards whose details are open this session.
@@ -163,8 +165,9 @@ final class AppStore {
     @ObservationIgnored private let makeSecrets: (String) -> any SecretStore
     @ObservationIgnored private var madeSecrets: (scope: String, store: any SecretStore)?
     /// Where this profile's secure notes keep their secrets, named by the scope saved in its state.
-    var secrets: any SecretStore {
-        let scope = base.secretScope?.uuidString ?? "unscoped"
+    var secrets: any SecretStore { secrets(in: base.secretScope) }
+    private func secrets(in secretScope: UUID?) -> any SecretStore {
+        let scope = secretScope?.uuidString ?? "unscoped"
         if let madeSecrets, madeSecrets.scope == scope { return madeSecrets.store }
         let store = makeSecrets(scope)
         madeSecrets = (scope, store)
@@ -240,6 +243,9 @@ final class AppStore {
             }
         } catch {
             storageNeedsRecovery = true
+            if case .unsupportedVersion(let version) = error as? StateError {
+                needsNewerStow = version > AppState.currentVersion
+            }
             notesDirectory = await repository.notesDirectory
             saveError = openingFailure(error)
             // Unreadable state starts with GitHub and accessories off.
@@ -289,9 +295,12 @@ final class AppStore {
     /// Replaces the whole state: the notes become new models and the board's frame leaves `base`.
     func adopt(_ state: AppState) {
         for note in notes { note.markRemoved() }
+        let secrets = secrets(in: state.secretScope)
         // Text another app wrote into a secure note's file is kept as a note of its own.
         notes = state.notes.flatMap { note -> [NoteModel] in
             guard note.secure != nil, !note.markdown.isEmpty else { return [NoteModel(note)] }
+            // Text left there when Stow stopped before emptying the file is already the note's secret.
+            if (try? secrets.secret(for: note.id)) == note.markdown { return [NoteModel(note)] }
             return [NoteModel(Note(markdown: note.markdown)), NoteModel(note)]
         }
         boardFrame = state.boardFrame

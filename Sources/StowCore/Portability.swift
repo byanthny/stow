@@ -56,6 +56,7 @@ extension AppState {
         result.githubEnabled = false
         result.keepsReviewedPullRequests = false
         result.ghExecutablePath = nil
+        // A copy under another ID never shares the original's Keychain items.
         if !keepingSecretScope { result.secretScope = nil }
         for index in result.extensionInstances.indices { result.extensionInstances[index].isEnabled = false }
         for index in result.moduleInstances.indices { result.moduleInstances[index].isEnabled = false }

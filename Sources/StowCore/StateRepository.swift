@@ -37,6 +37,8 @@ public struct StateRecovery: Equatable, Sendable {
     public var backup: URL?
     public var notesBackup: URL?
     public var state: AppState?
+    /// Notes folders from restored backups, newest first, when the index that says which one was in use can't be read.
+    public var otherNotes: [URL] = []
 }
 
 /// The JSON index holds metadata; UUID.md files are the canonical, unmodified Markdown sources.
@@ -113,7 +115,10 @@ public actor StateRepository {
                 struct Metadata: Decodable { var schemaVersion: Int }
                 var metadata: Metadata
             }
-            if try decoder.decode(Inner.self, from: data).metadata.schemaVersion == 1 { schema1Source = data }
+            let innerVersion = try decoder.decode(Inner.self, from: data).metadata.schemaVersion
+            // A newer version may have moved keys this one needs, so its number is read first.
+            guard innerVersion <= AppState.currentVersion else { throw StateError.unsupportedVersion(innerVersion) }
+            if innerVersion == 1 { schema1Source = data }
             let diskState = try decoder.decode(DiskState.self, from: data)
             let directoryName = diskState.notesDirectoryName ?? "notes"
             guard Self.validDirectoryName(directoryName) else { throw StateError.corrupt }
@@ -309,6 +314,8 @@ public actor StateRepository {
             pendingRetained[id] = note
         }
         var merged: [Note] = []
+        // Copies of text another app wrote: the note each came from and the file's bytes.
+        var copied: [UUID: (original: UUID, disk: Data)] = [:]
         let now = Date.now
         for var note in candidates {
             let originalLocal = Data(note.markdown.utf8)
@@ -373,6 +380,7 @@ public actor StateRepository {
                         copy.frame = nil
                         copy.secure = nil
                         merged.append(copy)
+                        copied[copy.id] = (note.id, disk)
                         pendingRetained[copy.id] = copy
                         conflictIDs.append(copy.id)
                     }
@@ -387,6 +395,7 @@ public actor StateRepository {
                 copy.frame = nil
                 copy.secure = nil
                 merged.append(copy)
+                copied[copy.id] = (note.id, disk)
                 pendingRetained[copy.id] = copy
                 conflictIDs.append(copy.id)
             }
@@ -449,6 +458,8 @@ public actor StateRepository {
                         }
                         // If a later step fails, the next save knows this file as Stow's own.
                         baselines[note.id] = data
+                        // Nor does it copy the same outside text again.
+                        if let copy = copied[note.id] { baselines[copy.original] = copy.disk }
                     }
                 }
             }
@@ -575,7 +586,7 @@ public actor StateRepository {
     /// Explicit recovery. An index that reads is copied to a backup and keeps its settings, its secure notes, and
     /// each note whose file reads. Otherwise the index and the notes folder move to backups before starting fresh.
     @discardableResult public func recoverByBackingUp() async throws -> StateRecovery {
-        if let recovery = recoverReadableIndex() { return recovery }
+        if let recovery = try recoverReadableIndex() { return recovery }
         let suffix = "backup-\(UUID().uuidString)"
         var backup: URL?
         var movedIndex = false
@@ -615,28 +626,46 @@ public actor StateRepository {
         expectsNotesDirectory = false
         notesDirectoryIdentity = nil
         notesDirectoryWentMissing = false
-        return StateRecovery(backup: backup, notesBackup: notesBackup)
+        return StateRecovery(backup: backup, notesBackup: notesBackup, otherNotes: restoredNotesFolders())
     }
 
-    /// Opens what the index and the notes folder still hold, or nil when the index can't be read.
-    private func recoverReadableIndex() -> StateRecovery? {
+    /// Opens what the index and the notes folder still hold, or nil when they can't be opened. Throws, changing
+    /// nothing, when what it can read can't be backed up.
+    private func recoverReadableIndex() throws -> StateRecovery? {
+        guard let data = try? LiveNoteIO.read(url, maximumBytes: LiveNoteIO.maximumIndexBytes),
+            (try? readIndex(data)) != nil
+        else { return nil }
         let suffix = "backup-\(UUID().uuidString)"
+        let backup = url.appendingPathExtension(suffix)
+        let notesBackup: URL?
         do {
-            guard let data = try LiveNoteIO.read(url, maximumBytes: LiveNoteIO.maximumIndexBytes) else { return nil }
-            _ = try readIndex(data)
-            let backup = url.appendingPathExtension(suffix)
             try LiveNoteIO.write(data, to: backup, replace: false)
-            let notesBackup = try setAsideUnreadableFiles(suffix)
-            requiresRecovery = false
-            return StateRecovery(
-                backup: backup, notesBackup: notesBackup, state: try loadState(withoutMissingNotes: true))
+            notesBackup = try setAsideUnreadableFiles(suffix)
         } catch {
+            try? LiveNoteIO.remove(backup)
+            throw StateError.recoveryFailed
+        }
+        requiresRecovery = false
+        guard let state = try? loadState(withoutMissingNotes: true) else {
             requiresRecovery = true
             return nil
         }
+        return StateRecovery(backup: backup, notesBackup: notesBackup, state: state)
+    }
+
+    /// The folders beside the index that restores made, newest first.
+    private func restoredNotesFolders() -> [URL] {
+        func made(_ folder: URL) -> Date {
+            (try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast
+        }
+        let beside = try? FileManager.default.contentsOfDirectory(
+            at: url.deletingLastPathComponent(), includingPropertiesForKeys: [.creationDateKey])
+        return (beside ?? []).filter { $0.lastPathComponent != "notes" && Self.validDirectoryName($0.lastPathComponent) }
+            .sorted { made($0) > made($1) }
     }
 
     /// Moves note files that can't be read, or a folder that can't be listed, beside the notes folder. Returns where.
+    /// When one can't be moved, the others go back.
     private func setAsideUnreadableFiles(_ suffix: String) throws -> URL? {
         guard try LiveNoteIO.exists(notesDirectory) else { return nil }
         let aside = notesDirectory.appendingPathExtension(suffix)
@@ -647,8 +676,17 @@ public actor StateRepository {
         let unreadable = files.values.filter { (try? LiveNoteIO.readNote($0)) == nil }
         guard !unreadable.isEmpty else { return nil }
         try LiveNoteIO.ensureDirectory(aside)
-        for file in unreadable {
-            try FileManager.default.moveItem(at: file, to: aside.appendingPathComponent(file.lastPathComponent))
+        var moved: [(from: URL, to: URL)] = []
+        do {
+            for file in unreadable {
+                let target = aside.appendingPathComponent(file.lastPathComponent)
+                try FileManager.default.moveItem(at: file, to: target)
+                moved.append((file, target))
+            }
+        } catch {
+            for move in moved { try? FileManager.default.moveItem(at: move.to, to: move.from) }
+            _ = aside.path.withCString { Darwin.rmdir($0) }
+            throw error
         }
         return aside
     }

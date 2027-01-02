@@ -123,9 +123,18 @@ public enum PrivateFile {
         prepared(signature)
         let status = temporary.path.withCString { source in
             url.path.withCString { destination in
-                replacing ? Darwin.rename(source, destination) : Darwin.link(source, destination)
+                replacing ? Darwin.rename(source, destination) : place(source, at: destination)
             }
         }
         guard status == 0 else { throw PrivateFileError.unwritable }
+    }
+
+    /// Gives `source` the unused name `destination`, also on a volume without hard links. Returns 0 once it has.
+    private static func place(_ source: UnsafePointer<CChar>, at destination: UnsafePointer<CChar>) -> Int32 {
+        if Darwin.link(source, destination) == 0 { return 0 }
+        guard errno == ENOTSUP || errno == EPERM else { return -1 }
+        var info = stat()
+        guard Darwin.lstat(destination, &info) != 0, errno == ENOENT else { return -1 }
+        return Darwin.rename(source, destination)
     }
 }

@@ -39,9 +39,10 @@ extension AppStore {
         // The first secure note names the profile's secrets, and the name is saved with it.
         if base.secretScope == nil { base.secretScope = UUID() }
         do { try secrets.setSecret(secret, for: note.id) } catch {
-            noteFileMessage = "The secure note couldn’t be saved to the Keychain."
+            noteFileMessage = Self.keychainProblems[0]
             return nil
         }
+        clearKeychainProblem()
         discardEmptyDraft()
         notes.insert(NoteModel(note), at: 0)
         requestFocus(note.id)
@@ -49,9 +50,24 @@ extension AppStore {
         return note.id
     }
 
+    private static let keychainProblems = [
+        "The secure note couldn’t be saved to the Keychain.",
+        "The note couldn’t be saved to the Keychain, so it stays as it was.",
+    ]
+
+    /// Takes back that the Keychain refused a note, once it takes one.
+    private func clearKeychainProblem() {
+        if let noteFileMessage, Self.keychainProblems.contains(noteFileMessage) { self.noteFileMessage = nil }
+    }
+
     /// Whether the name of the profile's secrets can be saved; until a recovery it can't.
     private func canKeepSecrets() -> Bool {
-        if storageNeedsRecovery { noteFileMessage = "Recover the saved data before keeping text in the Keychain." }
+        if storageNeedsRecovery {
+            noteFileMessage =
+                needsNewerStow
+                ? "Update Stow to open this profile before keeping text in the Keychain."
+                : "Recover the saved data before keeping text in the Keychain."
+        }
         return !storageNeedsRecovery
     }
 
@@ -60,9 +76,10 @@ extension AppStore {
         guard let note = note(id), note.secure == nil, !note.markdown.isEmpty, canKeepSecrets() else { return false }
         if base.secretScope == nil { base.secretScope = UUID() }
         do { try secrets.setSecret(textWithLink(note.markdown, link: note.link), for: id) } catch {
-            noteFileMessage = "The note couldn’t be saved to the Keychain, so it stays as it was."
+            noteFileMessage = Self.keychainProblems[1]
             return false
         }
+        clearKeychainProblem()
         madePlainIDs.remove(id)
         if draftNoteID == id { draftNoteID = nil }
         let now = Date.now

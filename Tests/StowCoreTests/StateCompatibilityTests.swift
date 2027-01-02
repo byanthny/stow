@@ -219,7 +219,8 @@ final class StateCompatibilityTests: XCTestCase {
         var index = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.version030Index.utf8)) as? [String: Any])
         var metadata = try XCTUnwrap(index["metadata"] as? [String: Any])
         metadata["schemaVersion"] = AppState.currentVersion + 1
-        metadata["notes"] = []
+        // A newer version may keep its notes under another key.
+        metadata["notes"] = nil
         index["metadata"] = metadata
         let newer = try JSONSerialization.data(withJSONObject: index)
         try newer.write(to: url)

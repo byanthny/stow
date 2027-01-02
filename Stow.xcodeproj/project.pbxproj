@@ -49,6 +49,7 @@
 		6EDEAAB26AA350808FA1FA61 /* AppearanceIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60BB03D3C6E9C1CA520FBF29 /* AppearanceIntegrationTests.swift */; };
 		75CE4C13F752EA7335A731F2 /* SecureNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AA6830856D52C3D683677D0 /* SecureNotes.swift */; };
 		78F81CC38809F80FAD9061B4 /* LaunchMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAD31FFE1EB0783C12611B81 /* LaunchMetrics.swift */; };
+		864CD70ECDDDBA5608C8B28A /* SavedDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25D131E1219D87B55AF49910 /* SavedDataTests.swift */; };
 		8716FF98EFD918D92EA6872C /* DataTransferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B81E0113F9DC9DAA89FFFBD3 /* DataTransferTests.swift */; };
 		8B1D09E085711812EC1FDB42 /* SettingsEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE89116BEF13AAE8CACFE00B /* SettingsEntry.swift */; };
 		8B8DCE72F26FEF281304A2F2 /* Installer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80950A8F606F9A651AD94658 /* Installer.swift */; };
@@ -113,6 +114,7 @@
 		19D02F3553028895177CBABA /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
 		201C19CDEAD22A1FC05D10B0 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		25C40172C524389984E2B041 /* AppStore+ModuleCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+ModuleCards.swift"; sourceTree = "<group>"; };
+		25D131E1219D87B55AF49910 /* SavedDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedDataTests.swift; sourceTree = "<group>"; };
 		2628D883030658E4B8F4CD89 /* ModuleCardsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModuleCardsTests.swift; sourceTree = "<group>"; };
 		2987CC2973BE7AB0CBDF1A72 /* ThemeConfigIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeConfigIntegrationTests.swift; sourceTree = "<group>"; };
 		2B984318AC22D6CC4F5676B9 /* DemoContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoContent.swift; sourceTree = "<group>"; };
@@ -220,6 +222,7 @@
 				CC0C039A0AF72A7E830EC99C /* NoteModelTests.swift */,
 				9A46EDD7D27ADE7A28DF88B0 /* OwnerViewTests.swift */,
 				3727F1F8343238152D9DEA5F /* ProfileTests.swift */,
+				25D131E1219D87B55AF49910 /* SavedDataTests.swift */,
 				8DCA4758F822CE8D5E294D8F /* SectionsAndAppearanceTests.swift */,
 				84B8FE7938EDD5E83A189D0C /* SettingsTests.swift */,
 				2987CC2973BE7AB0CBDF1A72 /* ThemeConfigIntegrationTests.swift */,
@@ -487,6 +490,7 @@
 				524A1707F5035BCB458F7392 /* NoteModelTests.swift in Sources */,
 				672FD01238B147FAE3D08C77 /* OwnerViewTests.swift in Sources */,
 				00C57CAD4D19823917B62DFF /* ProfileTests.swift in Sources */,
+				864CD70ECDDDBA5608C8B28A /* SavedDataTests.swift in Sources */,
 				F42711049E90261D511B21A1 /* SectionsAndAppearanceTests.swift in Sources */,
 				49D1CC186BE6F75E1CD36C33 /* SettingsTests.swift in Sources */,
 				539FD22A5C14EAFD1E4E0D9D /* ThemeConfigIntegrationTests.swift in Sources */,
