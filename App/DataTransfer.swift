@@ -77,7 +77,7 @@ final class DataTransfer {
                 NSWorkspace.shared.activateFileViewerSelecting([folder])
             } catch DataTransferFileError.cannotSynchronize {
                 error =
-                    "Live note files could not be synchronized. Your in-memory notes have been kept. Resolve the save error and try again."
+                    "Recover the saved data first. Your notes in memory have been kept."
             } catch {
                 self.error = "The notes could not be exported. Check the selected folder and available disk space."
             }
@@ -99,7 +99,7 @@ final class DataTransfer {
                 status = "Saved backup to \(url.lastPathComponent)."
             } catch DataTransferFileError.cannotSynchronize {
                 error =
-                    "Live note files could not be synchronized. Your in-memory notes have been kept. Resolve the save error and try again."
+                    "Recover the saved data first. Your notes in memory have been kept."
             } catch {
                 self.error = "The backup could not be saved. Check the selected folder and available disk space."
             }
@@ -188,7 +188,7 @@ enum DataTransferActions {
                 try DataTransferFiles.writePrivateAtomically(Data(current.markdown.utf8), to: url)
             } catch DataTransferFileError.cannotSynchronize {
                 showError(
-                    "Live note files could not be synchronized. Your in-memory notes have been kept. Resolve the save error and try again."
+                    "Recover the saved data first. Your notes in memory have been kept."
                 )
             } catch {
                 showError("The note could not be exported. Check the selected folder and available disk space.")

@@ -288,6 +288,7 @@ extension AppStore {
     }
 
     func pasteOutsideEditor(_ text: String) {
+        guard text.utf8.count <= MarkdownTransfer.maximumNoteByteCount else { return StowAlert.noteTooLarge() }
         switch parsePaste(text) {
         case .pin(let reference, let note):
             pin(reference)

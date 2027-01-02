@@ -8,6 +8,9 @@ public enum StateError: Error, LocalizedError, Equatable, Sendable {
     case unwritable
     case recoveryFailed
     case notesMissing
+    /// Note files, by name, that aren't UTF-8 text, are too large, or can't be read.
+    case unreadableNotes([String])
+    case noteTooLarge
 
     public var errorDescription: String? {
         switch self {
@@ -20,14 +23,19 @@ public enum StateError: Error, LocalizedError, Equatable, Sendable {
         case .unwritable: return "Stow could not save state. Check access to the storage folder."
         case .recoveryFailed: return "Stow could not back up the saved state. The originals have been preserved."
         case .notesMissing: return "The notes folder is missing or was replaced, and some notes aren't in it."
+        case .unreadableNotes(let names):
+            let shown = names.prefix(3).joined(separator: ", ")
+            return "Stow can’t read \(shown)\(names.count > 3 ? " and \(names.count - 3) more" : "")."
+        case .noteTooLarge: return "A note is over 8 MiB."
         }
     }
 }
 
-/// What an explicit recovery kept: where the index was copied or moved, and the state read from it, or nil when
-/// nothing could be read and Stow starts fresh.
+/// What an explicit recovery kept: where the index was copied or moved, where note files were moved, and the state
+/// read from it, or nil when nothing could be read and Stow starts fresh.
 public struct StateRecovery: Equatable, Sendable {
     public var backup: URL?
+    public var notesBackup: URL?
     public var state: AppState?
 }
 
@@ -136,14 +144,19 @@ public actor StateRepository {
             var seen = Set<UUID>()
             var newBaselines: [UUID: Data] = [:]
             var signatures: [String: FileSignature] = [:]
+            var unreadable: [String] = []
             for var note in state.notes {
                 guard seen.insert(note.id).inserted else { throw StateError.corrupt }
                 let sourceURL = files[note.id] ?? notesDirectory.appendingPathComponent("\(note.id.uuidString).md")
-                if let read = try LiveNoteIO.readSigned(sourceURL, maximumBytes: MarkdownTransfer.maximumNoteByteCount)
-                {
+                let read: LiveNoteIO.NoteFile?
+                do { read = try LiveNoteIO.readNote(sourceURL) } catch {
+                    unreadable.append(sourceURL.lastPathComponent)
+                    continue
+                }
+                if let read {
                     let bytes = read.data
                     signatures[sourceURL.lastPathComponent] = read.signature
-                    let externalSource = try LiveNoteIO.source(bytes)
+                    let externalSource = read.source
                     if legacy, Data(note.markdown.utf8) != bytes {
                         // An interrupted migration or pre-existing UUID file contains another body.
                         // Keep v1's source on the original identity and recover the file as a copy.
@@ -175,13 +188,14 @@ public actor StateRepository {
                 loaded.append(note)
             }
             for (id, file) in files.sorted(by: { $0.key.uuidString < $1.key.uuidString }) where !seen.contains(id) {
-                guard let read = try LiveNoteIO.readSigned(file, maximumBytes: MarkdownTransfer.maximumNoteByteCount)
-                else { continue }
-                signatures[file.lastPathComponent] = read.signature
-                let note = Note(id: id, markdown: try LiveNoteIO.source(read.data))
-                loaded.append(note)
-                newBaselines[id] = read.data
+                do {
+                    guard let read = try LiveNoteIO.readNote(file) else { continue }
+                    signatures[file.lastPathComponent] = read.signature
+                    loaded.append(Note(id: id, markdown: read.source))
+                    newBaselines[id] = read.data
+                } catch { unreadable.append(file.lastPathComponent) }
             }
+            guard unreadable.isEmpty else { throw StateError.unreadableNotes(unreadable.sorted()) }
             state.notes = loaded
             baselines = newBaselines
             baselineNotes = Dictionary(uniqueKeysWithValues: loaded.map { ($0.id, $0) })
@@ -262,13 +276,15 @@ public actor StateRepository {
             }
             currentFiles = try LiveNoteIO.files(in: notesDirectory)
             // Validate every managed file before writing any metadata or source.
+            var unreadable: [String] = []
             for (id, file) in currentFiles {
-                if let read = try LiveNoteIO.readSigned(file, maximumBytes: MarkdownTransfer.maximumNoteByteCount) {
-                    _ = try LiveNoteIO.source(read.data)
+                do {
+                    guard let read = try LiveNoteIO.readNote(file) else { continue }
                     diskData[id] = read.data
                     signatures[file.lastPathComponent] = read.signature
-                }
+                } catch { unreadable.append(file.lastPathComponent) }
             }
+            guard unreadable.isEmpty else { throw StateError.unreadableNotes(unreadable.sorted()) }
             // Replaced since the last save, or during these reads.
             if expectsNotesDirectory,
                 identity != notesDirectoryIdentity || identity != FolderIdentity(at: notesDirectory)
@@ -322,7 +338,7 @@ public actor StateRepository {
                     pendingAdoptions.removeValue(forKey: note.id)
                 }
             }
-            guard local.count <= MarkdownTransfer.maximumNoteByteCount else { throw StateError.unwritable }
+            guard local.count <= MarkdownTransfer.maximumNoteByteCount else { throw StateError.noteTooLarge }
             let baseline = baselines[note.id] ?? pendingDeletions[note.id]
             var disk = diskData[note.id]
             if disk == nil, migrationSource != nil, migrationIDs.contains(note.id) { disk = baseline }
@@ -432,6 +448,8 @@ public actor StateRepository {
                             noteFiles.record($0, for: target)
                             signatures[target.lastPathComponent] = $0
                         }
+                        // If a later step fails, the next save knows this file as Stow's own.
+                        baselines[note.id] = data
                     }
                 }
             }
@@ -442,9 +460,13 @@ public actor StateRepository {
             // Deletions are last: a failed metadata write never destroys note source.
             for id in removedIDs {
                 guard let file = currentFiles[id] else { continue }
+                let signature = signatures.removeValue(forKey: file.lastPathComponent)
                 noteFiles.record(nil, for: file)
-                signatures[file.lastPathComponent] = nil
-                try LiveNoteIO.remove(file)
+                do { try LiveNoteIO.remove(file) } catch {
+                    // Everything else is saved. The next save tries again.
+                    signatures[file.lastPathComponent] = signature
+                    pendingStale[id] = diskData[id]
+                }
             }
         } catch { throw StateError.unwritable }
         noteFiles.replace(with: signatures)
@@ -558,6 +580,7 @@ public actor StateRepository {
         let suffix = "backup-\(UUID().uuidString)"
         var backup: URL?
         var movedIndex = false
+        var notesBackup: URL?
         do {
             if try LiveNoteIO.exists(url) {
                 let target = url.appendingPathExtension(suffix)
@@ -566,7 +589,9 @@ public actor StateRepository {
                 movedIndex = true
             }
             if try LiveNoteIO.exists(notesDirectory) {
-                try FileManager.default.moveItem(at: notesDirectory, to: notesDirectory.appendingPathExtension(suffix))
+                let target = notesDirectory.appendingPathExtension(suffix)
+                try FileManager.default.moveItem(at: notesDirectory, to: target)
+                notesBackup = target
             }
         } catch {
             if movedIndex, let backup { try? FileManager.default.moveItem(at: backup, to: url) }
@@ -591,7 +616,7 @@ public actor StateRepository {
         expectsNotesDirectory = false
         notesDirectoryIdentity = nil
         notesDirectoryWentMissing = false
-        return StateRecovery(backup: backup)
+        return StateRecovery(backup: backup, notesBackup: notesBackup)
     }
 
     /// Opens what the index and the notes folder still hold, or nil when the index can't be read.
@@ -602,27 +627,30 @@ public actor StateRepository {
             _ = try readIndex(data)
             let backup = url.appendingPathExtension(suffix)
             try LiveNoteIO.write(data, to: backup, replace: false)
-            try setAsideUnreadableFiles(suffix)
+            let notesBackup = try setAsideUnreadableFiles(suffix)
             requiresRecovery = false
-            return StateRecovery(backup: backup, state: try loadState(withoutMissingNotes: true))
+            return StateRecovery(
+                backup: backup, notesBackup: notesBackup, state: try loadState(withoutMissingNotes: true))
         } catch {
             requiresRecovery = true
             return nil
         }
     }
 
-    /// Moves note files that can't be read, or a folder that can't be listed, beside the notes folder.
-    private func setAsideUnreadableFiles(_ suffix: String) throws {
-        guard try LiveNoteIO.exists(notesDirectory) else { return }
+    /// Moves note files that can't be read, or a folder that can't be listed, beside the notes folder. Returns where.
+    private func setAsideUnreadableFiles(_ suffix: String) throws -> URL? {
+        guard try LiveNoteIO.exists(notesDirectory) else { return nil }
         let aside = notesDirectory.appendingPathExtension(suffix)
         guard let files = try? LiveNoteIO.files(in: notesDirectory) else {
-            return try FileManager.default.moveItem(at: notesDirectory, to: aside)
+            try FileManager.default.moveItem(at: notesDirectory, to: aside)
+            return aside
         }
-        for file in files.values {
-            let data = try? LiveNoteIO.read(file, maximumBytes: MarkdownTransfer.maximumNoteByteCount)
-            if let data, (try? LiveNoteIO.source(data)) != nil { continue }
-            try LiveNoteIO.ensureDirectory(aside)
+        let unreadable = files.values.filter { (try? LiveNoteIO.readNote($0)) == nil }
+        guard !unreadable.isEmpty else { return nil }
+        try LiveNoteIO.ensureDirectory(aside)
+        for file in unreadable {
             try FileManager.default.moveItem(at: file, to: aside.appendingPathComponent(file.lastPathComponent))
         }
+        return aside
     }
 }

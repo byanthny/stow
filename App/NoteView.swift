@@ -74,6 +74,8 @@ struct NoteView: View {
                 if let onCollapse { Color.clear.contentShape(Rectangle()).onTapGesture(perform: onCollapse) }
             }
 
+            if detached { SaveFailure(store: store, isCompact: true) }
+
             if let reference = note.pullRequest {
                 Button {
                     AppStore.openLink(reference.url)

@@ -59,6 +59,19 @@ enum LiveNoteIO {
         }
     }
 
+    struct NoteFile {
+        var data: Data
+        var signature: FileSignature
+        var source: String
+    }
+
+    /// A note's file, or nil when there is none. Throws when it can't be read as a note.
+    static func readNote(_ url: URL) throws -> NoteFile? {
+        try readSigned(url, maximumBytes: MarkdownTransfer.maximumNoteByteCount).map {
+            NoteFile(data: $0.data, signature: $0.signature, source: try source($0.data))
+        }
+    }
+
     static func source(_ data: Data) throws -> String {
         do { return try MarkdownTransfer.decodeNote(data) } catch { throw StateError.corrupt }
     }

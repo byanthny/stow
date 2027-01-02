@@ -7,6 +7,16 @@ import XCTest
 
 @MainActor
 final class AppearanceIntegrationTests: XCTestCase {
+    func testAnEditFitsOnlyWhileTheNoteStaysWithinItsLimit() {
+        let limit = MarkdownTransfer.maximumNoteByteCount
+        let full = String(repeating: "a", count: limit) as NSString
+        XCTAssertTrue(NativeEditor.fits("b", in: "a", replacing: NSRange(location: 0, length: 0)))
+        XCTAssertFalse(NativeEditor.fits("b", in: full, replacing: NSRange(location: 0, length: 0)))
+        XCTAssertTrue(NativeEditor.fits("b", in: full, replacing: NSRange(location: 0, length: 1)))
+        XCTAssertFalse(NativeEditor.fits("é", in: full, replacing: NSRange(location: 0, length: 1)))
+        XCTAssertTrue(NativeEditor.fits("", in: full, replacing: NSRange(location: 0, length: limit)))
+    }
+
     func testTextChangedOutsideTheEditorClearsItsUndo() throws {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered,

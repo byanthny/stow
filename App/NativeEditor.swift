@@ -109,6 +109,15 @@ struct NativeEditor: NSViewRepresentable {
         return CGSize(width: width, height: min(max(height, fitsText.lowerBound), fitsText.upperBound))
     }
 
+    /// Whether a note can hold `text` once `replacement` takes the place of `range`.
+    static func fits(_ replacement: String, in text: NSString, replacing range: NSRange) -> Bool {
+        let limit = MarkdownTransfer.maximumNoteByteCount
+        // A UTF-16 unit takes at most three bytes in UTF-8.
+        if text.length * 3 + replacement.utf8.count <= limit { return true }
+        let kept = (text as String).utf8.count - text.substring(with: range).utf8.count
+        return kept + replacement.utf8.count <= limit
+    }
+
     /// Shows text that changed outside the editor. Undo steps for the old text go, as their places no longer match.
     static func replaceText(of editor: NSTextView, with text: String) {
         let selection = editor.selectedRange()
@@ -404,6 +413,14 @@ struct NativeEditor: NSViewRepresentable {
             styledSpans = spans
             styledLength = storage.length
             edits = []
+        }
+
+        func textView(
+            _ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString replacement: String?
+        ) -> Bool {
+            let fits = NativeEditor.fits(replacement ?? "", in: textView.string as NSString, replacing: range)
+            if !fits { DispatchQueue.main.async { StowAlert.noteTooLarge() } }
+            return fits
         }
 
         func textDidChange(_ notification: Notification) {

@@ -76,6 +76,7 @@ struct BoardView: View {
                 .windowHeaderRow(chrome, horizontal: 15, vertical: 8)
             }
             Divider().overlay(.white.opacity(0.025))
+            SaveFailure(store: store)
             ScrollViewReader { proxy in
                 ScrollView {
                     // Section headers stay pinned so a long list still shows which section it is in.
@@ -122,6 +123,7 @@ struct BoardView: View {
         HStack(spacing: 5) {
             Spacer()
             switch BoardFooter(store: store) {
+            case .notSaved: Text("Not saved").foregroundStyle(.stowAmber)
             case .notesOnly: Text("Notes only")
             case .updated(let refreshed):
                 MinuteAge(clock: store.clock) { now in Text("Updated \(refreshed.shortAge(relativeTo: now))") }
@@ -135,21 +137,15 @@ struct BoardView: View {
         VStack(alignment: .leading, spacing: 12) {
             if store.offersGitHubSetup { githubSetup }
             ForEach(store.accountMismatches) { accountMismatchBanner($0) }
-            if let error = store.saveError {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(error, systemImage: "exclamationmark.triangle").font(theme.font(size: 11))
-                    Button(store.storageNeedsRecovery ? "Recover saved data…" : "Retry saving") {
-                        if store.storageNeedsRecovery {
-                            confirmRecovery()
-                        } else {
-                            Task { _ = await store.flush() }
-                        }
-                    }.buttonStyle(.link).font(theme.font(size: 11))
-                }.foregroundStyle(.stowAmber)
-            }
             if let message = store.noteFileMessage {
-                Label(message, systemImage: "doc.on.doc")
-                    .font(theme.font(size: 11)).foregroundStyle(.stowAmber)
+                HStack(alignment: .top, spacing: 6) {
+                    Label(message, systemImage: "doc.on.doc").fixedSize(horizontal: false, vertical: true)
+                        .font(theme.font(size: 11)).foregroundStyle(.stowAmber)
+                    Spacer(minLength: 4)
+                    QuietIconButton(symbol: "xmark", label: "Dismiss message", scale: .small) {
+                        store.noteFileMessage = nil
+                    }
+                }.accessibilityElement(children: .contain).accessibilityIdentifier("noteFileMessage")
             }
             if let release = profile.manager?.updates.notice { updateNotice(release) }
         }
@@ -376,14 +372,6 @@ struct BoardView: View {
     /// New secure note…, from the lock beside the Notes composer.
     private func newSecureNote() {
         store.newSecureNote(appearance: theme.appKitAppearance)
-    }
-
-    private func confirmRecovery() {
-        let choice = StowAlert.run(
-            "Back up saved data and start recovery?",
-            "Stow keeps a backup of state.json and of any note files it can’t read. Then it opens the notes and settings it can read, or starts fresh, and adds the notes you’ve written since.",
-            buttons: ["Back up and recover", "Cancel"])
-        if choice == 0 { Task { await store.recoverState() } }
     }
 }
 
@@ -649,6 +637,7 @@ extension NotesHeading {
 
 /// What the board's footer says.
 enum BoardFooter: Equatable {
+    case notSaved
     /// No module is on.
     case notesOnly
     /// GitHub is on and last refreshed then.
@@ -658,7 +647,9 @@ enum BoardFooter: Equatable {
 
 extension BoardFooter {
     @MainActor init(store: AppStore) {
-        if store.enabledModules.isEmpty {
+        if store.saveError != nil {
+            self = .notSaved
+        } else if store.enabledModules.isEmpty {
             self = .notesOnly
         } else if store.base.githubEnabled, let refreshed = store.base.lastRefreshAt {
             self = .updated(refreshed)

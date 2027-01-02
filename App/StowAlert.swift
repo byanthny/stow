@@ -2,6 +2,10 @@ import AppKit
 
 /// Shows a modal alert and says which button was chosen.
 enum StowAlert {
+    @MainActor static func noteTooLarge() {
+        run("That doesn’t fit in one note", "A note holds up to 8 MiB of text.", buttons: ["OK"])
+    }
+
     /// Runs the alert, in the warning style NSAlert uses by default, and returns the index of the chosen button in
     /// `buttons`. The first button is the default.
     @MainActor @discardableResult

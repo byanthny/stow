@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		00C57CAD4D19823917B62DFF /* ProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3727F1F8343238152D9DEA5F /* ProfileTests.swift */; };
+		135867E2CCE657B30F380FD4 /* Announcement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89FB5931E113D7C2BBF61F69 /* Announcement.swift */; };
 		171B0677970FA6787208CA74 /* NotesFolderWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ADBB4BA961022731A776296 /* NotesFolderWatcher.swift */; };
 		1C0BEB775F084C612B0AD961 /* ProfileSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2504016B8A69BAA7774CCD3 /* ProfileSession.swift */; };
 		1C3EF5AACC70254970C9D6FB /* AppStore+ModuleCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C40172C524389984E2B041 /* AppStore+ModuleCards.swift */; };
@@ -52,6 +53,7 @@
 		8B1D09E085711812EC1FDB42 /* SettingsEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE89116BEF13AAE8CACFE00B /* SettingsEntry.swift */; };
 		8B8DCE72F26FEF281304A2F2 /* Installer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80950A8F606F9A651AD94658 /* Installer.swift */; };
 		8DD90C64E41676B4C9B12284 /* AccessoryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D697814A7679D4593407DE8 /* AccessoryViews.swift */; };
+		9418EA394A1EAE3857FC18BC /* SaveFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02A72B89ADBF849D58FE7B4D /* SaveFailure.swift */; };
 		951157544F8EAEA6A79F588F /* NoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF5ED088B70B60243755E42B /* NoteView.swift */; };
 		98C76D004268907ED1B13C92 /* SettingsTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11D6F805339F397A694CE8F2 /* SettingsTransfer.swift */; };
 		9A2B8071D36912169269309B /* AppStore+GitHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35CA220B5CE278E5DCF974CE /* AppStore+GitHub.swift */; };
@@ -98,6 +100,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		02A72B89ADBF849D58FE7B4D /* SaveFailure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveFailure.swift; sourceTree = "<group>"; };
 		0448B539E19FC90E95F418E4 /* SettingsCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsCatalog.swift; sourceTree = "<group>"; };
 		05C4506C886EF4B45C916DB6 /* StowAlert.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StowAlert.swift; sourceTree = "<group>"; };
 		05DA2B14BF4483FA192835A1 /* SettingsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsRow.swift; sourceTree = "<group>"; };
@@ -130,6 +133,7 @@
 		80950A8F606F9A651AD94658 /* Installer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Installer.swift; sourceTree = "<group>"; };
 		8351104FE09C8908E1BC4682 /* stow */ = {isa = PBXFileReference; lastKnownFileType = folder; name = stow; path = .; sourceTree = SOURCE_ROOT; };
 		84B8FE7938EDD5E83A189D0C /* SettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsTests.swift; sourceTree = "<group>"; };
+		89FB5931E113D7C2BBF61F69 /* Announcement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Announcement.swift; sourceTree = "<group>"; };
 		8B0D144BAD4F615EEEFC81F5 /* Desktop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Desktop.swift; sourceTree = "<group>"; };
 		8C0194DB456833F4C0105A0E /* AppStore+ModuleItems.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppStore+ModuleItems.swift"; sourceTree = "<group>"; };
 		8DCA4758F822CE8D5E294D8F /* SectionsAndAppearanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionsAndAppearanceTests.swift; sourceTree = "<group>"; };
@@ -267,6 +271,7 @@
 				93CE947474698911D7470E99 /* ProfileRows.swift */,
 				A2504016B8A69BAA7774CCD3 /* ProfileSession.swift */,
 				7A23F5051D12BE7F3E8D686F /* PullDownMenu.swift */,
+				02A72B89ADBF849D58FE7B4D /* SaveFailure.swift */,
 				9AA6830856D52C3D683677D0 /* SecureNotes.swift */,
 				0448B539E19FC90E95F418E4 /* SettingsCatalog.swift */,
 				FE89116BEF13AAE8CACFE00B /* SettingsEntry.swift */,
@@ -314,6 +319,7 @@
 		BF66C1C452AE243E35D94A7B /* utils */ = {
 			isa = PBXGroup;
 			children = (
+				89FB5931E113D7C2BBF61F69 /* Announcement.swift */,
 				19D02F3553028895177CBABA /* Motion.swift */,
 			);
 			path = utils;
@@ -494,6 +500,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				8DD90C64E41676B4C9B12284 /* AccessoryViews.swift in Sources */,
+				135867E2CCE657B30F380FD4 /* Announcement.swift in Sources */,
 				5E22835F7B2EA59C48AECA95 /* AppStore+Accessories.swift in Sources */,
 				9A2B8071D36912169269309B /* AppStore+GitHub.swift in Sources */,
 				204A5A968FB88B397CDA5A50 /* AppStore+Layout.swift in Sources */,
@@ -526,6 +533,7 @@
 				532E2D29C238A25E17C32E84 /* ProfileRows.swift in Sources */,
 				1C0BEB775F084C612B0AD961 /* ProfileSession.swift in Sources */,
 				45EFD5F122C8EDDD967B7DAB /* PullDownMenu.swift in Sources */,
+				9418EA394A1EAE3857FC18BC /* SaveFailure.swift in Sources */,
 				75CE4C13F752EA7335A731F2 /* SecureNotes.swift in Sources */,
 				4E6A7C21981630F3F4C1F1C9 /* SettingsCatalog.swift in Sources */,
 				8B1D09E085711812EC1FDB42 /* SettingsEntry.swift in Sources */,

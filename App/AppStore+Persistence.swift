@@ -43,6 +43,28 @@ extension AppStore {
         }
     }
 
+    /// What to say when a profile's saved data doesn't open.
+    func openingFailure(_ error: any Error) -> String {
+        switch error as? StateError {
+        case .notesMissing:
+            "The notes folder is missing or was replaced, and some notes aren’t in it. Put it back and reopen Stow, or recover what’s there."
+        case .unreadableNotes:
+            "\(error.localizedDescription) Your notes are all still in the notes folder. Save the file as UTF-8 text, up to 8 MiB, and reopen Stow, or recover the other notes."
+        default: "Saved data could not be opened. Your original file has been preserved."
+        }
+    }
+
+    private func savingFailure(_ error: any Error) -> String {
+        switch error as? StateError {
+        case .unreadableNotes:
+            "Nothing is being saved. \(error.localizedDescription) Save the file as UTF-8 text, up to 8 MiB, or move it out of the notes folder. Your changes are kept in memory."
+        case .noteTooLarge:
+            "Nothing is being saved. \(error.localizedDescription) Shorten or split it. Your changes are kept in memory."
+        default:
+            "Changes are in memory. Saving failed; check the notes folder, available space, and file permissions."
+        }
+    }
+
     /// A single task owns snapshot → disk merge → UI merge before the next snapshot is taken.
     /// Cancelling a debounce never cancels a write that has already started.
     func persist(allowDuringRestore: Bool = false) async -> Bool {
@@ -73,8 +95,7 @@ extension AppStore {
                     persistedRevision = revision
                     if saveError != nil { saveError = nil }
                 } catch {
-                    saveError =
-                        "Changes are in memory. Saving failed; check the notes folder, available space, and file permissions."
+                    saveError = savingFailure(error)
                     return false
                 }
             } while persistedRevision != changeRevision
@@ -199,9 +220,11 @@ extension AppStore {
         } catch { return false }
     }
 
-    /// Transfers reconcile live files before taking a single in-memory snapshot.
+    /// Transfers reconcile live files before taking a single in-memory snapshot. While saving fails, what is in memory
+    /// can still be carried out of Stow.
     func portableSnapshot() async throws -> AppState {
-        guard !isRestoringBackup, await flush(), !isRestoringBackup else {
+        let saved = await flush()
+        guard saved || (isLoaded && !isStopped && !storageNeedsRecovery), !isRestoringBackup else {
             throw DataTransferFileError.cannotSynchronize
         }
         return snapshot()
@@ -219,15 +242,24 @@ extension AppStore {
     private func recover() async {
         guard !isStopped else { return }
         do {
-            let readable = try await repository.recoverByBackingUp().state
+            let recovery = try await repository.recoverByBackingUp()
+            let readable = recovery.state
             if let readable { adoptRecovered(readable) }
             storageNeedsRecovery = false
             _ = await flush()
             await watchNotesFolder()
+            noteFileMessage = whatMoved(in: recovery) ?? noteFileMessage
             guard readable != nil else { return }
             configureGitHub()
             onRestoreWindows?()
         } catch { saveError = "Recovery could not create a backup. The original files are unchanged." }
+    }
+
+    /// Where a recovery put what it couldn't read.
+    private func whatMoved(in recovery: StateRecovery) -> String? {
+        let moved = [recovery.state == nil ? recovery.backup : nil, recovery.notesBackup].compactMap { $0?.lastPathComponent }
+        guard !moved.isEmpty else { return nil }
+        return "What Stow couldn’t read is in \(moved.formatted(.list(type: .and))), in the same folder as your notes folder."
     }
 
     /// Shows what a recovery read, with the notes written since. A store stopped meanwhile needs it for its final save.

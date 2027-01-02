@@ -92,7 +92,9 @@ final class AppStore {
     var secureNotesEnabled = false
     var hidesNotePreviews = false
     var isLoaded = false
-    var saveError: String?
+    var saveError: String? {
+        didSet { if let saveError, oldValue == nil { Announcement.post(saveError) } }
+    }
     /// A new installation asks once before using an existing GitHub CLI login.
     var offersGitHubSetup = false
     var storageNeedsRecovery = false
@@ -136,7 +138,9 @@ final class AppStore {
     var onPreviewsChange: (() -> Void)?
     var onRestoreWindows: (() -> Void)?
     var notesDirectory: URL
-    var noteFileMessage: String?
+    var noteFileMessage: String? {
+        didSet { if let noteFileMessage, noteFileMessage != oldValue { Announcement.post(noteFileMessage) } }
+    }
     var isRestoringBackup = false
     var conflictNoteIDs: Set<UUID> = []
     let stateURL: URL
@@ -237,10 +241,8 @@ final class AppStore {
             }
         } catch {
             storageNeedsRecovery = true
-            saveError =
-                error as? StateError == .notesMissing
-                ? "The notes folder is missing or was replaced, and some notes aren’t in it. Put it back and reopen Stow, or recover what’s there."
-                : "Saved data could not be opened. Your original file has been preserved."
+            notesDirectory = await repository.notesDirectory
+            saveError = openingFailure(error)
             // Nothing turns on unless the person turns it on: state that cannot be read starts, and is recovered,
             // with GitHub and accessories off, and offers GitHub as a new installation does.
             base = base.preparedForArrival()
