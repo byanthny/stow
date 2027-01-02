@@ -132,7 +132,7 @@ final class ReviewedPullRequestTests: XCTestCase {
 
     func testOlderStateDecodesWithTheSettingOffAndOffIsNeverWritten() throws {
         let saved = try object(AppState())
-        XCTAssertNil(saved["keepsReviewedPullRequests"], "Off writes nothing, as older versions write")
+        XCTAssertNil(saved["keepsReviewedPullRequests"], "Off writes nothing")
         XCTAssertFalse(try decode(saved).keepsReviewedPullRequests)
         var on = AppState()
         on.keepsReviewedPullRequests = true

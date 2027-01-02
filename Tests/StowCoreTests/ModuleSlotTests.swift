@@ -26,10 +26,13 @@ final class ModuleSlotTests: XCTestCase {
         let (earlier, later) = (Date(timeIntervalSince1970: 1), Date(timeIntervalSince1970: 2))
         var slot = ModuleSlot(
             pins: [old.modulePin, new.modulePin], dismissedItemIDs: ["other", old.id], seenAt: [old.id: later, new.id: earlier])
-        slot.move([old.id: new.modulePin])
+        var known = slot
+        slot.move([old.id: new.modulePin], knownItemIDs: [old.id])
         XCTAssertEqual(slot.pins, [new.modulePin])
         XCTAssertEqual(slot.dismissedItemIDs, ["other", new.id])
         XCTAssertEqual(slot.seenAt, [new.id: later])
+        known.move([old.id: new.modulePin], knownItemIDs: [old.id, new.id])
+        XCTAssertEqual(known.dismissedItemIDs, ["other"], "The card that stays was never dismissed")
 
         let module = GitHubModuleID.module
         let moved = [old.id: new.modulePin]

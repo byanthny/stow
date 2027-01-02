@@ -146,7 +146,10 @@ extension AppStore {
         let wasStale = run.isStale
         run.isStale = false
         let wasSlot = self.slot(of: moduleID)
-        updateSlot(of: moduleID) { $0.move(result.movedItems) }
+        if !result.movedItems.isEmpty {
+            let known = Set(savedCards(of: moduleID).map(\.card.id))
+            updateSlot(of: moduleID) { $0.move(result.movedItems, knownItemIDs: known) }
+        }
         do { try keep(result.data, of: moduleID) } catch {
             run.isStale = wasStale
             base.setSlot(wasSlot, of: moduleID)

@@ -510,7 +510,7 @@ public actor GHClient: GitHubClient {
                     let isClean = page.isClean(at: [.string(alias)])
                     if node.isNull {
                         if page.notFound.contains(alias) {
-                            // An unpinned card goes once it was never read, or wasn't found twice in a row.
+                            // An unpinned card that isn't found goes if it was never read or was already unavailable.
                             let old = oldByID[ref.id]
                             if !pinnedIDs.contains(ref.id), old?.nodeID == nil || old?.isUnavailable == true {
                                 goneIDs.insert(ref.id)
@@ -619,7 +619,7 @@ public actor GHClient: GitHubClient {
             warning = GitHubError.rateLimited(until: retryAt).localizedDescription + " Partial results are retained."
         } else {
             warning =
-                "Some GitHub data could not be refreshed. Existing cards are retained; incomplete cards cannot be ready."
+                "Some pull requests couldn’t be refreshed. Their last saved cards still show."
         }
         return .init(
             viewerLogin: login, snapshots: snapshots, isComplete: complete && notFound.isEmpty, warning: warning,
@@ -731,7 +731,7 @@ public actor GHClient: GitHubClient {
         return ReviewActivity(threads: threads)
     }
 
-    /// The states of every latest review of `head`, or nil when they can't all be read.
+    /// The latest reviews' states, without approvals of a commit before `head`; nil when they can't all be read.
     private static func latestReviewStates(_ connection: GraphQLValue, head: String?) -> [String]? {
         guard let head, let total = connection["totalCount"].int, total <= latestReviewLimit,
             case .array(let nodes) = connection["nodes"], nodes.count == total
