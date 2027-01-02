@@ -16,7 +16,7 @@ final class AccessibilityAuditTests: XCTestCase {
             XCTAssertTrue(board.buttons["New note"].exists, "The board's controls are not visible to the audit")
             // Cover pull request details and an open note next to a folded one.
             board.buttons["Expand pull request"].firstMatch.click()
-            board.buttons["A little room to think"].click()
+            board.buttons.matching(NSPredicate(format: "label BEGINSWITH 'A little room to think'")).firstMatch.click()
             XCTAssertTrue(board.textViews["note.source"].waitForExistence(timeout: 5), "The board note did not open")
             try audit(board, in: app)
         }
@@ -103,10 +103,7 @@ final class AccessibilityAuditTests: XCTestCase {
     @MainActor
     private static func value(of element: XCUIElement) -> String { element.value.map { "\($0)" } ?? "" }
 
-    /// Launches Stow against a new synthetic state folder that never touches the normal data folder.
-    ///
-    /// The sandboxed test runner can't write outside its container, and Stow must not write inside it, so Stow
-    /// creates the folder itself. `scripts/accessibility.sh` passes a temporary root and removes it afterwards.
+    /// Launches Stow with a new synthetic state folder, which Stow makes because the sandboxed runner can't.
     @MainActor
     private func withSyntheticApp(_ body: (XCUIApplication) throws -> Void) throws {
         let root = ProcessInfo.processInfo.environment["STOW_UI_TEST_STATE_ROOT"] ?? "/private/tmp"

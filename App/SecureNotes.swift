@@ -58,6 +58,7 @@ enum SecretStores {
 @MainActor
 enum SecretClipboard {
     static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    static let copied = "Copied. The clipboard clears in a minute."
     /// The last secret copied, until it is cleared or something else is copied.
     private static var pending: (pasteboard: NSPasteboard, changeCount: Int, noteID: UUID?)?
 
@@ -190,7 +191,7 @@ struct SecureNoteBody: View {
                     guard let secret = lookup.secret else { return }
                     SecretClipboard.copy(secret, noteID: note.id)
                     isCopied = true
-                    Announcement.post("Copied. The clipboard clears in a minute.")
+                    Announcement.post(SecretClipboard.copied)
                 }
                 .task(id: isCopied) {
                     guard isCopied, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
@@ -220,6 +221,7 @@ struct SecureNoteBody: View {
             guard shown != nil, (try? await Task.sleep(for: .seconds(60))) != nil else { return }
             shown = nil
         }
+        .onChange(of: store.isPaused) { shown = nil }
         // Hidden again once Stow isn't in front, as an always-on-top note can stay on screen.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             shown = nil

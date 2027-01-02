@@ -631,9 +631,7 @@ final class ProfileTests: XCTestCase {
         }
         XCTAssertEqual(expected, [mainID: .hidden, workID: .closed])
 
-        // Each request goes out in its own task, without waiting for the others. Main-actor tasks start in the
-        // order they were made, so requests reach the manager in script order. Most hides and shows arrive while
-        // an open or close of their profile is pending, so they wait in its queue.
+        // Main-actor tasks start in the order they were made, so requests arrive in script order.
         var pending: [Task<Void, Never>] = []
         for (operation, id) in script {
             pending.append(
@@ -1851,7 +1849,7 @@ final class ProfileTests: XCTestCase {
         let item = try XCTUnwrap(NSApp.mainMenu?.items.first { $0.title == "Profiles" })
         let profiles = try XCTUnwrap(item.submenu)
 
-        // One profile looks as Stow did before profiles: only File and the Dock offer New profile….
+        // With one profile, only File and the Dock offer New profile….
         XCTAssertTrue(item.isHidden)
         XCTAssertFalse(performShortcut("1"), "A hidden menu's shortcuts do nothing")
         let fileItems = menu("File", in: app).items.filter { $0.title.contains("profile") }.map(\.title)
@@ -3019,9 +3017,7 @@ final class ProfileTests: XCTestCase {
         return manager
     }
 
-    /// The profile's board is visible and key, and menus act on the profile. AppKit gives an app no key window
-    /// while it is inactive, and macOS does not activate a test host while another app is frontmost, so key status
-    /// is checked whenever the host is active.
+    /// The board is visible, menus act on the profile, and it is key whenever the test host is active.
     private func assertForward(
         _ session: ProfileSession, in manager: ProfileManager, file: StaticString = #filePath, line: UInt = #line
     ) {

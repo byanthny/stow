@@ -158,7 +158,7 @@ extension AppStore {
 
 // MARK: Settings
 
-/// A module that's turned on in Settings → Modules, other than GitHub, whose settings are made by hand.
+/// A module that's turned on in Settings → Modules, other than GitHub.
 struct OptionalModule: Identifiable {
     var id: String
     var name: String

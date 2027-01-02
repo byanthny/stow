@@ -135,7 +135,8 @@ final class UpdateMonitor {
         case .available(let release):
             let choice = StowAlert.run(
                 "Stow \(release.version) is available",
-                "\(current) Its release page has the download and what changed.", buttons: ["View release", "Later"])
+                "\(current) Its release page has the download and what changed.", buttons: ["View release", "Later"],
+                escape: 1)
             if choice == 0 { AppStore.openLink(release.page) }
         case .upToDate:
             StowAlert.run("Stow is up to date", current, buttons: ["OK"])

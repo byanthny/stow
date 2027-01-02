@@ -53,10 +53,10 @@ import StowCore
         if let index = listed.firstIndex(of: id), listed.count > 1 {
             var moves: [Item] = []
             if index > 0 {
-                moves.append(.init(title: "Move Up") { store.moveNote(id, .up) })
-                moves.append(.init(title: "Move to Top") { store.moveNote(id, .top) })
+                moves.append(.init(title: "Move Up") { move(.up) })
+                moves.append(.init(title: "Move to Top") { move(.top) })
             }
-            if index + 1 < listed.count { moves.append(.init(title: "Move Down") { store.moveNote(id, .down) }) }
+            if index + 1 < listed.count { moves.append(.init(title: "Move Down") { move(.down) }) }
             sections.append(moves)
         }
         let sampleOnHere = store.sampleEnabled(noteID: id)
@@ -67,16 +67,24 @@ import StowCore
         return sections
     }
 
+    private func move(_ move: NoteMove) {
+        store.moveNote(note.id, move)
+        let listed = store.visibleNotes.map(\.id)
+        if let index = listed.firstIndex(of: note.id) { Announcement.post("Moved to \(index + 1) of \(listed.count)") }
+    }
+
     /// The color button's row of swatches.
     var colors: Item {
         let id = note.id
         let current = note.color
+        func set(_ color: NoteColor?) {
+            store.setColor(id, to: color)
+            Announcement.post(color.map { "Color \($0.title)" } ?? "No color")
+        }
         let swatches: [Item] =
-            [.init(title: "None", state: current == nil ? .on : .off) { store.setColor(id, to: nil) }]
+            [.init(title: "None", state: current == nil ? .on : .off) { set(nil) }]
             + NoteColor.allCases.map { color in
-                .init(title: color.title, state: current == color ? .on : .off, swatch: color.swatch) {
-                    store.setColor(id, to: color)
-                }
+                .init(title: color.title, state: current == color ? .on : .off, swatch: color.swatch) { set(color) }
             }
         return .init(title: "Color", submenu: swatches, isPalette: true)
     }
@@ -89,14 +97,38 @@ import StowCore
             window.append(
                 .init(title: "Always on top", state: note.isAlwaysOnTop ? .on : .off) { store.toggleAlwaysOnTop(id) })
         } else {
-            window.append(.init(title: "Collapse note") { store.toggleNoteExpanded(id) })
+            window.append(
+                .init(title: "Collapse note") {
+                    store.toggleNoteExpanded(id)
+                    Announcement.post("Collapsed")
+                })
             window.append(.init(title: "Detach note") { store.detachNote(id) })
         }
         // A plain submenu: a row of swatches can't be reached from the keyboard as easily.
         var colors = colors
         colors.isPalette = false
         window.append(colors)
-        return [window] + more + [[.init(title: "Delete note…") { confirmDelete() }]]
+        var text: [Item] = []
+        if let url = note.link?.url {
+            text.append(
+                .init(title: note.pullRequest == nil ? "Open link" : "Open pull request") { AppStore.openLink(url) })
+        }
+        if note.secure == nil {
+            let value = note.value
+            text.append(.init(title: "Export Markdown…") { DataTransferActions.exportNote(value, store: store) })
+        } else {
+            text.append(.init(title: "Copy hidden text") { copySecret() })
+        }
+        return [window, text] + more + [[.init(title: "Delete note…") { confirmDelete() }]]
+    }
+
+    private func copySecret() {
+        guard let secret = store.secret(of: note.id).secret else {
+            store.noteFileMessage = "The note’s text couldn’t be read from the Keychain."
+            return
+        }
+        SecretClipboard.copy(secret, noteID: note.id)
+        Announcement.post(SecretClipboard.copied)
     }
 
     /// Deleting a note also deletes its Markdown file, so a note with text asks first.
@@ -112,6 +144,7 @@ import StowCore
             guard choice == 0 else { return }
         }
         store.deleteNote(note.id)
+        if note.isRemoved { Announcement.post("Deleted") }
     }
 
     /// Make plain note…: its secret becomes the note's text, in its Markdown file and in backups.

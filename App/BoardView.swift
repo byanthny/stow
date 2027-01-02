@@ -452,7 +452,8 @@ private struct BoardSectionHeader: View {
 
     private var label: String {
         let named = saysSource && source != title ? source : nil
-        return [title, "\(count)", detail, named].compactMap(\.self).joined(separator: ", ")
+        let attention = needsAttention && isCollapsed ? "needs attention" : nil
+        return [title, "\(count)", detail, attention, named].compactMap(\.self).joined(separator: ", ")
     }
 
     private var row: some View {
@@ -529,7 +530,10 @@ private struct ModuleWindowLauncher: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(verbatim: name).font(theme.font(size: 11, weight: .semibold)).lineLimit(1)
-                        if needsAttention { Circle().fill(.stowAmber).frame(width: 4, height: 4) }
+                        if needsAttention {
+                            Circle().fill(.stowAmber).frame(width: 4, height: 4)
+                                .accessibilityElement().accessibilityLabel("Needs attention")
+                        }
                     }
                     if !summary.isEmpty {
                         Text(verbatim: summary).font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)

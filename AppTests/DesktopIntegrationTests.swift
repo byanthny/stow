@@ -151,6 +151,16 @@ final class DesktopIntegrationTests: XCTestCase {
         app.stepNote(by: -1)
         XCTAssertEqual(store.focusNoteID, last, "Previous note goes around to the last one")
 
+        let secure = try XCTUnwrap(store.addSecureNote(title: "Synthetic secure note", secret: "synthetic", expiry: .never))
+        app.stepNote(by: 1)
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, secure)
+        app.stepNote(by: 1)
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, first, "Next note goes on past a secure note")
+
+        store.deleteNote(first)
+        app.stepNote(by: 1)
+        XCTAssertEqual(app.currentNote(in: app.board)?.note.id, middle, "Next note goes on from a deleted note")
+
         store.detachNote(middle)
         let detached = try XCTUnwrap(app.currentNote(in: try XCTUnwrap(app.noteWindows[middle])))
         XCTAssertEqual(detached.note.id, middle)

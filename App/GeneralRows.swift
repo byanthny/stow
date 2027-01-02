@@ -133,6 +133,7 @@ struct ShortcutRecorder: View {
     private func start() {
         isRecording = true
         advice = nil
+        Announcement.post("Press a shortcut, or Escape to stop")
         let window = NSApp.keyWindow
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             // Keys typed in another window are that window's.
@@ -143,15 +144,16 @@ struct ShortcutRecorder: View {
             if event.keyCode == UInt16(kVK_Escape) {
                 stop()
             } else if let recorded = Self.shortcut(from: event) {
-                if let needed = Self.advice(for: recorded) {
-                    advice = needed
-                } else {
+                advice = Self.advice(for: recorded)
+                if advice == nil {
                     stop()
                     onRecord(recorded)
+                    Announcement.post("Recorded \(recorded.title)")
                 }
             } else {
                 advice = "Add ⌘, ⌥, or ⌃"
             }
+            if let advice { Announcement.post(advice) }
             return nil
         }
     }

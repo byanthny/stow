@@ -106,7 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let noteMenu = NSMenu(title: "Note")
     private let noteMenuItems = PullDownMenu.Coordinator()
     /// The note Next note and Previous note last opened.
-    private var steppedNoteID: UUID?
+    private var steppedNote: (id: UUID, index: Int)?
 
     /// The active profile's store and windows.
     var store: AppStore! { manager?.activeSession?.store }
@@ -278,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return store.note(id).map { NoteCommands(store: store, note: $0, detached: true) }
         }
         let typedIn = (window.firstResponder as? NoteTextView)?.noteID
-        guard let id = typedIn ?? steppedNoteID.flatMap({ store.isNoteExpanded($0) ? $0 : nil }),
+        guard let id = typedIn ?? steppedNote.flatMap({ store.isNoteExpanded($0.id) ? $0.id : nil }),
             let note = store.note(id), !note.isDetached
         else { return nil }
         return NoteCommands(store: store, note: note, detached: false)
@@ -292,6 +292,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item(title, selector, key, in: noteMenu).keyEquivalentModifierMask = [.command, .option]
         }
         guard let current = currentNote() else { return }
+        // Stepping goes on from here once the menu collapses or deletes the note.
+        if !current.detached, let index = current.store.noteIDsInBoardOrder.firstIndex(of: current.note.id) {
+            steppedNote = (current.note.id, index)
+        }
         noteMenu.addItem(.separator())
         noteMenu.addItem(.sectionHeader(title: current.store.shownTitle(current.note)))
         let sections = current.menuBar
@@ -302,19 +306,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func nextNote() { stepNote(by: 1) }
     @objc private func previousNote() { stepNote(by: -1) }
 
-    /// Opens the note after or before the current one, in the Notes section's order, ready for typing.
+    /// Opens the board's note after or before the current one, ready for typing.
     func stepNote(by offset: Int) {
         guard let session = NSApp.keyWindow.flatMap({ manager?.session(owning: $0) }) ?? manager?.activeSession
         else { return }
-        let ids = session.store.visibleNotes.map(\.id)
+        let ids = session.store.noteIDsInBoardOrder
         guard !ids.isEmpty else { return NSSound.beep() }
-        let index = (currentNote()?.note.id ?? steppedNoteID).flatMap(ids.firstIndex(of:))
-        let next = ids[index.map { ($0 + offset + ids.count) % ids.count } ?? (offset > 0 ? 0 : ids.count - 1)]
-        steppedNoteID = next
+        var target = offset > 0 ? 0 : ids.count - 1
+        if let index = (currentNote()?.note.id ?? steppedNote?.id).flatMap(ids.firstIndex(of:)) {
+            target = index + offset
+        } else if let gone = steppedNote?.index {
+            // The note after a deleted one took its place.
+            target = offset > 0 ? gone : gone - 1
+        }
+        target = (target + ids.count) % ids.count
+        let next = ids[target]
+        steppedNote = (next, target)
         if session.store.note(next)?.isDetached == true {
             session.showNote(next)
         } else {
             session.showBoard()
+            // A secure note has no text to type in, so the note before it would keep the cursor.
+            session.board?.makeFirstResponder(nil)
             session.store.requestFocus(next)
         }
     }
@@ -437,7 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func quitsWithoutSaving(
         _ names: [String],
         ask: @MainActor (_ message: String, _ detail: String, _ buttons: [String]) -> Int = {
-            StowAlert.run($0, $1, buttons: $2)
+            StowAlert.run($0, $1, buttons: $2, escape: 0)
         }
     ) -> Bool {
         let place = names.isEmpty ? "" : " in \(ListFormatter.localizedString(byJoining: names))"

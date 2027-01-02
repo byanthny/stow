@@ -95,7 +95,7 @@ final class ProfileManager {
     /// Whether any open, close, hide, or show is still running or waiting for one before it.
     var hasPendingRequests: Bool { !requests.isEmpty }
 
-    /// The profile menus act on: the key window's, else the most recently active one.
+    /// The profile menus act on: the key window's, else the last active one, a visible one before a hidden one.
     var activeSession: ProfileSession? {
         if let window = NSApp.keyWindow, let session = session(owning: window) { return session }
         let open = profiles.compactMap { sessions[$0.id] }.filter { !$0.isStopped }
@@ -118,6 +118,7 @@ final class ProfileManager {
         indexIsNewer = snapshot?.indexStatus == .newer
         profiles = snapshot?.profiles ?? []
         if profiles.isEmpty {
+            // Profile data that can't be listed never gets a new, empty profile beside it.
             guard snapshot?.isNewInstallation ?? true else {
                 _ = alert(.noProfiles)
                 return false
@@ -532,7 +533,7 @@ final class ProfileManager {
         return .opened
     }
 
-    /// The profile as the folders show it now, or nil when it is gone.
+    /// The profile as the folders show it now, or nil when it is gone. Throws when a folder other than the data folder can't be read.
     private func confirmed(_ entry: ProfileEntry) async throws -> ProfileEntry? {
         let snapshot: ProfileCatalogSnapshot
         do {
@@ -623,7 +624,7 @@ enum ProfileAlert {
             return StowAlert.run(
                 "Some changes in \(entry.name) could not be saved",
                 "Keep the profile open so you don’t lose your latest changes, or close it without saving them.",
-                buttons: ["Keep open", "Close without saving"]) == 1
+                buttons: ["Keep open", "Close without saving"], escape: 0) == 1
         case .openElsewhere(let entry):
             StowAlert.run(
                 "\(entry.name) is open in another copy of Stow", "Quit the other copy, then open the profile here.",
