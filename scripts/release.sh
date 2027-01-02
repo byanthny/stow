@@ -129,9 +129,10 @@ printf 'Set the version to %s, build %s. Running the tests.\n' "$version" "$next
 cat <<EOF
 
 Prepared $version, build $next_build. Next steps:
-1. Write the release notes in docs/releases/$version.md and update the version in site/index.html.
+1. Write the release notes in docs/releases/$version.md and update the version in site/index.html. From 1.0.0 on,
+   README.md and site/index.html can't say beta.
 2. Commit, push, and open the pull request. Keep its title: merging it ships $version.
-   git add docs/releases/$version.md site/index.html project.yml Stow.xcodeproj/project.pbxproj
+   git add README.md docs/releases/$version.md site/index.html project.yml Stow.xcodeproj/project.pbxproj
    git commit -m 'chore(release): $version' -m 'Set the version to $version, build $next_build.'
    git push -u origin HEAD
    gh pr create --title 'chore(release): $version'

@@ -11,9 +11,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.workflow }}-${{ github.ref }}
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+# main requires the checks named build and secrets; give jobs in other workflows other names.
 jobs:
   build:
     needs: secrets

@@ -76,6 +76,7 @@ jobs:
           /usr/bin/ditto -x -k Stow.zip dmg
           built=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' dmg/Stow.app/Contents/Info.plist)
           [ "v$built" = "$STOW_TAG" ] || { echo "The tag says $STOW_TAG but the app says $built" >&2; exit 1; }
+          [[ $STOW_TAG = v0.* || -n $STOW_TEAM_ID ]] || { echo "Set up Developer ID signing before $STOW_TAG" >&2; exit 1; }
       - name: unlock the signing identity
         if: env.STOW_TEAM_ID != ''
         env:
