@@ -170,10 +170,19 @@ import Testing
         let error = #expect(throws: AppearanceConfigError.self) {
             try AppearanceSettings.decodeConfig("\(key) = \(long)")
         }
-        #expect(error?.localizedDescription == "Line 1: ‘\(key)’ is too long.")
+        #expect(error == .tooManyMarks)
+        #expect(throws: AppearanceConfigError.self) { try ThemeConfigTransfer.decode(Data("{\"\(long)\": 1}".utf8)) }
         var theme = AppearanceSettings.paper
         theme.name = long
         #expect(throws: AppearanceError.self) { try AppearanceSettings.decodeTheme(theme.encodedTheme()) }
+    }
+
+    @Test(arguments: ["name", "font-family", "ui-font-family"])
+    func aLongNameIsRefused(key: String) {
+        let error = #expect(throws: AppearanceConfigError.self) {
+            try AppearanceSettings.decodeConfig("\(key) = \(String(repeating: "a", count: 1001))")
+        }
+        #expect(error?.localizedDescription == "Line 1: ‘\(key)’ is too long.")
     }
 
     @Test(arguments: ["Two\u{2028}lines", "Two\u{2029}lines"])

@@ -96,22 +96,26 @@ extension SettingsCatalog {
 
 extension AppStore {
     /// Applies a preset, an imported theme, or the defaults, asking first when that loses what was set by hand.
-    func replaceTheme(with settings: AppearanceSettings, ask: (@MainActor () -> Bool)? = nil) {
-        guard mayReplaceTheme(with: settings, ask: ask) else { return }
+    func replaceTheme(
+        with settings: AppearanceSettings, losing lost: String = "colors, fonts, and sizes",
+        ask: (@MainActor () -> Bool)? = nil
+    ) {
+        guard mayReplaceTheme(with: settings, losing: lost, ask: ask) else { return }
         applyAppearance(settings)
     }
 
     /// Asks before `settings` replaces colors, fonts, or sizes set by hand. Text edited by hand asks only when it
     /// replaces most of them, as a pasted theme does.
     func mayReplaceTheme(
-        with settings: AppearanceSettings, isEdit: Bool = false, ask: (@MainActor () -> Bool)? = nil
+        with settings: AppearanceSettings, isEdit: Bool = false, losing lost: String = "colors, fonts, and sizes",
+        ask: (@MainActor () -> Bool)? = nil
     ) -> Bool {
         let own = base.appearance.ownValues(replacedBy: settings)
         guard isEdit ? own.total > 1 && own.replaced * 2 > own.total : own.replaced > 0 else { return true }
         if let ask { return ask() }
         return StowAlert.run(
             "Replace your theme?",
-            "The colors, fonts, and sizes you set aren’t kept. To save them first, cancel and choose Export… under Share a theme.",
+            "The \(lost) you set aren’t kept. To save them first, cancel and choose Export… under Share a theme.",
             buttons: ["Replace", "Cancel"], appearance: theme.snapshot.appKitAppearance) == 0
     }
 
@@ -151,7 +155,7 @@ private struct ThemePresetMenu: View {
         updated.colors = preset.colors
         updated.moduleColors = preset.moduleColors
         updated.colorScheme = preset.colorScheme
-        store.replaceTheme(with: updated)
+        store.replaceTheme(with: updated, losing: "colors")
     }
 }
 

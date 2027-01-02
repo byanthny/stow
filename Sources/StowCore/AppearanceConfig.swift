@@ -2,11 +2,13 @@ import Foundation
 
 public enum AppearanceConfigError: LocalizedError, Equatable, Sendable {
     case tooLarge
+    case tooManyMarks
     case invalidLine(Int, String)
 
     public var errorDescription: String? {
         switch self {
         case .tooLarge: "The config is larger than 1 MB."
+        case .tooManyMarks: "The config has a character with too many accents."
         case .invalidLine(let line, let message): "Line \(line): \(message)"
         }
     }
@@ -23,6 +25,7 @@ public enum ThemeConfigTransfer {
         guard let source = String(data: data, encoding: .utf8) else {
             throw AppearanceError.invalidValue("text encoding; use UTF-8")
         }
+        try ConfigEntry.refuseLongMarks(source)
         if source.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") {
             return try AppearanceSettings.decodeTheme(data)
         }

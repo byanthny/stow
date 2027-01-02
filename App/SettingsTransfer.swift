@@ -43,7 +43,7 @@ extension SettingsCatalog {
 /// Copies, edits, imports and exports settings as text for Settings → Backup.
 @MainActor @Observable
 final class SettingsTransfer {
-    private(set) var status: String? { didSet { if let status { Announcement.post(status) } } }
+    private(set) var status: String?
     private(set) var problem: String?
     var isEditing = false
     /// The text in the editor, and why it wasn't applied.
@@ -100,7 +100,8 @@ final class SettingsTransfer {
             guard store.mayReplaceTheme(with: config.appearance, isEdit: true) else { return }
             isEditing = false
             let refused = await store.apply(config, over: current, in: profile.manager)
-            report((config == current ? "Nothing changed." : "Settings applied.") + leftOut, problem: refused)
+            let isSame = store.settingsConfig(for: profile.manager) == current
+            report((isSame ? "Nothing changed." : "Settings applied.") + leftOut, problem: refused)
         } catch { mistake = "Nothing has changed. \(error.localizedDescription)" }
     }
 
@@ -155,6 +156,8 @@ final class SettingsTransfer {
     private func report(_ status: String? = nil, problem: String? = nil) {
         self.status = status
         self.problem = problem
+        let spoken = [status, problem].compactMap { $0 }
+        if !spoken.isEmpty { Announcement.post(spoken.joined(separator: " ")) }
     }
 }
 

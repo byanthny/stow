@@ -10,6 +10,7 @@ struct ConfigEntry {
     /// The lines that set something. Blank lines and lines that start with # are skipped.
     static func parse(_ text: String, isKnown: (String) -> Bool = { _ in true }) throws -> [ConfigEntry] {
         guard text.utf8.count <= ThemeConfigTransfer.maximumBytes else { throw AppearanceConfigError.tooLarge }
+        try refuseLongMarks(text)
         var entries: [ConfigEntry] = []
         var seen: Set<String> = []
         let lines = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }
@@ -43,6 +44,15 @@ struct ConfigEntry {
             entries.append(ConfigEntry(key: key, value: value, line: number, quoted: quoted))
         }
         return entries
+    }
+
+    /// Comparing text sorts each character's combining marks, which takes minutes for a long run of them.
+    static func refuseLongMarks(_ text: String) throws {
+        var marks = 0
+        for scalar in text.unicodeScalars {
+            marks = scalar.properties.canonicalCombiningClass == .notReordered ? 0 : marks + 1
+            guard marks <= 100 else { throw AppearanceConfigError.tooManyMarks }
+        }
     }
 
     static func isThemeKey(_ key: String) -> Bool { themeKeys.contains(key) || modulePart(of: key) != nil }

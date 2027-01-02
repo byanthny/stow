@@ -157,7 +157,7 @@ private struct ModuleColorPickers: View {
 
     var number: Binding<Int> {
         Binding(
-            get: { if case .number(let number) = value { Int(number) } else { 0 } },
+            get: { if case .number(let number) = value { Int(exactly: number) ?? .max } else { 0 } },
             set: { value = .number(Double($0)) })
     }
 }
@@ -291,7 +291,7 @@ extension SettingsCatalog {
     private var connection: [SettingsEntry] {
         let id = GitHubModuleID.module
         var entries: [SettingsEntry] = [
-            SettingsEntry("github.executable", "GitHub CLI location", keywords: "choose command line cli path", moduleID: id) {
+            SettingsEntry("github.executable", "GitHub CLI location", keywords: "choose gh command line cli path", moduleID: id) {
                 let path = store.base.ghExecutablePath
                 let missing = "Stow can’t find gh. Install the GitHub CLI, or choose where it is."
                 SettingsRow("GitHub CLI location", hint: store.needsGitHubCLI ? missing : path ?? "Found automatically") {

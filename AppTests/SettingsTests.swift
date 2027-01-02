@@ -60,6 +60,7 @@ final class SettingsTests: XCTestCase {
         let manager = ProfileManager(dataFolder: try makeFolder(), isDemo: false, updateFetch: { [] })
         let profile = ProfileHandle(id: UUID(), manager: manager)
         let (first, second) = (try makeStore(), try makeStore())
+        second.base.githubEnabled = false
         first.applyAppearance(.paper)
         first.setShowsModulePanels(true)
         first.setShowsModuleIcons(true)
@@ -104,6 +105,7 @@ final class SettingsTests: XCTestCase {
         transfer.begin("quick-note-shortcut = command+C", in: ProfileHandle(id: UUID(), manager: manager))
         await transfer.applyDraft()
         XCTAssertNotNil(transfer.problem)
+        XCTAssertEqual(transfer.status, "Nothing changed.")
         XCTAssertNil(manager.desktop.settings.quickNoteShortcut)
     }
 
@@ -113,6 +115,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(space.keyCode, 49)
         let letter = try XCTUnwrap(ShortcutName("control+shift+N").flatMap(ShortcutRecorder.shortcut(named:)))
         XCTAssertEqual(ShortcutName(letter).text, "control+shift+N")
+        let function = try XCTUnwrap(ShortcutName("option+F5").flatMap(ShortcutRecorder.shortcut(named:)))
+        XCTAssertEqual(function.keyCode, 96)
+        let digit = try XCTUnwrap(ShortcutName("option+shift+5").flatMap(ShortcutRecorder.shortcut(named:)))
+        XCTAssertNotEqual(digit.keyCode, 87, "The keypad’s 5 isn’t the one")
         XCTAssertNil(ShortcutName("command+NoSuchKey").flatMap(ShortcutRecorder.shortcut(named:)))
     }
 

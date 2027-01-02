@@ -61,7 +61,10 @@ extension SettingsCatalog {
                 keywords: "desktop hotkey hot key keyboard global"
             ) {
                 ShortcutRecorder(shortcut: desktop.settings.quickNoteShortcut) { recorded in
-                    change(shortcut) { await desktop.setQuickNoteShortcut(recorded) }
+                    change(shortcut) {
+                        await desktop.setQuickNoteShortcut(recorded)
+                        Announcement.post(desktop.problem ?? "Recorded \(recorded.title)")
+                    }
                 }
                 if desktop.settings.quickNoteShortcut != nil {
                     Button("Clear") { change(shortcut) { await desktop.setQuickNoteShortcut(nil) } }
@@ -148,7 +151,6 @@ struct ShortcutRecorder: View {
                 if advice == nil {
                     stop()
                     onRecord(recorded)
-                    Announcement.post("Recorded \(recorded.title)")
                 }
             } else {
                 advice = "Add ⌘, ⌥, or ⌃"
@@ -162,18 +164,32 @@ struct ShortcutRecorder: View {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         isRecording = false
+        advice = nil
     }
 
     /// The shortcut with the key that has this name on the keyboard in use, or nil when no key does.
     static func shortcut(named name: ShortcutName) -> Shortcut? {
-        for code in 0..<CGKeyCode(128) {
-            guard let pressed = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true) else { continue }
-            pressed.flags = name.modifiers.contains(.shift) ? .maskShift : []
-            guard let event = NSEvent(cgEvent: pressed), keyLabel(event) == name.key else { continue }
-            return Shortcut(keyCode: code, modifiers: name.modifiers, key: name.key)
+        // With Shift, the 5 key types another character, so it's also looked for without.
+        for flags in name.modifiers.contains(.shift) ? [CGEventFlags.maskShift, []] : [[]] {
+            for code in 0..<CGKeyCode(128) where !keypadCharacters.contains(Int(code)) {
+                guard let pressed = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true) else { continue }
+                pressed.flags = flags
+                // Reading the characters of a modifier key's event throws.
+                guard let event = NSEvent(cgEvent: pressed), event.type == .keyDown, keyLabel(event) == name.key
+                else { continue }
+                return Shortcut(keyCode: code, modifiers: name.modifiers, key: name.key)
+            }
         }
         return nil
     }
+
+    /// The keypad's digits and signs, which many keyboards don't have.
+    private static let keypadCharacters: Set<Int> = [
+        kVK_ANSI_KeypadDecimal, kVK_ANSI_KeypadMultiply, kVK_ANSI_KeypadPlus, kVK_ANSI_KeypadDivide,
+        kVK_ANSI_KeypadMinus, kVK_ANSI_KeypadEquals, kVK_ANSI_Keypad0, kVK_ANSI_Keypad1, kVK_ANSI_Keypad2,
+        kVK_ANSI_Keypad3, kVK_ANSI_Keypad4, kVK_ANSI_Keypad5, kVK_ANSI_Keypad6, kVK_ANSI_Keypad7, kVK_ANSI_Keypad8,
+        kVK_ANSI_Keypad9,
+    ]
 
     /// What to add to a shortcut every app already uses, such as ⌘C, or nil when it can be recorded.
     static func advice(for shortcut: Shortcut) -> String? {
