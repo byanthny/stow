@@ -4,10 +4,11 @@ import StowExtensionSDK
 
 /// GitHub as a module: pull requests from the user's `gh` login as cards, reconciled with what the profile saved.
 public struct GitHubModule: StowModule {
-    public let descriptor = AccessoryDescriptor(
-        id: GitHubModuleID.module, name: "GitHub", apiVersion: 2, supportedSlots: [])
+    public let descriptor = AccessoryDescriptor.module(id: GitHubModuleID.module, name: "GitHub")
     public let manifest = ModuleManifest(
-        stateVersion: GitHubModuleState.version, enableTitle: "Show pull requests", itemNoun: "pull request",
+        stateVersion: GitHubModuleState.version, enableTitle: "Show pull requests",
+        summary: "Your pull requests and review requests, read with your GitHub CLI login.",
+        symbol: "arrow.triangle.pull", itemNoun: "pull request",
         refresh: RefreshPolicy(intervalSeconds: 120, timeoutSeconds: 300, onActivation: true),
         sections: [
             ModuleSectionSpec(
@@ -21,7 +22,7 @@ public struct GitHubModule: StowModule {
             ModuleFacetSpec(id: BoardFacet.repository, title: "Repositories", noun: "repository"),
         ],
         settings: [
-            ModuleSettingSpec(id: "path", title: "GitHub CLI", kind: .path, isMachineLocal: true),
+            ModuleSettingSpec(id: "path", title: "GitHub CLI", kind: .path),
             ModuleSettingSpec(
                 id: "keepsReviewed", title: "Keep pull requests you’ve reviewed", kind: .toggle(default: false)),
             ModuleSettingSpec(
@@ -71,10 +72,21 @@ public struct GitHubModule: StowModule {
     public func render(_ request: ModuleRequest) throws -> ModuleBoard {
         let pinned = Set(request.pins.map(\.itemID))
         let viewer = request.expectedIdentity?.account
-        // An ID longer than the host takes can't be a pull request on GitHub.
-        let cards = try KnownCards(request).asLastSeen.filter { $0.id.utf8.count <= 256 }
-        return ModuleBoard(cards: cards.map { $0.moduleCard(isPinned: pinned.contains($0.id), viewer: viewer) })
+        // An ID longer than the host takes can't be a pull request on GitHub, and a restored backup can name one twice.
+        var ids = Set<String>()
+        let cards = try KnownCards(request).asLastSeen
+            .filter { $0.id.utf8.count <= 256 && ids.insert($0.id).inserted }
+            .map { $0.moduleCard(isPinned: pinned.contains($0.id), viewer: viewer) }
+        guard cards.count > Self.maximumCardCount else { return ModuleBoard(cards: cards) }
+        func comesFirst(_ card: ModuleCard) -> Bool {
+            pinned.contains(card.id) || card.sectionID == GitHubModuleID.needsYou
+        }
+        let ordered = cards.filter(comesFirst) + cards.filter { !comesFirst($0) }
+        return ModuleBoard(cards: Array(ordered.prefix(Self.maximumCardCount)))
     }
+
+    /// The most cards the host takes. Past it, pinned cards and those that need you stay.
+    static let maximumCardCount = 1_000
 
     public func apply(_ change: ModuleChange, to request: ModuleRequest) throws -> ModuleData {
         let configuration = GitHubModuleConfiguration(request.configuration)

@@ -348,6 +348,20 @@ final class OwnerViewTests: XCTestCase {
         XCTAssertEqual(persisted.notes.map(\.id), [added, second.id, first.id, third.id, hidden.id])
     }
 
+    func testPastingOnlyAPullRequestLinkAddsANoteWhileGitHubIsOff() async throws {
+        let (store, _) = try await startStore(cards: [])
+        let link = "https://github.com/acme/app/pull/7"
+        store.pasteOutsideEditor(link)
+        XCTAssertEqual(store.base.pins.map(\.number), [7])
+        XCTAssertTrue(store.notes.isEmpty, "Its card shows instead")
+
+        store.setGitHubEnabled(false)
+        let other = "https://github.com/acme/app/pull/8"
+        store.pasteOutsideEditor(other)
+        XCTAssertEqual(store.notes.map(\.markdown), [other])
+        XCTAssertEqual(store.base.pins.map(\.number), [7, 8])
+    }
+
     func testPastingAWebAddressWithTextMakesALinkedNoteAndCopyWithLinkAddsIt() async throws {
         let (store, _) = try await startStore(cards: [])
         store.pasteOutsideEditor("https://example.com/spec\nRead before standup.")

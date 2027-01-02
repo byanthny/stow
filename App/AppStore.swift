@@ -84,21 +84,29 @@ final class AppStore {
     var notes: [NoteModel] = []
     /// The board window's frame. Nothing observes it, so moving the board redraws nothing.
     @ObservationIgnored var boardFrame: WindowFrame?
+    /// The frames of modules' own windows, kept out of `base` like the board's.
+    @ObservationIgnored var moduleFrames: [String: WindowFrame] = [:]
     /// Kept out of `base` so note views follow it without redrawing when anything else changes.
     var showsChecklists = true
+    /// Kept out of `base` like `showsChecklists`.
+    var secureNotesEnabled = false
+    var hidesNotePreviews = false
     var isLoaded = false
     var saveError: String?
     /// A new installation asks once before using an existing GitHub CLI login.
     var offersGitHubSetup = false
     var storageNeedsRecovery = false
     /// Each module's refreshes and memory this session, GitHub's too.
-    let moduleRuns = Dictionary(uniqueKeysWithValues: AppStore.moduleIDs.map { ($0, ModuleRun()) })
+    let moduleRuns = Dictionary(
+        AppStore.moduleIDs.map { ($0, ModuleRun()) }, uniquingKeysWith: { first, _ in first })
     /// The cards whose details are open this session.
     var expandedItems: Set<ModuleItemKey> = []
     /// Board notes shown open this session; `boardLayout` decides the starting state.
     var expandedNoteIDs: Set<UUID> = []
     /// A note started by clicking the Notes area, kept only once something is typed into it.
     var draftNoteID: UUID?
+    /// Notes made plain whose text is still in the Keychain too, until a save holds it.
+    var madePlainIDs: Set<UUID> = []
     var loadingDetails: Set<ModuleItemKey> = []
     var accessoryResults: [UUID: AccessoryResult] = [:]
     var focusNoteID: UUID?
@@ -111,16 +119,22 @@ final class AppStore {
             guard oldValue, !isPaused else { return }
             runOwned { store in
                 await store.refresh()
-                // A profile closed while GitHub answered starts no accessories.
+                // A profile closed while GitHub answered starts nothing more.
                 guard !store.isStopped else { return }
                 await store.refreshAccessories()
+                await store.refreshModules(.timer)
             }
         }
     }
     var onDetach: ((UUID) -> Void)?
     var onDelete: ((UUID) -> Void)?
+    /// Opens, closes and levels modules' own windows to match the store.
+    var onModuleWindowsChange: (() -> Void)?
+    var onShowModule: ((String) -> Void)?
     var onAppearanceChange: (() -> Void)?
     var onBoardLevelChange: (() -> Void)?
+    /// Retitles note windows after Hide note previews changes.
+    var onPreviewsChange: (() -> Void)?
     var onRestoreWindows: (() -> Void)?
     var notesDirectory: URL
     var noteFileMessage: String?
@@ -132,6 +146,8 @@ final class AppStore {
     let isDemo: Bool
     /// A profile this Mac has not seen before, which opens with GitHub and accessories off.
     let isArrival: Bool
+    /// An arrival whose folder is its own, such as one put back from the Trash, still finds its secure notes' text.
+    private let arrivalKeepsSecrets: Bool
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
@@ -174,9 +190,8 @@ final class AppStore {
     @ObservationIgnored var deletedNoteIDs: Set<UUID> = []
     @ObservationIgnored private(set) var isStopped = false
     @ObservationIgnored private(set) var refreshTimer: Task<Void, Never>?
-    /// When a refresh last asked GitHub.
-    @ObservationIgnored var lastRefreshAttempt: ContinuousClock.Instant?
-    /// The time activation refreshes compare with the last attempt; tests replace it.
+    @ObservationIgnored private(set) var moduleTimer: Task<Void, Never>?
+    /// The time scheduled refreshes compare with a module's last attempt; tests replace it.
     @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
     @ObservationIgnored private(set) var accessoryTask: Task<Void, Never>?
     /// How often the refresh and accessory loops wake; tests shorten it.
@@ -188,7 +203,7 @@ final class AppStore {
         stateURL: URL, dataFolder: URL? = nil, isDemo: Bool = false, githubClient: (any GitHubClient)? = nil,
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()], arrival: Bool = false,
-        clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil,
+        arrivalKeepsSecrets: Bool = false, clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil,
         makeSecrets: ((String) -> any SecretStore)? = nil
     ) {
         let fixed = secrets ?? (isDemo ? InMemorySecretStore() : nil)
@@ -199,6 +214,7 @@ final class AppStore {
         self.notesDirectory = stateURL.deletingLastPathComponent().appendingPathComponent("notes", isDirectory: true)
         self.isDemo = isDemo
         self.isArrival = arrival
+        self.arrivalKeepsSecrets = arrivalKeepsSecrets
         self.githubOverride = githubClient
         self.githubClientFactory = githubClientFactory
         self.accessoryHost = AccessoryHost(providers: accessoryProviders)
@@ -222,7 +238,7 @@ final class AppStore {
             offersGitHubSetup = !isDemo
         }
         // Whatever its saved state says, a profile not seen before must not turn GitHub or accessories on here.
-        if isArrival { base = base.preparedForArrival() }
+        if isArrival { base = base.preparedForArrival(keepingSecretScope: arrivalKeepsSecrets) }
         if isDemo && notes.isEmpty && !storageNeedsRecovery {
             adopt(DemoContent.state())
             // Demo content sets which of its cards are fresh.
@@ -244,8 +260,9 @@ final class AppStore {
         accessoryTask = repeating(every: backgroundInterval, immediately: true) {
             $0.removeExpiredSecureNotes()
             await $0.refreshAccessories()
-            await $0.refreshModules()
         }
+        // Its own loop, so a slow module holds up neither accessories nor expiring notes.
+        moduleTimer = repeating(every: backgroundInterval, immediately: true) { await $0.refreshModules(.timer) }
     }
 
     /// The one value for saves, transfers, and backups. Views never read it.
@@ -253,7 +270,10 @@ final class AppStore {
         var state = base
         state.notes = notes.map(\.value)
         state.boardFrame = boardFrame
+        for (id, frame) in moduleFrames { state.moduleWindows[id]?.frame = frame }
         state.showsChecklists = showsChecklists
+        state.secureNotesEnabled = secureNotesEnabled
+        state.hidesNotePreviews = hidesNotePreviews
         return state
     }
 
@@ -266,11 +286,17 @@ final class AppStore {
             return [NoteModel(Note(markdown: note.markdown)), NoteModel(note)]
         }
         boardFrame = state.boardFrame
+        moduleFrames = state.moduleWindows.compactMapValues(\.frame)
         showsChecklists = state.showsChecklists
+        secureNotesEnabled = state.secureNotesEnabled
+        hidesNotePreviews = state.hidesNotePreviews
         var rest = state
         rest.notes = []
         rest.boardFrame = nil
+        for id in moduleFrames.keys { rest.moduleWindows[id]?.frame = nil }
         rest.showsChecklists = true
+        rest.secureNotesEnabled = false
+        rest.hidesNotePreviews = false
         base = rest
     }
 
@@ -321,6 +347,7 @@ final class AppStore {
         accessoryRuns.removeAll()
         refreshTimer?.cancel()
         accessoryTask?.cancel()
+        moduleTimer?.cancel()
         saveTask?.cancel()
         for task in ownedTasks.values { task.cancel() }
         ownedTasks.removeAll()

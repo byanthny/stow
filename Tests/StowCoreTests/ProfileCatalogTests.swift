@@ -724,6 +724,28 @@ final class ProfileCatalogTests: XCTestCase {
         XCTAssertEqual(try trashed(), [work.uuidString, play.uuidString].sorted())
     }
 
+    func testAPutBackFolderIsItsOwnAndACopyUnderAnotherIDIsNot() async throws {
+        try write("{}", "state.json")
+        let catalog = catalog()
+        let created = try await catalog.createProfile(name: "Work", color: "#336699")
+        XCTAssertTrue(created.hasOwnIdentity)
+        try write("{}", "profiles/\(created.id.uuidString)/state.json")
+        try await catalog.trash(created.id)
+
+        let copyID = UUID()
+        let trashedFolder = bin.appendingPathComponent(created.id.uuidString)
+        try FileManager.default.copyItem(
+            at: trashedFolder, to: root.appendingPathComponent("profiles/\(copyID.uuidString)"))
+        try FileManager.default.moveItem(at: trashedFolder, to: created.folder)
+        let profiles = try await catalog.load().profiles
+        let putBack = try XCTUnwrap(profiles.first { $0.id == created.id })
+        XCTAssertTrue(putBack.isArrival)
+        XCTAssertTrue(putBack.hasOwnIdentity)
+        let copy = try XCTUnwrap(profiles.first { $0.id == copyID })
+        XCTAssertTrue(copy.isArrival)
+        XCTAssertFalse(copy.hasOwnIdentity)
+    }
+
     func testFirstProfileMovesIntoProfilesThenTrash() async throws {
         let items = try seedDataFolderProfile()
         let staying = [StateLock.filename, StateLock.instanceFilename, "notes-draft.txt", "state.json~"]

@@ -54,10 +54,32 @@
     notesSummary.textContent = notesList.querySelector('.note-title').textContent;
   };
 
+  // Shows or hides a secure note's text. Hidden text reads as "Hidden text" to a screen reader.
+  const setRevealed = (note, revealed) => {
+    const text = note.querySelector('[data-secret]');
+    const button = note.querySelector('[data-action="reveal"]');
+    if (revealed) {
+      text.textContent = text.dataset.secret;
+    } else {
+      const label = document.createElement('span');
+      label.className = 'sr-only';
+      label.textContent = 'Hidden text';
+      const dots = document.createElement('span');
+      dots.setAttribute('aria-hidden', 'true');
+      dots.textContent = '••••••••';
+      text.replaceChildren(label, dots);
+    }
+    button.textContent = revealed ? 'Hide' : 'Show';
+  };
+
   const setNoteOpen = (note, open) => {
     note.classList.toggle('is-open', open);
     note.querySelector('.note-toggle').setAttribute('aria-expanded', String(open));
     note.querySelector('.note-body').hidden = !open;
+    // A secure note hides its text again once it closes, as in the app.
+    if (!open && note.querySelector('[data-secret]')) {
+      setRevealed(note, false);
+    }
   };
 
   // Each note opens and closes on its own, so several can stay open, like the app's board.
@@ -130,6 +152,8 @@
     section: (button) => setSection(button, button.getAttribute('aria-expanded') !== 'true'),
     more: toggleMore,
     note: (button) => toggleNote(button.closest('.note')),
+    reveal: (button) => setRevealed(button.closest('.note'), button.textContent === 'Show'),
+    copy: () => setHint('In the app, Copy takes the hidden text and clears it from the clipboard after a minute.'),
     pop: () => setHint('In the app, this note pops out into its own window.'),
   };
 

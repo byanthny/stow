@@ -3,9 +3,12 @@ import StowCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The board, or one module's sections in a window of their own.
 struct BoardView: View {
     @Bindable var store: AppStore
     let profile: ProfileHandle
+    /// Set in a module's own window.
+    var module: String?
     var showSettings: () -> Void
     @Environment(\.stowTheme) private var theme
     @Environment(\.windowChrome) private var chrome
@@ -28,60 +31,64 @@ struct BoardView: View {
         let _ = (store.expandedNoteIDs, store.draftNoteID, store.expandedItems, store.loadingDetails)
         let _ = store.notes.map { ($0.isDetached, $0.link) }
         VStack(spacing: 0) {
-            HStack(spacing: 7) {
-                // The icon is decorative; the profile menu button over it carries the profile's name.
-                ProfileIconView(icon: header.icon, placeholder: "tray").font(theme.font(size: 16, weight: .medium))
-                    .foregroundStyle(iconStyle).accessibilityHidden(true)
-                    .overlay {
-                        // Other profiles to switch to, Hide, Close, New profile…, and Profile settings…, built on open.
-                        PullDownMenu(
-                            provider: { profile.manager?.profileMenu(for: profile.id) ?? [] }, label: header.name,
-                            identifier: "board.profileMenu", toolTip: "Profiles",
-                            help: "Switches profiles and opens profile settings", covers: true
-                        ).frame(minWidth: 22, minHeight: 22)
+            if let module {
+                ModuleWindowHeader(store: store, profile: profile, moduleID: module)
+            } else {
+                HStack(spacing: 7) {
+                    // The icon is decorative; the profile menu button over it carries the profile's name.
+                    ProfileIconView(icon: header.icon, placeholder: "tray").font(theme.font(size: 16, weight: .medium))
+                        .foregroundStyle(iconStyle).accessibilityHidden(true)
+                        .overlay {
+                            // Other profiles to switch to, Hide, Close, New profile…, and Profile settings…, built
+                            // on open.
+                            PullDownMenu(
+                                provider: { profile.manager?.profileMenu(for: profile.id) ?? [] }, label: header.name,
+                                identifier: "board.profileMenu", toolTip: "Profiles",
+                                help: "Switches profiles and opens profile settings", covers: true
+                            ).frame(minWidth: 22, minHeight: 22)
+                        }
+                    if let title = header.title {
+                        // VoiceOver reads the name from the profile menu button.
+                        Text(verbatim: title).font(theme.font(size: 14, weight: .semibold)).lineLimit(1)
+                            .accessibilityHidden(true)
                     }
-                if let title = header.title {
-                    // VoiceOver reads the name from the profile menu button.
-                    Text(verbatim: title).font(theme.font(size: 14, weight: .semibold)).lineLimit(1)
-                        .accessibilityHidden(true)
-                }
-                Spacer()
-                if store.showsOwnerControl { OwnerControl(store: store) }
-                if store.isRefreshing {
-                    ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 20)
-                        .accessibilityLabel("Refreshing GitHub")
-                } else {
-                    QuietIconButton(symbol: "arrow.clockwise", label: "Refresh GitHub") {
-                        Task { await store.refresh() }
+                    Spacer()
+                    if store.showsOwnerControl, !store.isInWindow(GitHubModuleID.module) { OwnerControl(store: store) }
+                    if !store.enabledModules.isEmpty {
+                        if store.isRefreshing {
+                            ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 20)
+                                .accessibilityLabel("Refreshing board")
+                        } else {
+                            QuietIconButton(symbol: "arrow.clockwise", label: "Refresh board") {
+                                Task { await store.refreshBoard() }
+                            }
+                        }
                     }
+                    QuietIconButton(
+                        symbol: store.base.boardAlwaysOnTop ? "pin.fill" : "pin",
+                        label: store.base.boardAlwaysOnTop ? "Unpin board from top" : "Pin board on top", scale: .small
+                    ) { store.toggleBoardAlwaysOnTop() }
+                    .accessibilityValue(store.base.boardAlwaysOnTop ? "Pinned" : "Unpinned")
+                    .accessibilityIdentifier("board.alwaysOnTop")
+                    QuietIconButton(symbol: "plus", label: "New note") { store.addNote() }
+                    QuietIconButton(symbol: "slider.horizontal.3", label: "Settings") { showSettings() }
                 }
-                QuietIconButton(
-                    symbol: store.base.boardAlwaysOnTop ? "pin.fill" : "pin",
-                    label: store.base.boardAlwaysOnTop ? "Unpin board from top" : "Pin board on top", scale: .small
-                ) { store.toggleBoardAlwaysOnTop() }
-                .accessibilityValue(store.base.boardAlwaysOnTop ? "Pinned" : "Unpinned")
-                .accessibilityIdentifier("board.alwaysOnTop")
-                QuietIconButton(symbol: "plus", label: "New note") { store.addNote() }
-                QuietIconButton(symbol: "slider.horizontal.3", label: "Settings") { showSettings() }
+                .windowHeaderRow(chrome, horizontal: 15, vertical: 8)
             }
-            .windowHeaderRow(chrome, horizontal: 15, vertical: 8)
             Divider().overlay(.white.opacity(0.025))
             ScrollViewReader { proxy in
                 ScrollView {
                     // Section headers stay pinned so a long list still shows which section it is in.
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        banners.padding(.horizontal, 14).padding(.top, 14)
-                        ForEach(store.base.boardLayout.order, id: \.self) { section in
-                            boardSection(section, notes: notes)
-                        }
-                        ForEach(store.moduleSections) { cardSection($0, notes: notes.underCards) }
-                        ForEach(store.moduleMessages, id: \.self) { message in
+                        if module == nil { banners.padding(.horizontal, 14).padding(.top, 14) }
+                        ForEach(store.boardRows(inWindowOf: module)) { boardRow($0, notes: notes) }
+                        ForEach(store.moduleMessages(inWindowOf: module), id: \.self) { message in
                             Label(message, systemImage: "wifi.exclamationmark")
                                 .font(theme.font(size: 10)).foregroundStyle(.stowMuted)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 14).padding(.bottom, 14)
                         }
-                        AccessoryViews(store: store)
+                        if module == nil { AccessoryViews(store: store) }
                     }.accessibilityElement(children: .contain).accessibilityLabel("Board contents").padding(.bottom, 14)
                 }
                 .onGeometryChange(for: CGFloat.self) {
@@ -99,22 +106,26 @@ struct BoardView: View {
                     }
                 }
             }
-            HStack(spacing: 5) {
-                Spacer()
-                if !store.base.githubEnabled {
-                    Text("Notes only")
-                } else if let refreshed = store.base.lastRefreshAt {
-                    MinuteAge(clock: store.clock) { now in Text("Updated \(refreshed.shortAge(relativeTo: now))") }
-                } else {
-                    Text("Notes are saved on this Mac")
-                }
-            }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).padding(.horizontal, 15).padding(.top, 6)
-                .padding(.bottom, 9)
+            // The last line is about GitHub, so another module's window goes without it.
+            if module == nil || module == GitHubModuleID.module { footer }
         }
         .foregroundStyle(.stowText).background(.stowBackground)
         .preferredColorScheme(theme.colorScheme)
-        .frame(minWidth: 320, minHeight: 320)
+        .frame(minWidth: module == nil ? 320 : 260, minHeight: module == nil ? 320 : 180)
         .disabled(store.isRestoringBackup)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 5) {
+            Spacer()
+            switch BoardFooter(store: store) {
+            case .notesOnly: Text("Notes only")
+            case .updated(let refreshed):
+                MinuteAge(clock: store.clock) { now in Text("Updated \(refreshed.shortAge(relativeTo: now))") }
+            case .saved: Text("Notes are saved on this Mac")
+            }
+        }.font(theme.font(size: 10)).foregroundStyle(.stowMuted).padding(.horizontal, 15).padding(.top, 6)
+            .padding(.bottom, 9)
     }
 
     @ViewBuilder private var banners: some View {
@@ -174,11 +185,14 @@ struct BoardView: View {
             .accessibilityElement(children: .contain).accessibilityIdentifier("module.accountMismatch")
     }
 
-    @ViewBuilder private func boardSection(_ section: BoardLayout.Section, notes: BoardNotes) -> some View {
-        if section == .notes {
-            notesSection(placing: notes)
-        } else if let filled = store.section(section) {
-            cardSection(filled, notes: notes.underCards)
+    @ViewBuilder private func boardRow(_ row: BoardRow, notes: BoardNotes) -> some View {
+        switch row {
+        case .notes: notesSection(placing: notes)
+        case .cards(let section): cardSection(section, notes: notes.underCards)
+        case .window(let moduleID):
+            ModuleWindowLauncher(store: store, moduleID: moduleID)
+                .environment(\.stowTheme, theme.on(colors(of: moduleID)))
+                .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 14)
         }
     }
 
@@ -186,7 +200,7 @@ struct BoardView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Show your pull requests?").font(theme.font(size: 13, weight: .medium))
             Text(
-                "Stow can use your existing GitHub CLI login for github.com. Pull request titles and status are stored on this Mac. Notes work either way."
+                "Stow can use your existing GitHub CLI login for github.com. Pull request titles and status are stored on this Mac. Notes work either way, and you can change this later in Settings."
             )
             .font(theme.font(size: 11)).foregroundStyle(.stowMuted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -206,15 +220,18 @@ struct BoardView: View {
     private func notesSection(placing placed: BoardNotes) -> some View {
         let heading = NotesHeading(placed)
         let notes = placed.listed
+        let startSecure: (() -> Void)? = store.secureNotesEnabled ? { newSecureNote() } : nil
         return pinnedSection(
             "Notes", count: heading.count, detail: heading.detail, id: BoardLayout.Section.notes.rawValue,
             animatesOn: NoteRowsKey(ids: notes.map(\.id), draftID: store.draftNoteID)
         ) {
-            if let first = notes.first { NoteSummary(note: first) }
+            if let first = notes.first { NoteSummary(note: first, hidesPreview: store.hidesNotePreviews) }
         } content: {
             // Click and start typing; a started note that stays empty goes away again.
             if store.draftNoteID == nil {
-                NoteComposerRow(isEmpty: store.notes.isEmpty) { store.startNote() }
+                NoteComposerRow(
+                    isEmpty: store.notes.isEmpty, linksPullRequests: store.base.githubEnabled, startSecure: startSecure
+                ) { store.startNote() }
             }
             ForEach(notes) { note in
                 // Folded and detached notes drag to a new place; an open note moves from its ⋯ menu.
@@ -245,7 +262,9 @@ struct BoardView: View {
     private func noteRow(_ note: NoteModel) -> some View {
         Group {
             if note.isDetached {
-                DetachedNoteLauncher(note: note, clock: store.clock) { store.detachNote(note.id) }
+                DetachedNoteLauncher(note: note, clock: store.clock, hidesPreview: store.hidesNotePreviews) {
+                    store.detachNote(note.id)
+                }
             } else if store.isNoteExpanded(note.id) {
                 // Leaves room for the pinned section header and the note's own header.
                 NoteView(store: store, note: note, editorHeightLimit: max(176, visibleHeight - 96)) {
@@ -271,7 +290,7 @@ struct BoardView: View {
         let noteDetail = noteCount > 0 ? "\(noteCount) \(noteCount == 1 ? "note" : "notes")" : nil
         return pinnedSection(
             section.title, count: cards.count, detail: noteDetail, id: id,
-            needsAttention: section.raisesAttention && !cards.isEmpty
+            needsAttention: section.raisesAttention && !cards.isEmpty, moduleID: section.moduleID
         ) {
             SectionSummary(text: cards.prefix(2).compactMap(\.card.summary).joined(separator: " · "))
         } content: {
@@ -287,7 +306,8 @@ struct BoardView: View {
                         store: store, item: item, isExpanded: store.expandedItems.contains(item.id),
                         isLoading: store.loadingDetails.contains(item.id), badge: store.badge(for: item),
                         noun: store.manifest(of: item.moduleID)?.itemNoun ?? "card",
-                        source: store.name(of: item.moduleID))
+                        source: store.name(of: item.moduleID),
+                        fetchesDetails: store.manifest(of: item.moduleID)?.hasDetails == true)
                     ForEach(notes[item.id] ?? []) { note in noteRow(note).padding(.leading, 12) }
                 }
             }
@@ -303,30 +323,57 @@ struct BoardView: View {
         }
     }
 
-    /// A section with a pinned header. Changes to `animatesOn` animate its rows coming, going and moving.
+    /// A section with a pinned header. Changes to `animatesOn` animate its rows coming, going and moving. Notes has no
+    /// module.
     private func pinnedSection<Summary: View, Content: View>(
         _ title: String, count: Int, detail: String? = nil, id: String, needsAttention: Bool = false,
-        animatesOn: AnyHashable? = nil, @ViewBuilder summary: () -> Summary, @ViewBuilder content: () -> Content
+        moduleID: String? = nil, animatesOn: AnyHashable? = nil, @ViewBuilder summary: () -> Summary,
+        @ViewBuilder content: () -> Content
     ) -> some View {
         let isCollapsed = store.sectionIsCollapsed(id)
+        let layout = store.base.boardLayout
+        // A module's own window already tells it apart, so only its cards keep their color there.
+        let marked = module == nil ? moduleID : nil
+        let cardColors = moduleID.flatMap(colors)
+        let panel = marked == nil ? nil : cardColors
+        let isNotes = id == BoardLayout.Section.notes.rawValue
+        let symbol = layout.showsModuleIcons ? marked.map(store.symbol) ?? (isNotes ? "note.text" : nil) : nil
         return Section {
             VStack(alignment: .leading, spacing: 9) {
                 if isCollapsed {
                     summary()
                 } else {
-                    content()
+                    content().environment(\.stowTheme, theme.on(cardColors))
                 }
             }
-            .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 18)
+            // A short summary or an empty section fills its panel's width too.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, panel == nil ? 18 : 9)
+            .background { if let panel { PanelPart(panel: panel, isTop: false) } }
+            .padding(.bottom, panel == nil ? 0 : 9)
             .animation(motion, value: animatesOn)
         } header: {
             BoardSectionHeader(
-                title: title, count: count, detail: detail, isCollapsed: isCollapsed, needsAttention: needsAttention
+                title: title, count: count, detail: detail, isCollapsed: isCollapsed, symbol: symbol,
+                source: marked.map(store.name), saysSource: panel != nil || symbol != nil,
+                popOut: marked.map { id in { store.openModuleWindow(id) } }, needsAttention: needsAttention
             ) { store.toggleSection(id) }
             .padding(.horizontal, 14).padding(.vertical, 4)
+            .background { if let panel { PanelPart(panel: panel, isTop: true) } }
             // A pinned header covers cards scrolling beneath it, even on a translucent board.
             .background { Rectangle().fill(.ultraThinMaterial).overlay(.stowBackground) }
         }
+    }
+
+    /// A module's panel and card colors, while Settings → Modules → Panels behind modules is on.
+    private func colors(of moduleID: String) -> ModulePanel? {
+        store.base.boardLayout.showsModulePanels ? theme.panel(of: moduleID) : nil
+    }
+
+    /// New secure note…, from the lock beside the Notes composer.
+    private func newSecureNote() {
+        guard let answer = SecureNotePrompt.run(appearance: theme.appKitAppearance) else { return }
+        store.addSecureNote(title: answer.title, secret: answer.secret, expiry: answer.expiry)
     }
 
     private func confirmRecovery() {
@@ -350,18 +397,48 @@ extension BoardLayout.Section {
     }
 }
 
+/// Half of the panel behind a module's section: its header has the top corners, its content the bottom ones.
+private struct PanelPart: View {
+    let panel: ModulePanel
+    let isTop: Bool
+    @Environment(\.stowTheme) private var theme
+
+    var body: some View {
+        let radius: CGFloat = 11
+        // The corners and edge of the other half are drawn past the end and cut off.
+        RoundedRectangle(cornerRadius: radius).fill(color(panel.fill))
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(color(panel.edge)) }
+            .padding(isTop ? .bottom : .top, -radius - 1)
+            .clipped()
+            .padding(.horizontal, 7)
+            .accessibilityHidden(true)
+    }
+
+    private func color(_ hex: String) -> Color { Color(stowHex: hex).opacity(theme.effectiveBackgroundOpacity) }
+}
+
 private struct BoardSectionHeader: View {
     let title: String
     let count: Int
     /// Words after the count, such as how many notes an owner filter hides.
     var detail: String?
     let isCollapsed: Bool
+    /// The module's icon, while Settings → Modules → Module icons is on.
+    var symbol: String?
+    /// The name of the module that fills the section.
+    var source: String?
+    /// VoiceOver says the module while its panel or icon shows it.
+    var saysSource = false
+    /// Opens the module in its own window.
+    var popOut: (() -> Void)?
     @Environment(\.stowTheme) private var theme
     var needsAttention = false
     var toggle: () -> Void
+    @State private var isHovered = false
     @StowMotion private var motion
 
     var body: some View {
+        let popOutLabel = "Open \(source ?? title) in its own window"
         Button {
             withAnimation(motion) { toggle() }
         } label: {
@@ -370,21 +447,116 @@ private struct BoardSectionHeader: View {
             .accessibilityLabel(label)
             .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
             .accessibilityAddTraits(.isHeader)
+            .accessibilityActions { if let popOut { Button(popOutLabel, action: popOut) } }
             .help("\(isCollapsed ? "Expand" : "Collapse") \(title)")
+            .overlay(alignment: .trailing) {
+                if let popOut, isHovered {
+                    CardIconButton(
+                        symbol: "arrow.up.right.square", label: popOutLabel, identifier: "section.popOut",
+                        action: popOut)
+                }
+            }
+            .onHover { isHovered = $0 }
+            .contextMenu { if let popOut { Button(popOutLabel, action: popOut) } }
     }
 
-    private var label: String { detail.map { "\(title), \(count), \($0)" } ?? "\(title), \(count)" }
+    private var label: String {
+        let named = saysSource && source != title ? source : nil
+        return [title, "\(count)", detail, named].compactMap(\.self).joined(separator: ", ")
+    }
 
     private var row: some View {
         HStack(spacing: 6) {
             Image(systemName: "chevron.right").font(theme.font(size: 8, weight: .semibold))
                 .rotationEffect(.degrees(isCollapsed ? 0 : 90)).frame(width: 9)
+            if let symbol {
+                Image(systemName: symbol).font(theme.font(size: 10)).foregroundStyle(.stowMuted).frame(width: 14)
+            }
             Text(title).font(theme.font(size: 11, weight: .semibold))
             Text(verbatim: "\(count)").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
             if let detail { Text(verbatim: "· \(detail)").font(theme.font(size: 10)).foregroundStyle(.stowMuted) }
             if needsAttention && isCollapsed { Circle().fill(.stowAmber).frame(width: 4, height: 4) }
             Spacer()
         }.padding(.vertical, 3).contentShape(Rectangle())
+    }
+}
+
+/// The top row of a module's own window, in the style of the board's.
+private struct ModuleWindowHeader: View {
+    let store: AppStore
+    let profile: ProfileHandle
+    let moduleID: String
+    @Environment(\.stowTheme) private var theme
+    @Environment(\.windowChrome) private var chrome
+
+    var body: some View {
+        let name = store.name(of: moduleID)
+        let isOnTop = store.base.moduleWindows[moduleID]?.isAlwaysOnTop ?? true
+        HStack(spacing: 7) {
+            if store.base.boardLayout.showsModuleIcons {
+                Image(systemName: store.symbol(of: moduleID)).font(theme.font(size: 13))
+                    .foregroundStyle(.stowMuted).accessibilityHidden(true)
+            }
+            Text(verbatim: name).font(theme.font(size: 13, weight: .semibold)).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            if profile.showsIdentity, let entry = profile.entry {
+                Text(verbatim: entry.name).font(theme.font(size: 10, weight: .medium)).foregroundStyle(.stowMuted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if moduleID == GitHubModuleID.module, store.showsOwnerControl { OwnerControl(store: store) }
+            if store.run(of: moduleID).isRefreshing {
+                ProgressView().controlSize(.mini).scaleEffect(0.7).frame(width: 20)
+                    .accessibilityLabel("Refreshing \(name)")
+            } else {
+                QuietIconButton(symbol: "arrow.clockwise", label: "Refresh \(name)") {
+                    Task { await store.refreshNow(moduleID) }
+                }
+            }
+            QuietIconButton(symbol: isOnTop ? "pin.fill" : "pin", label: "Always on top", scale: .small) {
+                store.toggleModuleAlwaysOnTop(moduleID)
+            }.accessibilityValue(isOnTop ? "On" : "Off")
+        }.windowHeaderRow(chrome, horizontal: 15, vertical: 8)
+    }
+}
+
+/// The line a module leaves on the board while it has its own window, laid out like a detached note's.
+private struct ModuleWindowLauncher: View {
+    let store: AppStore
+    let moduleID: String
+    @Environment(\.stowTheme) private var theme
+
+    var body: some View {
+        let name = store.name(of: moduleID)
+        let (summary, needsAttention) = store.windowSummary(of: moduleID)
+        let putBack = "Put \(name) back on the board"
+        Button {
+            store.openModuleWindow(moduleID)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.up.right.square").font(theme.font(size: 9, weight: .medium))
+                    .foregroundStyle(.stowMuted).frame(width: 9)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(verbatim: name).font(theme.font(size: 11, weight: .semibold)).lineLimit(1)
+                        if needsAttention { Circle().fill(.stowAmber).frame(width: 4, height: 4) }
+                    }
+                    if !summary.isEmpty {
+                        Text(verbatim: summary).font(theme.font(size: 10)).foregroundStyle(.stowMuted).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Text("Open").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(.stowSurface, in: RoundedRectangle(cornerRadius: 9))
+            .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.035)) }
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityHint("Shows the module's window")
+            .accessibilityIdentifier("module.window")
+            .accessibilityActions { Button(putBack) { store.closeModuleWindow(moduleID) } }
+            .contextMenu { Button(putBack) { store.closeModuleWindow(moduleID) } }
     }
 }
 
@@ -455,7 +627,8 @@ private struct SectionSummary: View {
 /// The collapsed Notes section's summary, the first listed note's title, so only this view reads its text.
 private struct NoteSummary: View {
     let note: NoteModel
-    var body: some View { SectionSummary(text: note.boardTitle) }
+    let hidesPreview: Bool
+    var body: some View { SectionSummary(text: hidesPreview ? "Previews hidden" : note.boardTitle) }
 }
 
 /// What the Notes header counts: the notes it lists, not those under cards, and how many linked notes an owner
@@ -470,6 +643,27 @@ struct NotesHeading: Equatable {
 extension NotesHeading {
     @MainActor init(_ placed: BoardNotes) { self.init(count: placed.listed.count, hiddenCount: placed.hiddenCount) }
     @MainActor init(store: AppStore) { self.init(store.boardNotes) }
+}
+
+/// What the board's footer says.
+enum BoardFooter: Equatable {
+    /// No module is on.
+    case notesOnly
+    /// GitHub is on and last refreshed then.
+    case updated(Date)
+    case saved
+}
+
+extension BoardFooter {
+    @MainActor init(store: AppStore) {
+        if store.enabledModules.isEmpty {
+            self = .notesOnly
+        } else if store.base.githubEnabled, let refreshed = store.base.lastRefreshAt {
+            self = .updated(refreshed)
+        } else {
+            self = .saved
+        }
+    }
 }
 
 /// An owner's or repository's name and card count above its cards while the board groups them.

@@ -120,7 +120,7 @@ public struct ModuleCard: Codable, Equatable, Sendable, Identifiable {
     /// Shown for the card while its section is collapsed.
     public var summary: String?
     public var facts: [Timestamp]
-    /// The card opens to show its details, facts and links.
+    /// The card opens to show its details, facts and links. Without it, none of them show.
     public var hasDetails: Bool
     /// The details last fetched, or nil when there are none yet.
     public var details: ModuleDetails?
@@ -412,14 +412,40 @@ public struct ModuleSettingSpec: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var title: String
     public var kind: Kind
-    /// Kept per Mac, never in a profile's files or a backup.
-    public var isMachineLocal: Bool
 
-    public init(id: String, title: String, kind: Kind, isMachineLocal: Bool = false) {
+    public init(id: String, title: String, kind: Kind) {
         self.id = id
         self.title = title
         self.kind = kind
-        self.isMachineLocal = isMachineLocal
+    }
+
+    /// What the setting is until the person changes it; null for a path or an info line.
+    public var defaultValue: JSONValue {
+        switch kind {
+        case .toggle(let value): .bool(value)
+        case .choice(_, let value): .string(value)
+        case .number(_, let value): .number(Double(value))
+        case .path, .info: .null
+        }
+    }
+
+    /// The value as this setting may hold it, with a number held to its range, or nil when it isn't one of its kind.
+    public func accepted(_ value: JSONValue) -> JSONValue? {
+        switch (kind, value) {
+        case (.toggle, .bool), (.path, .string): value
+        case (.choice(let options, _), .string(let option)): options.contains(option) ? value : nil
+        case (.number(let range, _), .number(let number)) where number.isFinite:
+            .number(min(Double(range.upperBound), max(Double(range.lowerBound), number.rounded(.towardZero))))
+        default: nil
+        }
+    }
+
+    /// The setting's value in a module's configuration, or its default when none that fits is saved.
+    public func value(in configuration: JSONValue) -> JSONValue {
+        guard case .object(let saved) = configuration, let value = saved[id].flatMap(accepted) else {
+            return defaultValue
+        }
+        return value
     }
 }
 
@@ -451,6 +477,11 @@ public struct RefreshPolicy: Codable, Equatable, Sendable {
 public struct ModuleManifest: Codable, Equatable, Sendable {
     public var stateVersion: Int
     public var enableTitle: String
+    /// One line on what the module adds, shown beside its switch.
+    public var summary: String
+    /// An SF Symbol for the module, such as "cloud.sun". Without one, or with one the Mac doesn't have, it gets a
+    /// puzzle piece.
+    public var symbol: String
     /// What one item is called in the card's actions, such as "pull request".
     public var itemNoun: String
     public var refresh: RefreshPolicy
@@ -459,15 +490,19 @@ public struct ModuleManifest: Codable, Equatable, Sendable {
     public var settings: [ModuleSettingSpec]
     public var linkPatterns: [ModuleLinkPattern]
     public var reportsIdentity: Bool
+    /// The module has a `details` function. Without it, a card that opens shows only what it came with.
     public var hasDetails: Bool
 
     public init(
-        stateVersion: Int = 1, enableTitle: String, itemNoun: String = "card", refresh: RefreshPolicy = .init(),
-        sections: [ModuleSectionSpec], facets: [ModuleFacetSpec] = [], settings: [ModuleSettingSpec] = [],
+        stateVersion: Int = 1, enableTitle: String, summary: String = "", symbol: String = "",
+        itemNoun: String = "card", refresh: RefreshPolicy = .init(), sections: [ModuleSectionSpec],
+        facets: [ModuleFacetSpec] = [], settings: [ModuleSettingSpec] = [],
         linkPatterns: [ModuleLinkPattern] = [], reportsIdentity: Bool = false, hasDetails: Bool = false
     ) {
         self.stateVersion = stateVersion
         self.enableTitle = enableTitle
+        self.summary = summary
+        self.symbol = symbol
         self.itemNoun = itemNoun
         self.refresh = refresh
         self.sections = sections
@@ -491,7 +526,7 @@ public let watchingSectionID = "stow.watching"
 /// A trusted, compiled-in module that adds sections and cards to the board. Its values are plain data; the host
 /// alone decides how to draw them.
 public protocol StowModule: Sendable {
-    /// `apiVersion` 2.
+    /// Made with `AccessoryDescriptor.module(id:name:)`.
     var descriptor: AccessoryDescriptor { get }
     var manifest: ModuleManifest { get }
     /// Reads the module's source and returns its new data. The host then draws the board from it with `render`.
@@ -510,4 +545,9 @@ extension StowModule {
     public func apply(_ change: ModuleChange, to request: ModuleRequest) throws -> ModuleData { request.data }
 
     public func details(_ request: ModuleDetailsRequest) async throws -> JSONValue { throw ModuleError.unsupported }
+
+    /// A setting the manifest declares, as the person left it or at its default. Null for one it doesn't declare.
+    public func setting(_ id: String, in request: ModuleRequest) -> JSONValue {
+        manifest.settings.first { $0.id == id }?.value(in: request.configuration) ?? .null
+    }
 }

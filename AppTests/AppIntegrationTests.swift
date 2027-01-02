@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import StowCore
 import StowExtensionSDK
+import StowSampleExtension
 import SwiftUI
 import XCTest
 
@@ -73,6 +74,135 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertEqual(keychains.stores.count, 1)
     }
 
+    func testMakingANoteSecureMovesItsTextToTheKeychainAndBack() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        let text = "synthetic-text-\(UUID().uuidString)"
+        let id = store.addNote(text)
+        var saved = await store.flush()
+        XCTAssertTrue(saved)
+        let file = store.notesDirectory.appendingPathComponent("\(id.uuidString).md")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), text)
+
+        XCTAssertTrue(store.makeSecure(id, title: "Synthetic title", expiry: .never))
+        XCTAssertEqual(store.note(id)?.markdown, "")
+        XCTAssertEqual(store.secret(of: id), .found(text))
+        saved = await store.flush()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(try Data(contentsOf: file), Data(), "The note's file is emptied")
+        XCTAssertNil(try StowBackup.encode(store.snapshot()).range(of: Data(text.utf8)))
+
+        let plain = await store.makePlain(id)
+        XCTAssertTrue(plain)
+        XCTAssertNil(store.note(id)?.secure)
+        XCTAssertEqual(store.note(id)?.markdown, text)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), text, "Saved before the secret goes")
+        XCTAssertTrue(secrets.ids.isEmpty)
+    }
+
+    func testAQuitLeavesASecureNoteSecure() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        let id = try XCTUnwrap(store.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        let saved = await store.terminationSave().value
+        XCTAssertTrue(saved)
+        let plain = await store.makePlain(id)
+        XCTAssertFalse(plain, "Nothing is saved after the final save")
+        XCTAssertNotNil(store.note(id)?.secure)
+        XCTAssertEqual(store.secret(of: id), .found("kept"))
+    }
+
+    func testANoteMadePlainKeepsItsSecretUntilASaveWorks() async throws {
+        let directory = try makeDirectory()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        let id = try XCTUnwrap(store.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        var saved = await store.flush()
+        XCTAssertTrue(saved)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        _ = await store.makePlain(id)
+        XCTAssertNotNil(store.saveError)
+        XCTAssertEqual(secrets.ids, [id], "The text isn't saved yet")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        saved = await store.flush()
+        XCTAssertTrue(saved)
+        XCTAssertTrue(secrets.ids.isEmpty)
+
+        // Made secure again while it's being saved as plain, it keeps its new secret.
+        XCTAssertTrue(store.makeSecure(id, title: "Synthetic", expiry: .never))
+        let plain = Task { await store.makePlain(id) }
+        while store.note(id)?.secure != nil { await Task.yield() }
+        XCTAssertTrue(store.makeSecure(id, title: "Synthetic", expiry: .never))
+        _ = await plain.value
+        XCTAssertEqual(store.secret(of: id), .found("kept"))
+    }
+
+    func testAFailedKeychainWriteLeavesTheNoteAsItWas() async throws {
+        struct Refusing: SecretStore {
+            struct Refused: Error {}
+            func secret(for id: UUID) throws -> String? { nil }
+            func setSecret(_ secret: String, for id: UUID) throws { throw Refused() }
+            func removeSecret(for id: UUID) throws {}
+        }
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: Refusing())
+        let id = store.addNote("Synthetic text")
+        XCTAssertFalse(store.makeSecure(id, title: "Synthetic", expiry: .never))
+        XCTAssertEqual(store.note(id)?.markdown, "Synthetic text")
+        XCTAssertNil(store.note(id)?.secure)
+        XCTAssertNotNil(store.noteFileMessage)
+        XCTAssertFalse(store.makeSecure(store.addNote(""), title: "Empty", expiry: .never), "An empty note has no secret")
+        let plain = await store.makePlain(id)
+        XCTAssertFalse(plain, "Only a secure note can be made plain")
+    }
+
+    func testASecureNoteIsNamedAsSecureWhereverItShows() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [],
+            secrets: InMemorySecretStore())
+        let named = try XCTUnwrap(store.note(try XCTUnwrap(store.addSecureNote(title: "Router", secret: "x", expiry: .never))))
+        let untitled = try XCTUnwrap(store.note(try XCTUnwrap(store.addSecureNote(title: "", secret: "y", expiry: .never))))
+        XCTAssertEqual(named.rowLabel, "Router, secure note")
+        XCTAssertEqual(untitled.boardTitle, "Secure note", "A secure note without a title still has a name")
+        XCTAssertEqual(try XCTUnwrap(store.note(store.addNote("# Plain"))).rowLabel, "Plain")
+    }
+
+    func testHiddenPreviewsKeepTitlesOutOfWindowsAndTheMenuBar() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
+        let note = try XCTUnwrap(store.note(store.addNote("# Synthetic title")))
+        XCTAssertEqual(store.shownTitle(note), "Synthetic title")
+        store.setHidesNotePreviews(true)
+        XCTAssertEqual(store.shownTitle(note), "Note")
+        XCTAssertEqual(store.windowTitle(of: note, profileName: "Work"), "Note — Work")
+        XCTAssertTrue(store.snapshot().hidesNotePreviews)
+        store.setSecureNotesEnabled(true)
+        XCTAssertTrue(store.snapshot().secureNotesEnabled)
+    }
+
     func testExpiredSecureNotesGoWithTheirSecrets() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -115,6 +245,27 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertNotNil(stuck.note(id), "A note whose secret can't be removed stays")
         XCTAssertEqual(stuck.secret(of: id), .found("kept"))
         XCTAssertNotNil(stuck.noteFileMessage)
+    }
+
+    func testDeletingASecureNotesFileKeepsTheNoteAndItsText() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let secrets = InMemorySecretStore()
+        let store = AppStore(
+            stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [], secrets: secrets)
+        await store.start()
+        defer { store.stop() }
+        let id = try XCTUnwrap(store.addSecureNote(title: "Synthetic", secret: "kept", expiry: .never))
+        let saved = await store.flush()
+        XCTAssertTrue(saved)
+        let file = await store.repository.noteFileURL(id: id)
+        try FileManager.default.removeItem(at: file)
+
+        let savedAgain = await store.flush()
+        XCTAssertTrue(savedAgain)
+        XCTAssertEqual(store.note(id)?.secure?.title, "Synthetic")
+        XCTAssertEqual(store.secret(of: id), .found("kept"))
+        XCTAssertEqual(try Data(contentsOf: file), Data(), "The file is back, still empty")
     }
 
     func testTextFoundInASecureNoteBecomesANoteOfItsOwn() throws {
@@ -178,24 +329,179 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertEqual(pasteboard.string(forType: .string), "Copied since", "Something copied since stays")
     }
 
+    func testASecondCopiedSecretKeepsItsOwnTimeOnTheClipboard() async {
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("StowTests-\(UUID().uuidString)"))
+        defer { pasteboard.releaseGlobally() }
+        let first = SecretClipboard.copy("first secret", to: pasteboard, clearingAfter: .milliseconds(50))
+        let second = SecretClipboard.copy("second secret", to: pasteboard, clearingAfter: .milliseconds(500))
+        await first.value
+        XCTAssertEqual(pasteboard.string(forType: .string), "second secret", "The first copy's time doesn't end it")
+        await second.value
+        XCTAssertNil(pasteboard.string(forType: .string), "It goes when its own time is up")
+    }
+
     func testSampleCardsShowOnlyWhileTheyAreOn() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
         await store.refreshModules()
         XCTAssertTrue(store.moduleSections.isEmpty, "Sample cards are off by default")
-        store.setSampleCards(enabled: true)
+        store.setModule(SyntheticModule.id, on: true)
         await store.refreshModules()
         XCTAssertEqual(store.moduleSections.map(\.title), ["Sample cards"])
         XCTAssertEqual(store.moduleSections.first?.cards.count, 3)
-        store.setSampleCardCount(5)
+        store.setModuleSetting("itemCount", of: SyntheticModule.id, to: .number(5))
         await store.refreshModules()
         XCTAssertEqual(store.moduleSections.first?.cards.count, 5)
         XCTAssertEqual(store.snapshot().moduleInstances.first?.configuration, .object(["itemCount": .number(5)]))
-        store.setSampleCards(enabled: false)
+        store.setModule(SyntheticModule.id, on: false)
         XCTAssertTrue(store.moduleSections.isEmpty)
         await store.refreshModules()
         XCTAssertTrue(store.boardCards.isEmpty, "A module that's off shows no cards")
+    }
+
+    func testModulesKeepTheirScheduleAndTheirSettingsWhileOff() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
+        let start = ContinuousClock.now
+        var elapsed = Duration.zero
+        store.now = { start + elapsed }
+        let id = "org.stow.sample-cards"
+        let run = store.run(of: id)
+        XCTAssertTrue(store.optionalModules.contains { $0.id == id })
+        XCTAssertEqual(store.moduleSetting("itemCount", of: id), .number(3), "A setting starts at its default")
+        store.setModuleSetting("itemCount", of: id, to: .number(50))
+        store.setModuleSetting("itemCount", of: id, to: .string("many"))
+        store.setModuleSetting("unknown", of: id, to: .number(1))
+        XCTAssertEqual(store.snapshot().moduleInstances.first?.configuration, .object(["itemCount": .number(20)]))
+        XCTAssertFalse(store.isModuleOn(id), "Changing a setting turns nothing on")
+        await store.refreshModules()
+        XCTAssertNil(run.lastAttempt, "A module that's off isn't refreshed")
+
+        store.setModule(id, on: true)
+        for task in store.ownedTasks.values { await task.value }
+        XCTAssertEqual(run.lastAttempt, start, "Turning a module on refreshes it")
+        XCTAssertFalse(run.isStale)
+        XCTAssertEqual(store.moduleSections.first?.cards.count, 20)
+        elapsed = .seconds(3_599)
+        await store.refreshModules(.timer)
+        await store.refreshModules(.activation)
+        XCTAssertEqual(run.lastAttempt, start, "It asked for an hour between refreshes, and none on activation")
+        elapsed = .seconds(3_600)
+        await store.refreshModules(.timer)
+        XCTAssertEqual(run.lastAttempt, start + elapsed)
+        elapsed = .seconds(3_601)
+        await store.refreshBoard()
+        XCTAssertEqual(run.lastAttempt, start + elapsed, "Refresh board always asks")
+
+        store.setModule(id, on: false)
+        XCTAssertTrue(store.moduleSections.isEmpty)
+        XCTAssertEqual(store.moduleSetting("itemCount", of: id), .number(20), "Turning a module off keeps its settings")
+    }
+
+    func testAModuleMovesToItsOwnWindowAndClosingItPutsItBack() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try await prepare(directory)
+        defer { dispose(app) }
+        let store: AppStore = app.store
+        let (id, section) = ("org.stow.sample-cards", "org.stow.sample-cards.items")
+        store.openModuleWindow(id)
+        XCTAssertTrue(app.moduleWindows.isEmpty, "A module that's off has no window")
+        store.setModule(id, on: true)
+        for task in store.ownedTasks.values { await task.value }
+        XCTAssertTrue(app.moduleWindows.isEmpty, "Modules start on the board")
+        XCTAssertEqual(store.boardRows().map(\.id).last, section)
+
+        store.openModuleWindow(id)
+        let panel = try XCTUnwrap(app.moduleWindows[id])
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertEqual(panel.title, "Sample cards")
+        XCTAssertEqual(panel.level, .floating)
+        XCTAssertEqual(store.boardRows().map(\.id).last, "window.\(id)", "One line stays on the board")
+        XCTAssertFalse(store.boardRows().contains { $0.id == section })
+        XCTAssertEqual(store.boardRows(inWindowOf: id).map(\.id), [section])
+        XCTAssertFalse(store.windowSummary(of: id).text.isEmpty)
+        store.toggleModuleAlwaysOnTop(id)
+        XCTAssertEqual(panel.level, .normal)
+
+        store.setModule(id, on: false)
+        XCTAssertFalse(panel.isVisible, "Turning the module off closes its window")
+        XCTAssertNil(app.moduleWindows[id])
+        XCTAssertFalse(store.boardRows().contains { $0.id.contains(id) })
+        store.setModule(id, on: true)
+        let reopened = try XCTUnwrap(app.moduleWindows[id], "It comes back in its window")
+        XCTAssertEqual(reopened.level, .normal)
+
+        reopened.performClose(nil)
+        XCTAssertNil(app.moduleWindows[id])
+        XCTAssertTrue(store.isModuleOn(id), "Closing the window leaves the module on")
+        XCTAssertEqual(store.boardRows().map(\.id).last, section)
+    }
+
+    func testAModulesWindowSurvivesARestartAndAClose() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let id = "org.stow.sample-cards"
+        let first = try await prepare(directory)
+        defer { dispose(first) }
+        first.store.setModule(id, on: true)
+        first.store.openModuleWindow(id)
+        let panel = try XCTUnwrap(first.moduleWindows[id])
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let frame = NSRect(
+            x: screen.minX + 30, y: screen.minY + 40, width: min(330, screen.width), height: min(290, screen.height))
+        panel.setFrame(frame, display: true)
+        first.windowDidMove(Notification(name: NSWindow.didMoveNotification, object: panel))
+        let saved = await first.store.flush()
+        XCTAssertTrue(saved)
+        dispose(first)
+
+        let second = try await prepare(directory)
+        defer { dispose(second) }
+        let restored = try XCTUnwrap(second.moduleWindows[id])
+        XCTAssertTrue(restored.isVisible)
+        assertFrame(restored.frame, equals: frame)
+        XCTAssertEqual(second.store.snapshot().moduleWindows[id]?.isOpen, true)
+        restored.performClose(nil)
+        second.store.openModuleWindow(id)
+        assertFrame(try XCTUnwrap(second.moduleWindows[id]).frame, equals: frame)
+    }
+
+    func testPanelsAndIconsAreSwitchesAndEveryModuleHasAnIcon() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
+        XCTAssertFalse(store.base.boardLayout.showsModulePanels || store.base.boardLayout.showsModuleIcons)
+        store.setShowsModulePanels(true)
+        store.setShowsModuleIcons(true)
+        XCTAssertTrue(store.snapshot().boardLayout.showsModulePanels && store.snapshot().boardLayout.showsModuleIcons)
+        store.resetBoardLayout()
+        XCTAssertEqual(store.base.boardLayout, BoardLayout(), "Reset turns both off")
+        XCTAssertEqual(store.symbol(of: "org.stow.github"), "arrow.triangle.pull")
+        XCTAssertEqual(store.symbol(of: "org.stow.sample-cards"), "square.on.square")
+        XCTAssertEqual(store.symbol(of: "org.example.unknown"), "puzzlepiece.extension")
+    }
+
+    func testAModuleTakesTheColorsPickedForIt() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
+        let (picked, other) = ("org.stow.sample-cards", "org.stow.github")
+        let before = (picked: store.theme.snapshot.panel(of: picked), other: store.theme.snapshot.panel(of: other))
+        XCTAssertNotEqual(before.picked, before.other)
+        store.setModuleColor(\.panel, of: picked, to: "#10301F")
+        XCTAssertEqual(store.snapshot().appearance.moduleColors, [picked: ModuleColors(panel: "#10301F")])
+        let panel = store.theme.snapshot.panel(of: picked)
+        XCTAssertEqual(panel.fill, "#10301F")
+        XCTAssertNotEqual(panel.card, before.picked.card, "Its cards follow it")
+        XCTAssertEqual(store.theme.snapshot.panel(of: other), before.other)
+        let colors = store.theme.snapshot.on(panel).settings.colors
+        XCTAssertEqual([colors.surface, colors.note], [panel.card, panel.note])
+        store.resetModuleColors(of: picked)
+        XCTAssertEqual(store.base.appearance.moduleColors, [:])
+        XCTAssertEqual(store.theme.snapshot.panel(of: picked), before.picked)
     }
 
     func testDetachedCloseHideReopenAndExplicitDelete() async throws {

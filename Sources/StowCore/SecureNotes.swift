@@ -62,4 +62,16 @@ public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
 
 extension Note {
     public var isSecure: Bool { secure != nil }
+
+    /// A title to offer when making this note secure: only a heading on its first line with more text below it, so
+    /// a first line that is itself the secret never becomes a title.
+    public var secureTitleSuggestion: String {
+        let lines = markdown.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard lines.count > 1 else { return "" }
+        let marks = lines[0].prefix { $0 == "#" }
+        let rest = lines[0].dropFirst(marks.count)
+        guard (1...6).contains(marks.count), rest.first == " " || rest.first == "\t" else { return "" }
+        return rest.trimmingCharacters(in: .whitespaces)
+    }
 }

@@ -55,6 +55,30 @@ final class ModuleCardsTests: XCTestCase {
         XCTAssertTrue(refreshed)
     }
 
+    func testARefreshThatWaitedStartsFromTheCardsTheOneBeforeItBrought() async throws {
+        let (ready, fresh) = (self.ready, card(2, "Synthetic new card"))
+        let (store, client) = try await startStore { call, previous in
+            call == 1
+                ? .init(viewerLogin: "synthetic-viewer", snapshots: [ready, fresh])
+                : .init(viewerLogin: "synthetic-viewer", snapshots: previous, isComplete: false)
+        }
+        try await overlapRefreshes(store, client)
+        XCTAssertEqual(
+            Set(store.base.pullRequests.map(\.title)).subtracting(["beta/lib #3"]),
+            ["Synthetic ready card", "Synthetic new card"], "An incomplete refresh keeps the cards just brought")
+        XCTAssertNotNil(store.github.message)
+    }
+
+    func testAnAccountThatChangesBetweenOverlappingRefreshesIsReported() async throws {
+        let ready = self.ready
+        let (store, client) = try await startStore { call, _ in
+            .init(viewerLogin: call == 1 ? "first-viewer" : "second-viewer", snapshots: [ready])
+        }
+        try await overlapRefreshes(store, client)
+        XCTAssertEqual(store.base.viewerLogin, "first-viewer")
+        XCTAssertEqual(store.github.mismatch?.account, "second-viewer")
+    }
+
     func testDetailsThatArriveDuringARefreshStay() async throws {
         let (store, client) = try await startStore()
         await client.hold()
@@ -101,8 +125,31 @@ final class ModuleCardsTests: XCTestCase {
 
     // MARK: helpers
 
-    /// A started store with GitHub on and the ready card saved, answered by a client that holds it too.
-    private func startStore() async throws -> (AppStore, ReadyClient) {
+    private func card(_ number: Int, _ title: String) -> PullRequestSnapshot {
+        PullRequestSnapshot(
+            reference: .init(owner: "acme", repository: "app", number: number), title: title, isViewerAuthor: true)
+    }
+
+    /// Pins during a refresh, which asks for another one, and waits for both.
+    private func overlapRefreshes(_ store: AppStore, _ client: ReadyClient) async throws {
+        await client.hold()
+        let first = Task { await store.refresh() }
+        let holding = await waitUntil { await client.isHolding }
+        XCTAssertTrue(holding)
+        store.pin(PullRequestReference(owner: "beta", repository: "lib", number: 3))
+        let waiting = Array(store.ownedTasks.values)
+        XCTAssertFalse(waiting.isEmpty)
+        await client.release()
+        await first.value
+        for task in waiting { await task.value }
+        let calls = await client.calls
+        XCTAssertGreaterThan(calls, 1, "The pin gets a refresh of its own")
+    }
+
+    /// A started store with GitHub on and the ready card saved, answered by a client that holds it too, or by `answer`.
+    private func startStore(
+        answer: (@Sendable (Int, [PullRequestSnapshot]) -> GitHubRefreshResult)? = nil
+    ) async throws -> (AppStore, ReadyClient) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StowCards-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
@@ -111,7 +158,7 @@ final class ModuleCardsTests: XCTestCase {
         state.githubEnabled = true
         state.pullRequests = [ready]
         try await StateRepository(url: stateURL).save(state)
-        let client = ReadyClient(card: ready)
+        let client = ReadyClient(card: ready, answer: answer)
         let store = AppStore(stateURL: stateURL, githubClient: client, accessoryProviders: [])
         await store.start()
         addTeardownBlock { @MainActor in store.stop() }
@@ -130,11 +177,17 @@ final class ModuleCardsTests: XCTestCase {
 /// Answers with one card, after a hold when asked to.
 private actor ReadyClient: GitHubClient {
     let card: PullRequestSnapshot
+    /// Answers in place of the card, given how many refreshes were asked for and the cards this one starts from.
+    let answer: (@Sendable (Int, [PullRequestSnapshot]) -> GitHubRefreshResult)?
+    private(set) var calls = 0
     private var failure: GitHubError?
     private var holds = false
     private var held: [CheckedContinuation<Void, Never>] = []
 
-    init(card: PullRequestSnapshot) { self.card = card }
+    init(card: PullRequestSnapshot, answer: (@Sendable (Int, [PullRequestSnapshot]) -> GitHubRefreshResult)?) {
+        self.card = card
+        self.answer = answer
+    }
 
     var isHolding: Bool { !held.isEmpty }
     func set(failure: GitHubError?) { self.failure = failure }
@@ -148,8 +201,11 @@ private actor ReadyClient: GitHubClient {
     func refresh(pins: [PullRequestReference], previous: [PullRequestSnapshot], expectedViewerLogin: String?)
         async throws -> GitHubRefreshResult
     {
+        calls += 1
+        let call = calls
         if holds { await withCheckedContinuation { held.append($0) } }
         if let failure { throw failure }
+        if let answer { return answer(call, previous) }
         return .init(viewerLogin: "synthetic-viewer", snapshots: [card])
     }
 

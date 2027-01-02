@@ -1,14 +1,26 @@
 # Installation
 
-Download `Stow-<version>.dmg` from [Releases](https://github.com/byanthny/stow/releases), open it, and drag Stow to Applications. If you open Stow from the disk image or from Downloads instead, it offers to move itself to Applications, and from the disk image it can also eject the disk image and move it to the Trash if you tick that box. Alpha builds are unsigned, so macOS asks you to allow Stow the first time it opens. GitHub Actions builds each DMG from its release tag. To check one, run `gh attestation verify Stow-<version>.dmg --repo byanthny/stow`, or compare it with its `.sha256`.
+## Requirements
+
+- **Running:** macOS 14 or later. Hands-on testing so far covers macOS 26 on Apple silicon and Intel, and automated smoke checks pass on Intel with macOS 15. Stow is untested on macOS 14; see [verification](verification.md).
+- **Building:** Xcode 16.4 or later. Xcode 16.4 needs macOS 15.3 or later, so Stow can't be built on macOS 14.
+- **Pull requests (optional):** [GitHub CLI](https://cli.github.com/), signed in to `github.com`.
+
+## Install
+
+Download `Stow-<version>.dmg` from [Releases](https://github.com/byanthny/stow/releases), open it, and drag Stow to Applications. If you open Stow from the disk image or from Downloads instead, it offers to move itself to Applications, and from the disk image it can also eject the disk image and move it to the Trash if you tick that box. Beta builds are unsigned, so macOS asks you to allow Stow the first time it opens. GitHub Actions builds each DMG from its release tag. To check one, run `gh attestation verify Stow-<version>.dmg --repo byanthny/stow`, or compare it with its `.sha256`.
 
 To build it yourself, run `./scripts/package.sh`, unzip `build/Stow.zip`, and move `Stow.app` to Applications. That package is signed ad hoc for your own Mac. Only use DMGs from this repository's Releases, and don't share ad-hoc builds or open ones from anywhere else.
+
+## First launch
 
 Stow appears in the Dock. Command-N creates a note; Command-0 reopens the board. Closing the board leaves detached notes open. Closing a detached note returns it to the board. Delete is a separate note action that also removes the managed Markdown file.
 
 GitHub is optional and off until you choose it. Install and authenticate GitHub CLI separately with `gh auth login --hostname github.com`, then choose **Use GitHub** on the board's first-launch prompt or enable pull requests in Settings. Choose the installed `gh` executable there if discovery fails. Disabling GitHub leaves notes usable.
 
 Stow starts with one profile. To keep separate setups, such as work and personal, choose **New profile…** from the File menu, the Dock menu, the board's profile menu, or Settings → **Profiles**. Each profile has its own notes, pull requests, layout, and theme, and a new one starts with GitHub off. See [privacy and recovery](privacy.md#profiles) for where profiles are kept.
+
+[Using Stow](guide.md) covers the board, notes, pull requests, and shortcuts.
 
 ## Move or back up a setup
 
@@ -18,4 +30,4 @@ For a manual copy, quit Stow and back up the entire `~/Library/Application Suppo
 
 Use **Open notes folder** or a note's **Show Markdown file** action to find current live Markdown files; restored setups may use a different versioned folder. Reopen files in external editors after restore. For independent portable copies, export notes as `.md` and appearance as `.conf`. See [notes, configs, and backups](portability.md) and [privacy and recovery](privacy.md).
 
-For source changes, pull the repository, open `Stow.xcodeproj`, and run the Stow scheme. Read [appearance](appearance.md), [modules and accessories](providers.md), and [verification](verification.md) for customization and checks.
+For source changes, pull the repository, open `Stow.xcodeproj`, and run the Stow scheme. Read [appearance](appearance.md), [modules](modules.md), and [verification](verification.md) for customization and checks.

@@ -10,9 +10,11 @@ public struct SyntheticModule: StowModule {
 
     public init() {}
 
-    public let descriptor = AccessoryDescriptor(id: id, name: "Sample cards", apiVersion: 2, supportedSlots: [])
+    public let descriptor = AccessoryDescriptor.module(id: id, name: "Sample cards")
     public let manifest = ModuleManifest(
         enableTitle: "Show sample cards",
+        summary: "Made-up cards in a section of their own, to see how a module looks. Uses no network.",
+        symbol: "square.on.square",
         refresh: RefreshPolicy(intervalSeconds: 3_600, timeoutSeconds: 10, onActivation: false),
         sections: [ModuleSectionSpec(id: sectionID, title: "Sample cards", emptyText: "No sample cards.")],
         settings: [
@@ -27,7 +29,7 @@ public struct SyntheticModule: StowModule {
 
     public func render(_ request: ModuleRequest) throws -> ModuleBoard {
         let tones: [ModuleTone] = [.success, .pending, .neutral, .failure]
-        let cards = (0..<Self.itemCount(in: request.configuration)).map { index in
+        let cards = (0..<itemCount(in: request)).map { index in
             let number = index + 1
             return ModuleCard(
                 id: "sample-\(number)", sectionID: Self.sectionID,
@@ -39,11 +41,8 @@ public struct SyntheticModule: StowModule {
         return ModuleBoard(cards: cards)
     }
 
-    /// The configured count, held to `itemCounts`; anything unreadable is the default.
-    public static func itemCount(in configuration: JSONValue) -> Int {
-        guard case .object(let object) = configuration, case .number(let count)? = object["itemCount"],
-            count.isFinite
-        else { return defaultItemCount }
-        return Int(min(Double(itemCounts.upperBound), max(Double(itemCounts.lowerBound), count)))
+    private func itemCount(in request: ModuleRequest) -> Int {
+        guard case .number(let count) = setting("itemCount", in: request) else { return Self.defaultItemCount }
+        return Int(count)
     }
 }

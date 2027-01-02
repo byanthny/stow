@@ -32,14 +32,16 @@ private final class NetworkRecorder: URLProtocol, @unchecked Sendable {
     @Test func theHostAcceptsItsCards() async {
         let host = ModuleHost(modules: [SyntheticModule()])
         let four = request(.object(["itemCount": .number(4)]))
-        guard case .success = await host.refresh(four, moduleID: SyntheticModule.id, enabled: true),
+        guard case .success = await host.refresh(four, moduleID: SyntheticModule.id, enabled: true).outcome,
             case .success(let board) = host.render(four, moduleID: SyntheticModule.id)
         else {
             Issue.record("The sample module's cards pass the host's checks")
             return
         }
         #expect(board.cards.count == 4)
-        #expect(await host.refresh(request(.null), moduleID: SyntheticModule.id, enabled: false) == .failure(.disabled))
+        #expect(
+            await host.refresh(request(.null), moduleID: SyntheticModule.id, enabled: false).outcome
+                == .failure(.disabled))
     }
 
     @Test func itMakesNoNetworkRequest() async throws {

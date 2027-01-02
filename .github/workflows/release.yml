@@ -1,10 +1,11 @@
 name: release
 
-# When a release is published, builds the unsigned alpha DMG from its tag on GitHub's runners and attaches it with
-# its SHA-256 and a build provenance attestation, so a download can be traced to this workflow and commit. The
-# `build` job runs the repository's scripts with read access only; `publish` holds the write and attestation
-# permissions and runs no repository code. Run it manually to build an existing release again. Builds stay unsigned
-# until Developer ID notarization is set up, and attestations need the repository to be public.
+# Builds a published release's unsigned DMG from its tag on GitHub's runners and attaches it with its SHA-256
+# and a build provenance attestation, so a download can be traced to this workflow and commit. The `ship` workflow
+# starts it at the tag; a release published by hand starts it too. The `build` job runs the repository's scripts with
+# read access only; `publish` holds the write and attestation permissions and runs no repository code. Run it manually,
+# choosing the tag as the ref, to build an existing release again. Builds stay unsigned until Developer ID
+# notarization is set up, and attestations need the repository to be public.
 on:
   release:
     types: [published]
@@ -40,7 +41,7 @@ jobs:
         run: |
           [[ "$STOW_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a release tag: $STOW_TAG" >&2; exit 1; }
       - name: check out the tag
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.STOW_TAG }}
           persist-credentials: false

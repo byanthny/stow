@@ -6,6 +6,8 @@ public struct PullRequestReference: Codable, Hashable, Sendable, Identifiable {
     public var owner: String
     public var repository: String
     public var number: Int
+    /// The numbers a pull request on GitHub can have.
+    static let numbers = 1...Int(Int32.max)
     public var id: String { "\(host.lowercased())/\(owner.lowercased())/\(repository.lowercased())/\(number)" }
     /// The pull request on github.com, the only host Stow reads, whatever `host` says.
     public var url: URL {
@@ -245,6 +247,21 @@ public struct ModuleInstanceState: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// A module's own window, apart from the board.
+public struct ModuleWindow: Codable, Equatable, Sendable {
+    /// The module's sections show in the window instead of on the board.
+    public var isOpen: Bool
+    public var isAlwaysOnTop: Bool
+    /// Where the window was last, also while it's closed.
+    public var frame: WindowFrame?
+
+    public init(isOpen: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil) {
+        self.isOpen = isOpen
+        self.isAlwaysOnTop = isAlwaysOnTop
+        self.frame = frame
+    }
+}
+
 /// The owners whose pull requests a profile shows. Empty means every owner.
 public struct OwnerSelection: Codable, Equatable, Sendable {
     /// Unique ignoring case, sorted ignoring case, keeping the first spelling given.
@@ -356,12 +373,32 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedModuleInstances = newValue.isEmpty ? nil : newValue }
     }
     private var storedModuleInstances: [ModuleInstanceState]?
+    /// The windows modules have been given, by module ID. Older versions drop them when they save.
+    public var moduleWindows: [String: ModuleWindow] {
+        get { storedModuleWindows ?? [:] }
+        set { storedModuleWindows = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedModuleWindows: [String: ModuleWindow]?
     /// Task-list lines in notes show boxes to tick, until turned off. Older versions drop it when they save.
     public var showsChecklists: Bool {
         get { storedShowsChecklists ?? true }
         set { storedShowsChecklists = newValue ? nil : false }
     }
     private var storedShowsChecklists: Bool?
+    /// Secure notes can be made and notes made secure. Existing secure notes show either way. Older versions drop it
+    /// when they save.
+    public var secureNotesEnabled: Bool {
+        get { storedSecureNotesEnabled ?? false }
+        set { storedSecureNotesEnabled = newValue ? true : nil }
+    }
+    private var storedSecureNotesEnabled: Bool?
+    /// The board, window titles, and the menu bar hide what notes say until shown. Older versions drop it when they
+    /// save.
+    public var hidesNotePreviews: Bool {
+        get { storedHidesNotePreviews ?? false }
+        set { storedHidesNotePreviews = newValue ? true : nil }
+    }
+    private var storedHidesNotePreviews: Bool?
     /// Names this profile's secure note secrets in the Keychain. Set with the first secure note; kept on this Mac,
     /// never in a backup.
     public var secretScope: UUID?
@@ -397,7 +434,10 @@ public struct AppState: Codable, Equatable, Sendable {
         case storedKeepsReviewedPullRequests = "keepsReviewedPullRequests"
         case secretScope
         case storedShowsChecklists = "showsChecklists"
+        case storedSecureNotesEnabled = "secureNotesEnabled"
+        case storedHidesNotePreviews = "hidesNotePreviews"
         case storedModuleInstances = "moduleInstances"
+        case storedModuleWindows = "moduleWindows"
         case modules, itemPins, itemDismissals
     }
 
@@ -423,6 +463,9 @@ public struct AppState: Codable, Equatable, Sendable {
         } else {
             try decodeModules(from: container)
         }
+        // A number GitHub never gives would keep the whole board from being drawn.
+        pins.removeAll { !PullRequestReference.numbers.contains($0.number) }
+        pullRequests.removeAll { !PullRequestReference.numbers.contains($0.reference.number) }
         boardFrame = try container.decodeIfPresent(WindowFrame.self, forKey: .boardFrame)
         boardAlwaysOnTop = try container.decodeIfPresent(Bool.self, forKey: .boardAlwaysOnTop) ?? true
         githubEnabled = try container.decode(Bool.self, forKey: .githubEnabled)
@@ -450,10 +493,16 @@ public struct AppState: Codable, Equatable, Sendable {
         moduleInstances =
             ((try? container.decodeIfPresent([SavedModuleInstance].self, forKey: .storedModuleInstances)) ?? [])
             .compactMap(\.instance)
+        // Unreadable windows read as none, which leaves their modules on the board.
+        moduleWindows =
+            (try? container.decodeIfPresent([String: ModuleWindow].self, forKey: .storedModuleWindows)) ?? [:]
         // An unreadable value reads as none.
         secretScope = try? container.decodeIfPresent(UUID.self, forKey: .secretScope)
         // A missing or unreadable value reads as on; only a saved off stays off.
         showsChecklists = (try? container.decodeIfPresent(Bool.self, forKey: .storedShowsChecklists)) != false
+        // Missing or unreadable values read as off.
+        secureNotesEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .storedSecureNotesEnabled)) == true
+        hidesNotePreviews = (try? container.decodeIfPresent(Bool.self, forKey: .storedHidesNotePreviews)) == true
     }
 
     /// GitHub's data from the module keys. Other modules' data is kept as found. A damaged entry rejects the state,
@@ -476,6 +525,12 @@ public struct AppState: Codable, Equatable, Sendable {
         var itemPins = try container.decodeIfPresent([ItemPin].self, forKey: .itemPins) ?? []
         var dismissals = try container.decodeIfPresent([ItemDismissal].self, forKey: .itemDismissals) ?? []
         for pin in itemPins where pin.moduleID == github {
+            // A number GitHub never gives is left out, as below.
+            if case .object(let data)? = pin.data, case .number(let number)? = data["number"],
+                number < 1 || number > Double(Int32.max)
+            {
+                continue
+            }
             guard let reference = PullRequestReference(pin: ModulePin(itemID: pin.itemID, data: pin.data)) else {
                 throw DecodingError.dataCorruptedError(
                     forKey: .itemPins, in: container, debugDescription: "A GitHub pin has no pull request")
@@ -553,7 +608,10 @@ public struct AppState: Codable, Equatable, Sendable {
         try container.encodeIfPresent(storedExpandedSections, forKey: .storedExpandedSections)
         try container.encodeIfPresent(storedKeepsReviewedPullRequests, forKey: .storedKeepsReviewedPullRequests)
         try container.encodeIfPresent(storedModuleInstances, forKey: .storedModuleInstances)
+        try container.encodeIfPresent(storedModuleWindows, forKey: .storedModuleWindows)
         try container.encodeIfPresent(storedShowsChecklists, forKey: .storedShowsChecklists)
+        try container.encodeIfPresent(storedSecureNotesEnabled, forKey: .storedSecureNotesEnabled)
+        try container.encodeIfPresent(storedHidesNotePreviews, forKey: .storedHidesNotePreviews)
         try container.encodeIfPresent(secretScope, forKey: .secretScope)
     }
 }

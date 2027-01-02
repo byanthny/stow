@@ -1,6 +1,6 @@
 # Profiles and organization views
 
-Design approved by the owner on 2026-11-03, after a final security, privacy, and cost pass. It replaces the earlier proposal. It is implemented and not yet released; the [implementation plan](profiles-plan.md) records the work. Calls made during the design, rather than by the owner, are marked *(call)* so they are easy to revisit.
+Design approved by the owner on 2026-11-03, after a final security, privacy, and cost pass. It replaces the earlier proposal. Profiles were released in 0.2.0; the [implementation plan](profiles-plan.md) records the work. Calls made during the design, rather than by the owner, are marked *(call)* so they are easy to revisit.
 
 ## Why
 
@@ -61,7 +61,7 @@ These count as failures even if everything else works:
 - Each profile folder holds a small identity file with the profile's ID, name, color, and optional icon *(call)*. The name travels with the profile, so a folder put back from the Trash keeps it. A profile without an identity file is called "Stow" in the data folder and "Unnamed profile" elsewhere.
 - Stow finds profiles by looking for profile data in the data folder and in `profiles/`. The index never decides which profiles exist *(call)*.
 - A small `profiles.json` index in the data folder holds only the profile order, which profiles were open or hidden at quit, the most recently active profile, the profile IDs Stow has already seen, and app-wide display settings. It holds no notes, cards, or account data. Stow creates it only when it first has something to record, such as a second profile *(call)*.
-- A profile folder Stow has not seen before, such as one put back from the Trash or copied in, opens the first time with GitHub and accessories off and its saved `gh` location cleared, as after a restore *(call)*. The profile kept in the data folder is exempt, so the upgrade keeps its settings.
+- A profile folder Stow has not seen before, such as one put back from the Trash or copied in, opens the first time with GitHub and accessories off and its saved `gh` location cleared, as after a restore *(call)*. One put back under its own ID still finds its secure notes' text in the Keychain; a copy under another ID doesn't. The profile kept in the data folder is exempt, so the upgrade keeps its settings.
 - Stow creates a first profile only for a new installation: no index and no profile data anywhere. It never creates empty state where it expected a profile, and never creates a new first profile while any profile data exists.
 - The index is written atomically with owner-only permissions, like `state.json`. An unreadable, corrupt, or newer index is preserved and never overwritten. Stow still finds every profile, lists them by name, opens the profile in the data folder (or the first listed profile if there is none), and offers **Reset profile list**, which moves the old index to a backup before writing a new one *(call)*. Until then, profile order and open windows are not saved.
 - If two profiles end up with the same name, for example after a Put Back, Stow numbers the later one on screen until it is renamed, without rewriting its files *(call)*.
@@ -88,7 +88,7 @@ These count as failures even if everything else works:
 - Detached notes show the profile name in the title area, with its icon in the profile color, as on the board's header *(call)*. Their top edge matches the board's *(owner request)*.
 - Window titles include the profile name, such as "Work", "Work note", and "Work settings", so the Window menu, Mission Control, and VoiceOver can tell windows apart.
 - The Dock menu lists every profile with its state, switches to the chosen one, and offers **New profile…**. With one profile, the Dock and File menus offer only **New profile…** *(call)*.
-- New note, Refresh GitHub, Settings…, and Show board act on the profile of the key window, or the most recently active profile when no Stow window is key. With more than one profile, their menu titles name it, as in "New note in Work" *(call)*.
+- New note, Refresh board, Settings…, and Show board act on the profile of the key window, or the most recently active profile when no Stow window is key. With more than one profile, their menu titles name it, as in "New note in Work" *(call)*.
 
 ## Hide, show, and close
 
@@ -121,12 +121,12 @@ All of this section is an *(owner request)*.
 - An owner is the repository owner in a pull request reference: an organization or a user. Owners compare ignoring case and display as GitHub returns them. Menus and Settings call them organizations.
 - Each profile saves an owner selection: **All organizations**, the default, or any set of owners. Changes save immediately.
 - An organization filter in the board header (the owner control in code), separate from the profile menu, lists **All organizations** and each known owner with a checkmark and a count of its cards that are not dismissed. Known owners come from cached cards, pins, and the current selection. **Add organization…** accepts a GitHub login for an owner that has no cards yet *(call)*.
-- The organization filter appears when GitHub is on and the profile's cards come from more than one owner, and whenever a selection other than All organizations is active, so a filter never hides cards silently. Settings → Board → **Always show organization filter** can make it always visible *(call)*.
+- The organization filter appears when GitHub is on and the profile's cards come from more than one owner, and whenever a selection other than All organizations is active, so a filter never hides cards silently. Settings → Modules → **Always show organization filter** can make it always visible *(call)*.
 - The selection only changes what is visible. Refresh, dismissals, and pins are unaffected, and classification is identical in every view. GitHub warnings, incomplete-data messages, and account mismatches always show.
 - A per-profile setting, off by default, keeps only the selected owners' pull requests on disk, plus pins *(call)*. With it on, the profile's files and backups leave out other owners' cards, the organization filter shows counts for other owners only from the latest refresh, and adding an owner refreshes at once.
 - Pinned cards stay visible whatever the selection, because pinning is an explicit choice made in that profile *(call)*.
 - An owner that disappears, for example after an organization rename, stays in the selection with a count of zero until the user removes it.
-- Board layout gains **Group by organization**, off by default, and **Organization order**, A to Z by default or most cards first. With grouping on, each pull-request section shows organization subheadings with counts. Cards keep their existing order within each owner, and Show more still counts cards per section *(call)*.
+- Board layout gains **Group pull requests by**, set to Nothing by default, and **Organization order**, A to Z by default or most cards first. Grouped by organization, each pull-request section shows organization subheadings with counts. Cards keep their existing order within each owner, and Show more still counts cards per section *(call)*.
 
 ## Notes and owner filters
 

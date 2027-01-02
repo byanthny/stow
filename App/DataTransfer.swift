@@ -1,55 +1,38 @@
 import AppKit
 import Foundation
+import Observation
 import StowCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct DataTransferView: View {
-    @Bindable var store: AppStore
-    @Environment(\.stowTheme) private var theme
-    @State private var error: String?
-    @State private var status: String?
-    @State private var isRestoring = false
+/// Moves notes and backups in and out for Settings, and says what came of the last move.
+@MainActor @Observable
+final class DataTransfer {
+    enum Action: String { case notesFolder, importMarkdown, exportMarkdown, saveBackup, restoreBackup }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Notes and backups").font(theme.font(size: 14, weight: .semibold))
-            Text("Notes are live Markdown files. Open the notes folder to edit them in another app.")
-                .font(theme.font(size: 11)).foregroundStyle(.stowMuted)
-            Button("Open notes folder") { DataTransferActions.showNotesFolder(store: store) }
-                .accessibilityIdentifier("data.notesFolder")
-            HStack {
-                Button("Import Markdown…") { importMarkdown() }.accessibilityIdentifier("data.importMarkdown")
-                Button("Export all notes…") { exportMarkdown() }.accessibilityIdentifier("data.exportMarkdown")
-                    .disabled(store.notes.isEmpty)
-            }
-            Text("Import adds notes. Export creates Markdown copies in a new folder, leaving your live files in place.")
-                .font(theme.font(size: 10)).foregroundStyle(.stowMuted)
-            HStack {
-                Button("Save backup…") { saveBackup() }.accessibilityIdentifier("data.saveBackup")
-                Button("Restore backup…") { restoreBackup() }.accessibilityIdentifier("data.restoreBackup")
-                if isRestoring { ProgressView().controlSize(.small).accessibilityLabel("Restoring backup") }
-            }
-            Text(
-                "Backups include note text, settings, and cached pull requests. Keep them private. GitHub credentials are not included."
-            )
-            .font(theme.font(size: 10)).foregroundStyle(.stowMuted)
-            if let status {
-                Text(status).font(theme.font(size: 11)).foregroundStyle(.stowMuted)
-                    .accessibilityIdentifier("data.status")
-            }
-            if let error {
-                Text(error).font(theme.font(size: 11)).foregroundStyle(.stowRed)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("data.error")
-            }
+    /// The action `status` and `error` are about.
+    private(set) var lastAction: Action?
+    private(set) var status: String?
+    private(set) var error: String?
+    private(set) var isRestoring = false
+    @ObservationIgnored fileprivate let store: AppStore
+
+    init(store: AppStore) { self.store = store }
+
+    func run(_ action: Action) {
+        lastAction = action
+        error = nil
+        status = nil
+        switch action {
+        case .notesFolder: DataTransferActions.showNotesFolder(store: store)
+        case .importMarkdown: importMarkdown()
+        case .exportMarkdown: exportMarkdown()
+        case .saveBackup: saveBackup()
+        case .restoreBackup: restoreBackup()
         }
-        .font(theme.font(size: 11))
-        .disabled(isRestoring)
     }
 
     private func importMarkdown() {
-        clearFeedback()
         let panel = NSOpenPanel()
         panel.title = "Import Markdown notes"
         panel.allowedContentTypes = [DataTransferActions.markdownType, .plainText]
@@ -76,7 +59,6 @@ struct DataTransferView: View {
     }
 
     private func exportMarkdown() {
-        clearFeedback()
         let panel = NSOpenPanel()
         panel.title = "Choose a folder for exported notes"
         panel.prompt = "Export notes"
@@ -88,9 +70,10 @@ struct DataTransferView: View {
         Task { @MainActor in
             do {
                 let snapshot = try await store.portableSnapshot()
-                let folder = try DataTransferFiles.exportMarkdown(
-                    MarkdownTransfer.files(for: snapshot.notes), into: parent)
-                status = "Exported \(snapshot.notes.count) notes to \(folder.lastPathComponent)."
+                let files = MarkdownTransfer.files(for: snapshot.notes)
+                let folder = try DataTransferFiles.exportMarkdown(files, into: parent)
+                status =
+                    "Exported \(files.count) \(files.count == 1 ? "note" : "notes") to \(folder.lastPathComponent)."
                 NSWorkspace.shared.activateFileViewerSelecting([folder])
             } catch DataTransferFileError.cannotSynchronize {
                 error =
@@ -102,7 +85,6 @@ struct DataTransferView: View {
     }
 
     private func saveBackup() {
-        clearFeedback()
         let panel = NSSavePanel()
         panel.title = "Save private Stow backup"
         panel.allowedContentTypes = [DataTransferActions.backupType]
@@ -125,7 +107,6 @@ struct DataTransferView: View {
     }
 
     private func restoreBackup() {
-        clearFeedback()
         let panel = NSOpenPanel()
         panel.title = "Choose a Stow backup to restore"
         panel.allowedContentTypes = [DataTransferActions.backupType, .json]
@@ -157,10 +138,30 @@ struct DataTransferView: View {
             }
         }
     }
+}
 
-    private func clearFeedback() {
-        error = nil
-        status = nil
+extension SettingsEntry {
+    /// A setting whose button moves notes or a backup, with what came of it underneath.
+    static func transfer(
+        _ action: DataTransfer.Action, _ title: String, button: String, in transfer: DataTransfer, hint: String,
+        keywords: String
+    ) -> SettingsEntry {
+        .control("data.\(action.rawValue)", title, hint: hint, keywords: keywords) {
+            if action == .restoreBackup, transfer.isRestoring {
+                ProgressView().controlSize(.small).accessibilityLabel("Restoring backup")
+            }
+            Button(button) { transfer.run(action) }.accessibilityIdentifier("data.\(action.rawValue)")
+                .disabled(transfer.isRestoring || (action == .exportMarkdown && transfer.store.notes.isEmpty))
+        } detail: {
+            if transfer.lastAction == action {
+                if let status = transfer.status {
+                    SettingsMessage(text: status).accessibilityIdentifier("data.status")
+                }
+                if let error = transfer.error {
+                    SettingsMessage(text: error, color: .stowRed).accessibilityIdentifier("data.error")
+                }
+            }
+        }
     }
 }
 

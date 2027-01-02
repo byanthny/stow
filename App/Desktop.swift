@@ -4,7 +4,7 @@ import Observation
 import ServiceManagement
 import StowCore
 
-/// Settings → Desktop: open at login, the menu bar item, and the quick-note shortcut, for every profile.
+/// Settings → General: open at login, the menu bar item, and the quick-note shortcut, for every profile.
 @MainActor @Observable
 final class DesktopController {
     private(set) var settings = DesktopSettings()
@@ -97,7 +97,7 @@ final class DesktopController {
             entries.append(.separator)
             for note in recent {
                 let id = note.id
-                entries.append(.action(note.boardTitle) { session.openNote(id) })
+                entries.append(.action(session.store.shownTitle(note)) { session.openNote(id) })
             }
         }
         entries += [.separator, .action("Settings…") { session?.showSettings() }]

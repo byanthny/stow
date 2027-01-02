@@ -1,5 +1,6 @@
 import Foundation
 import StowCore
+import StowExtensionSDK
 import StowExtensions
 import StowGitHub
 import StowSampleExtension
@@ -7,10 +8,14 @@ import StowSampleExtension
 /// What only GitHub needs: finding `gh`, asking before using its login, and its settings. Its cards, pins, details
 /// and refreshes go through the same code as every module's.
 extension AppStore {
-    static let moduleIDs = [GitHubModuleID.module, SyntheticModule.id]
+    /// GitHub, then the other modules this app has, in the order the board shows them.
+    static let moduleIDs = [GitHubModuleID.module] + BuiltInModules.all.map(\.descriptor.id)
 
     /// Every module this app has. GitHub's draws its saved cards even without a client.
-    func makeModules() -> ModuleHost { ModuleHost(modules: [GitHubModule(client: githubClient), SyntheticModule()]) }
+    func makeModules() -> ModuleHost {
+        let github: [any StowModule] = [GitHubModule(client: githubClient)]
+        return ModuleHost(modules: github + BuiltInModules.all)
+    }
 
     func configureGitHub() {
         let run = run(of: GitHubModuleID.module)
@@ -48,10 +53,11 @@ extension AppStore {
         if !isDemo { run.isStale = true }
         configureGitHub()
         changed()
+        onModuleWindowsChange?()
         if enabled { runOwned { await $0.refresh() } }
     }
 
-    /// Settings → GitHub → Keep pull requests you’ve reviewed. Turning it off drops those cards at once; the refresh
+    /// Settings → Modules → Keep pull requests you’ve reviewed. Turning it off drops those cards at once; the refresh
     /// it starts adds them when turned on.
     func setKeepsReviewedPullRequests(_ keeps: Bool) {
         guard keeps != base.keepsReviewedPullRequests else { return }
@@ -61,7 +67,7 @@ extension AppStore {
         runOwned { await $0.refresh() }
     }
 
-    /// Settings → Board → Keep merged and closed. A shorter time takes cards already past it off the board at once.
+    /// Settings → Modules → Keep merged and closed. A shorter time takes cards already past it off the board at once.
     func setTerminalCardKeepTime(_ keepTime: TerminalCardKeepTime) {
         guard keepTime != base.terminalCardKeepTime else { return }
         base.terminalCardKeepTime = keepTime
@@ -76,8 +82,6 @@ extension AppStore {
         runOwned { await $0.refresh() }
     }
 
-    var isRefreshing: Bool { run(of: GitHubModuleID.module).isRefreshing }
-
     /// GitHub can't be asked anything without `gh`.
     func canAsk(_ moduleID: String) -> Bool { moduleID != GitHubModuleID.module || githubClient != nil }
 
@@ -85,16 +89,13 @@ extension AppStore {
         guard isLoaded, !isRestoringBackup, !isPaused, !isStopped, base.githubEnabled, !isDemo,
             canAsk(GitHubModuleID.module)
         else { return }
-        let attempt = now()
-        lastRefreshAttempt = attempt
-        // A refresh that failed lets the next activation try again, unless a later attempt has started since.
-        if !(await refreshModule(GitHubModuleID.module)), lastRefreshAttempt == attempt { lastRefreshAttempt = nil }
+        await refreshModule(GitHubModuleID.module)
     }
 
-    /// Refreshes as Stow comes forward, unless a refresh that didn't fail asked GitHub within the last minute.
+    /// Refreshes as Stow comes forward, leaving out a module whose last refresh began within a minute and didn't fail.
     func refreshOnActivation() async {
-        if let lastRefreshAttempt, now() < lastRefreshAttempt + .seconds(60) { return }
-        await refresh()
+        if !wasAsked(GitHubModuleID.module, within: 60) { await refresh() }
+        await refreshModules(.activation)
     }
 
     func pin(_ reference: PullRequestReference) { pin(reference.modulePin, in: GitHubModuleID.module) }

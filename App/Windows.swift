@@ -67,6 +67,8 @@ extension View {
 
 final class StowPanel: NSPanel {
     var noteID: UUID?
+    /// Set on a module's own window.
+    var moduleID: String?
     var onPaste: ((String) -> Void)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -104,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var store: AppStore! { manager?.activeSession?.store }
     var board: StowPanel! { manager?.activeSession?.board }
     var noteWindows: [UUID: StowPanel] { manager?.activeSession?.noteWindows ?? [:] }
+    var moduleWindows: [String: StowPanel] { manager?.activeSession?.moduleWindows ?? [:] }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Hosted unit tests construct their own app delegate with temporary state.
@@ -312,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item("New profile…", #selector(newProfile), "", in: profilesMenu)
     }
 
-    /// With several profiles, New note, Refresh GitHub, Settings…, and Show board name the profile they act on.
+    /// With several profiles, New note, Refresh board, Settings…, and Show board name the profile they act on.
     private func refreshTitles() {
         let name = manager.flatMap { $0.showsProfileNames ? $0.activeSession?.entry.name : nil }
         for entry in profileTitled {
@@ -390,6 +393,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         manager?.session(owning: window)?.windowDidMove(notification)
     }
 
+    /// New secure note… shows only while the active profile has secure notes on, and the refresh while a module is on.
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let store = manager?.activeSession?.store
+        let isOn: Bool
+        switch item.action {
+        case #selector(newSecureNote): isOn = store?.secureNotesEnabled == true
+        case #selector(refresh): isOn = store?.enabledModules.isEmpty == false
+        default: return true
+        }
+        item.isHidden = !isOn
+        return isOn
+    }
+
     @objc func showBoard() { manager?.activeSession?.showBoard() }
     @objc func newNote() {
         guard let session = manager?.activeSession else { return }
@@ -397,7 +413,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         session.store.addNote()
     }
     @objc func newSecureNote() {
-        guard let session = manager?.activeSession else { return }
+        guard let session = manager?.activeSession, session.store.secureNotesEnabled else { return }
         session.showBoard()
         // A profile still loading or needing recovery shows its board, which says why.
         guard session.store.isLoaded, !session.store.storageNeedsRecovery, !session.store.isRestoringBackup else {
@@ -409,10 +425,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func refresh() {
         guard let store = manager?.activeSession?.store else { return }
-        Task { await store.refresh() }
+        Task { await store.refreshBoard() }
     }
     @objc func showSettings() { manager?.activeSession?.showSettings() }
-    /// Asks GitHub now, with Settings → Updates on or off, and says what it found.
+    /// Asks GitHub now, with daily checks on or off, and says what it found.
     @objc func checkForUpdates() {
         guard let updates = manager?.updates else { return }
         Task { await updates.checkAndReport() }
@@ -439,7 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item("New note", #selector(newNote), "n", in: file, names: "in")
         item("New secure note…", #selector(newSecureNote), "N", in: file, names: "in")
         item("New profile…", #selector(newProfile), "", in: file)
-        item("Refresh GitHub", #selector(refresh), "r", in: file, names: "in")
+        item("Refresh board", #selector(refresh), "r", in: file, names: "in")
         file.addItem(withTitle: "Close window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         main.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = file
         let edit = NSMenu(title: "Edit")

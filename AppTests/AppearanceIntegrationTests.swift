@@ -626,7 +626,8 @@ final class AppearanceIntegrationTests: XCTestCase {
         var custom = AppearanceSettings.default
         custom.editorFontName = "Synthetic-Note-Font"
         XCTAssertTrue(store.applyAppearance(custom))
-        let (window, buttons) = hostPullDowns(AppearanceView(store: store).themed(by: store.theme))
+        let (window, buttons) = hostPullDowns(
+            SettingsView(store: store, profile: ProfileHandle(id: UUID(), manager: nil)).themed(by: store.theme))
         defer { window.close() }
         let presets = try XCTUnwrap(buttons.first { $0.accessibilityLabel() == "Theme preset" })
         let graphite = try XCTUnwrap(presets.menu?.items.firstIndex { $0.title == "Graphite · dark" })

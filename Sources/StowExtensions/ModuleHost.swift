@@ -75,6 +75,15 @@ public struct ModuleRegistry: Sendable {
     }
 }
 
+/// What a refresh brought.
+public struct ModuleAnswer: Equatable, Sendable {
+    /// The request it answers: the caller's own, or the one of the refresh that was already running.
+    public var request: ModuleRequest
+    public var outcome: Result<ModuleRefreshResult, ModuleFailure>
+    /// The refresh that was running asked for something else. Keep what it brought, then ask again from that.
+    public var needsFollowup = false
+}
+
 extension ModuleBoard {
     /// The cards as last seen, for when the module can't draw them: nothing on them says how things stand now.
     public var unconfirmed: ModuleBoard {
@@ -117,7 +126,7 @@ public actor ModuleHost {
     }
     private struct Flight {
         var id: UUID
-        var inputs: Inputs
+        var request: ModuleRequest
         var task: Task<ModuleRefreshResult, any Error>
     }
     private var flights: [Key: Flight] = [:]
@@ -130,29 +139,28 @@ public actor ModuleHost {
         timeoutOverride = timeout
     }
 
-    public func refresh(
-        _ request: ModuleRequest, moduleID: String, enabled: Bool
-    ) async -> Result<ModuleRefreshResult, ModuleFailure> {
+    /// Starts a refresh, or joins the one in flight. Data is never handed from one request to the next here, because
+    /// only the caller knows what it kept.
+    public func refresh(_ request: ModuleRequest, moduleID: String, enabled: Bool) async -> ModuleAnswer {
         let key = Key(moduleID: moduleID, instanceID: request.instanceID)
         guard enabled else {
             cancel(key)
-            return .failure(.disabled)
+            return ModuleAnswer(request: request, outcome: .failure(.disabled))
         }
         let module: any StowModule
         let manifest: ModuleManifest
         switch registered(moduleID) {
-        case .failure(let failure): return .failure(failure)
+        case .failure(let failure): return ModuleAnswer(request: request, outcome: .failure(failure))
         case .success(let found): (module, manifest) = found
         }
-        let inputs = Inputs(request)
         let current: Flight
         let needsFollowup: Bool
         if let flight = flights[key] {
             current = flight
-            needsFollowup = flight.inputs != inputs
+            needsFollowup = Inputs(flight.request) != Inputs(request)
         } else {
             let timeout = timeoutOverride ?? .seconds(min(300, max(10, manifest.refresh.timeoutSeconds)))
-            current = Flight(id: UUID(), inputs: inputs, task: Task { try await Self.run(module, request, timeout) })
+            current = Flight(id: UUID(), request: request, task: Task { try await Self.run(module, request, timeout) })
             needsFollowup = false
             flights[key] = current
         }
@@ -169,15 +177,17 @@ public actor ModuleHost {
             outcome = .failure(Self.failure(for: error))
         }
         if flights[key]?.id == current.id { flights[key] = nil }
-        if case .failure(.cancelled) = outcome { return outcome }
-        if needsFollowup { return await refresh(request, moduleID: moduleID, enabled: enabled) }
-        return accept(outcome, key: key, request: request)
+        let isCancelled = outcome == .failure(.cancelled)
+        return ModuleAnswer(
+            request: current.request, outcome: accept(outcome, key: key, request: current.request),
+            needsFollowup: needsFollowup && !isCancelled)
     }
 
-    /// The board the request draws. One that breaks a limit is refused.
+    /// The board the request draws. One that breaks a limit is refused, except that a detail row whose link isn't a
+    /// web address only loses the link.
     public nonisolated func render(_ request: ModuleRequest, moduleID: String) -> Result<ModuleBoard, ModuleFailure> {
         registered(moduleID).flatMap { module, manifest in
-            Self.catching { try module.render(request) }.flatMap { board in
+            Self.catching { Self.withoutBadDetailLinks(try module.render(request)) }.flatMap { board in
                 Self.problem(with: board, manifest: manifest).map { .failure(.invalidResult($0)) } ?? .success(board)
             }
         }
@@ -296,16 +306,31 @@ public actor ModuleHost {
             guard (block.quote?.text.utf8.count ?? 0) <= 8_192,
                 block.rows.allSatisfy({ $0.label.utf8.count <= 1_024 && ($0.value?.utf8.count ?? 0) <= 1_024 })
             else { return "Detail text too long" }
-            guard block.rows.compactMap(\.url).allSatisfy(isWebLink) else { return "Bad detail link" }
         }
         return nil
     }
 
-    /// An http or https address with a host and no user info, at most 2,048 bytes.
+    private static func withoutBadDetailLinks(_ board: ModuleBoard) -> ModuleBoard {
+        func isBad(_ row: DetailRow) -> Bool { row.url.map { !isWebLink($0) } ?? false }
+        var board = board
+        for (index, card) in board.cards.enumerated() {
+            guard var details = card.details, details.blocks.contains(where: { $0.rows.contains(where: isBad) })
+            else { continue }
+            for block in details.blocks.indices {
+                for row in details.blocks[block].rows.indices where isBad(details.blocks[block].rows[row]) {
+                    details.blocks[block].rows[row].url = nil
+                }
+            }
+            board.cards[index].details = details
+        }
+        return board
+    }
+
+    /// An http or https address with a host and no user info, at most 2,048 bytes, read the way it's opened.
     static func isWebLink(_ string: String) -> Bool {
-        guard string.utf8.count <= 2_048, let components = URLComponents(string: string),
-            let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
-            components.host?.isEmpty == false, components.user == nil, components.password == nil
+        guard string.utf8.count <= 2_048, let url = URL(string: string),
+            let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+            url.host?.isEmpty == false, url.user == nil, url.password == nil
         else { return false }
         return true
     }

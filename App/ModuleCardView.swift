@@ -15,6 +15,8 @@ struct ModuleCardView: View {
     let noun: String
     /// Where the card comes from, such as "GitHub".
     let source: String
+    /// The module fetches details when a card opens, so none means they couldn't be had.
+    let fetchesDetails: Bool
     @StowMotion private var motion
     private var card: ModuleCard { item.card }
 
@@ -72,7 +74,8 @@ struct ModuleCardView: View {
             }
             if isExpanded {
                 VStack(alignment: .leading, spacing: 8) {
-                    ModuleCardDetails(card: card, isLoading: isLoading, clock: store.clock)
+                    ModuleCardDetails(
+                        card: card, isLoading: isLoading, fetchesDetails: fetchesDetails, clock: store.clock)
                 }
             }
         }.padding(12).background(.stowSurface, in: RoundedRectangle(cornerRadius: 9))
@@ -180,6 +183,7 @@ private struct ReadAsOne: ViewModifier {
 private struct ModuleCardDetails: View {
     let card: ModuleCard
     let isLoading: Bool
+    let fetchesDetails: Bool
     let clock: MinuteClock
     @Environment(\.stowTheme) private var theme
 
@@ -197,7 +201,7 @@ private struct ModuleCardDetails: View {
             if !details.isComplete {
                 Text("Some details are unavailable.").font(theme.font(size: 9)).foregroundStyle(.stowAmber)
             }
-        } else if !isLoading {
+        } else if fetchesDetails, !isLoading {
             Text("Details are unavailable offline.").font(theme.font(size: 10)).foregroundStyle(.stowMuted)
         }
         ForEach(Array(card.links.enumerated()), id: \.offset) { _, link in

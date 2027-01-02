@@ -212,6 +212,27 @@ final class GitHubModuleTests: XCTestCase {
         XCTAssertEqual(try saved(request.data).count, 3, "All organizations saves every card")
     }
 
+    func testTooManyCardsLeaveThePinnedOnesAndThoseThatNeedYou() throws {
+        let module = GitHubModule()
+        var cards = (1...1_002).map {
+            card(PullRequestReference(owner: "Example", repository: "App", number: $0), author: false)
+        }
+        cards[1_000].isViewerAuthor = true
+        cards[1_000].reviewDecision = "CHANGES_REQUESTED"
+        let pinned = cards[1_001].reference
+        let request = try request(state: cards, pins: [pinned])
+        let board = try ModuleHost(modules: [module]).render(request, moduleID: GitHubModuleID.module).get()
+        XCTAssertEqual(board.cards.count, 1_000)
+        XCTAssertTrue(board.cards.contains { $0.id == pinned.id })
+        XCTAssertEqual(board.cards.first { $0.id == cards[1_000].id }?.sectionID, GitHubModuleID.needsYou)
+    }
+
+    func testAPullRequestSavedTwiceShowsOnce() throws {
+        let request = try request(state: [card(mine), card(theirs), card(mine)])
+        let board = try ModuleHost(modules: [GitHubModule()]).render(request, moduleID: GitHubModuleID.module).get()
+        XCTAssertEqual(board.cards.map(\.id), [mine.id, theirs.id])
+    }
+
     func testAPinNobodyFetchedShowsItsName() throws {
         let module = GitHubModule()
         var request = try request(state: [card(mine)], pins: [theirs])

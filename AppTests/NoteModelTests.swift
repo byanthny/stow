@@ -39,7 +39,8 @@ final class NoteModelTests: XCTestCase {
             "A detached note's row")
         let linkedCard = ModuleCardView(
             store: store, item: BoardCard(moduleID: GitHubModuleID.module, card: card.moduleCard(isPinned: false)),
-            isExpanded: true, isLoading: false, badge: nil, noun: "pull request", source: "GitHub")
+            isExpanded: true, isLoading: false, badge: nil, noun: "pull request", source: "GitHub",
+            fetchesDetails: true)
         XCTAssertFalse(typingNotifies { _ = linkedCard.body }, "A card with another note under it")
         XCTAssertFalse(typingNotifies { _ = board.body }, "The board")
         XCTAssertFalse(typingNotifies { _ = board.notesSection }, "The board's note list")
@@ -200,7 +201,8 @@ final class NoteModelTests: XCTestCase {
         let views = Flag()
         let collapsedCard = ModuleCardView(
             store: store, item: BoardCard(moduleID: GitHubModuleID.module, card: card.moduleCard(isPinned: false)),
-            isExpanded: false, isLoading: false, badge: nil, noun: "pull request", source: "GitHub")
+            isExpanded: false, isLoading: false, badge: nil, noun: "pull request", source: "GitHub",
+            fetchesDetails: true)
         withObservationTracking {
             _ = board.body
             _ = board.notesSection

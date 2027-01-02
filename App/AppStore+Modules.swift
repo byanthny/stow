@@ -14,6 +14,10 @@ final class ModuleRun {
     /// True until a refresh confirms the saved data this session, and again after one fails.
     var isStale: Bool
     var isRefreshing = false
+    /// When the last refresh that didn't fail began.
+    @ObservationIgnored var lastAttempt: ContinuousClock.Instant?
+    /// The last refresh kept, and the newest request made by then. Any other request up to it began from older data.
+    @ObservationIgnored var kept: (revision: UInt64, newestRequest: UInt64) = (0, 0)
     /// What the board says about the last refresh, when there is something to say.
     var message: String?
     /// The account the module reads as while it differs from the one this profile uses. Cleared when it reads as the
@@ -47,11 +51,29 @@ struct ModuleInputs: Equatable {
     var isStale: Bool
 }
 
+/// What the board, or a module's own window, lists from top to bottom.
+enum BoardRow: Identifiable {
+    case notes
+    case cards(BoardCardSection)
+    /// A module in its own window, where its first section would be.
+    case window(moduleID: String)
+
+    var id: String {
+        switch self {
+        case .notes: BoardLayout.Section.notes.rawValue
+        case .cards(let section): section.id
+        case .window(let moduleID): "window.\(moduleID)"
+        }
+    }
+}
+
 /// A board section the modules fill, with its cards in board order.
 struct BoardCardSection: Identifiable {
     /// What the section is collapsed and expanded by.
     var id: String
     var title: String
+    /// The module that fills it, or nil when several do.
+    var moduleID: String?
     var emptyText: String?
     /// Marks the collapsed section while it has cards.
     var raisesAttention = false
@@ -62,17 +84,21 @@ struct BoardCardSection: Identifiable {
 
 extension AppStore {
     /// GitHub when it's on, then the other modules this app has that are on.
-    var enabledModules: [String] {
-        let others = base.moduleInstances.filter { $0.isEnabled && $0.moduleID != GitHubModuleID.module }
-        return ((base.githubEnabled ? [GitHubModuleID.module] : []) + others.map(\.moduleID))
-            .filter { moduleRuns[$0] != nil }
-    }
+    var enabledModules: [String] { AppStore.moduleIDs.filter(isModuleOn) }
 
     func run(of moduleID: String) -> ModuleRun { moduleRuns[moduleID] ?? ModuleRun() }
 
     func manifest(of moduleID: String) -> ModuleManifest? { modules.registry.manifests[moduleID] }
 
     func name(of moduleID: String) -> String { modules.registry.names[moduleID] ?? moduleID }
+
+    /// The module's SF Symbol, or a puzzle piece when it names none that this Mac has.
+    func symbol(of moduleID: String) -> String {
+        guard let name = manifest(of: moduleID)?.symbol, let icon = ProfileIcon.validated(.symbol(name)),
+            icon.displayable != nil
+        else { return "puzzlepiece.extension" }
+        return name
+    }
 
     /// What the host holds for the module. GitHub's is in the saved state's own keys.
     func slot(of moduleID: String) -> ModuleSlot {
@@ -191,34 +217,69 @@ extension AppStore {
         pinnedFirst(boardCards.filter { $0.card.sectionID == sectionID })
     }
 
-    /// One of the board's own sections as the modules fill it, or nil while no module that's on has it, or while it's
-    /// empty with nothing to say.
-    func section(_ section: BoardLayout.Section) -> BoardCardSection? {
-        if section == .watching {
-            let cards = cards(in: watchingSectionID)
-            return cards.isEmpty ? nil : BoardCardSection(id: section.rawValue, title: section.title, cards: cards)
+    /// What the board lists, leaving out the modules in windows of their own; or what such a window lists.
+    func boardRows(inWindowOf moduleID: String? = nil) -> [BoardRow] {
+        let order = base.boardLayout.order
+        if let moduleID {
+            return (order.compactMap { section($0, from: [moduleID]) } + ownSections(of: moduleID)).map(BoardRow.cards)
         }
-        let specs = enabledModules.compactMap { manifest(of: $0)?.sections.first { $0.id == section.rawValue } }
-        return specs.first.flatMap(filled)
+        let onBoard = enabledModules.filter { !isInWindow($0) }
+        var windows = enabledModules.filter(isInWindow)
+        var rows: [BoardRow] = []
+        for section in order {
+            if section == .notes { rows.append(.notes) }
+            if let index = windows.firstIndex(where: { spec(for: section, in: $0) != nil }) {
+                rows.append(.window(moduleID: windows.remove(at: index)))
+            }
+            if let filled = self.section(section, from: onBoard) { rows.append(.cards(filled)) }
+        }
+        for id in enabledModules {
+            if windows.contains(id) { rows.append(.window(moduleID: id)) }
+            if onBoard.contains(id) { rows += ownSections(of: id).map(BoardRow.cards) }
+        }
+        return rows
+    }
+
+    /// One of the board's own sections as these modules fill it, or every module that's on. Nil while none has it, or
+    /// while it's empty with nothing to say.
+    func section(_ section: BoardLayout.Section, from moduleIDs: [String]? = nil) -> BoardCardSection? {
+        let moduleIDs = moduleIDs ?? enabledModules
+        if section == .watching {
+            let cards = cards(in: watchingSectionID).filter { moduleIDs.contains($0.moduleID) }
+            guard let moduleID = cards.first?.moduleID else { return nil }
+            let isShared = cards.contains { $0.moduleID != moduleID }
+            return BoardCardSection(
+                id: section.rawValue, title: section.title, moduleID: isShared ? nil : moduleID, cards: cards)
+        }
+        for id in moduleIDs {
+            if let spec = spec(for: section, in: id) { return filled(spec, by: id) }
+        }
+        return nil
+    }
+
+    private func spec(for section: BoardLayout.Section, in moduleID: String) -> ModuleSectionSpec? {
+        manifest(of: moduleID)?.sections.first { $0.id == section.rawValue }
     }
 
     /// The sections modules add after the board's own, in the modules' order.
-    var moduleSections: [BoardCardSection] {
-        enabledModules.flatMap { manifest(of: $0)?.sections ?? [] }
-            .filter { BoardLayout.Section(rawValue: $0.id) == nil }.compactMap(filled)
+    var moduleSections: [BoardCardSection] { enabledModules.flatMap(ownSections) }
+
+    private func ownSections(of moduleID: String) -> [BoardCardSection] {
+        (manifest(of: moduleID)?.sections ?? []).filter { BoardLayout.Section(rawValue: $0.id) == nil }
+            .compactMap { filled($0, by: moduleID) }
     }
 
-    private func filled(_ spec: ModuleSectionSpec) -> BoardCardSection? {
+    private func filled(_ spec: ModuleSectionSpec, by moduleID: String) -> BoardCardSection? {
         let cards = cards(in: spec.id)
         guard !cards.isEmpty || spec.emptyText != nil else { return nil }
         return BoardCardSection(
-            id: spec.id, title: spec.title, emptyText: spec.emptyText, raisesAttention: spec.raisesAttention,
-            cards: cards)
+            id: spec.id, title: spec.title, moduleID: moduleID, emptyText: spec.emptyText,
+            raisesAttention: spec.raisesAttention, cards: cards)
     }
 
-    /// Where the board shows each note. A note on a card the board lists sits under it. With Settings → Board → Hide
-    /// notes linked to hidden owners on, a note linked to another owner's card that isn't listed or pinned hides;
-    /// hiding never closes a detached note's window.
+    /// Where the board shows each note. A note on a card the board lists sits under it. With Settings → Modules →
+    /// Hide notes linked to hidden organizations on, a note linked to another owner's card that isn't listed or pinned
+    /// hides; hiding never closes a detached note's window.
     var boardNotes: BoardNotes {
         let listed = Set(boardCards.map(\.id))
         let pinned = Set(allCards.filter(\.isPinned).map(\.id))
@@ -240,11 +301,14 @@ extension AppStore {
     /// The notes the Notes section lists.
     var visibleNotes: [NoteModel] { boardNotes.listed }
 
+    /// The card on the board, or in a module's own window, that the note sits under.
+    private func card(holding id: UUID) -> BoardCard? {
+        note(id)?.link?.item.flatMap { item in boardCards.first { $0.id == item } }
+    }
+
     /// The section that holds the note, by its section ID.
     func sectionID(holding id: UUID) -> String {
-        guard let item = note(id)?.link?.item, let card = boardCards.first(where: { $0.id == item }) else {
-            return BoardLayout.Section.notes.rawValue
-        }
+        guard let card = card(holding: id) else { return BoardLayout.Section.notes.rawValue }
         let sectionID = card.card.sectionID
         return sectionID == watchingSectionID ? BoardLayout.Section.watching.rawValue : sectionID
     }
@@ -279,7 +343,7 @@ extension AppStore {
     }
 
     /// The board header shows the owner control with cards from more than one owner, whenever a selection is active,
-    /// so it never hides cards silently, or always when Settings → Board asks.
+    /// so it never hides cards silently, or always when Settings → Modules asks.
     var showsOwnerControl: Bool {
         guard hasOwners else { return false }
         let dismissed = dismissedItems
@@ -298,8 +362,8 @@ extension AppStore {
         if base.keepsOnlySelectedOwners { runOwned { await $0.refresh() } }
     }
 
-    /// Settings → Board → Keep only selected owners on disk. Turning it on takes other owners' cards out of the
-    /// saved state at once, keeping pins; turning it off saves the cards held in memory again.
+    /// Settings → Modules → Keep only selected organizations on disk. Turning it on takes other owners' cards out of
+    /// the saved state at once, keeping pins; turning it off saves the cards held in memory again.
     func setKeepsOnlySelectedOwners(_ keeps: Bool) {
         guard keeps != base.keepsOnlySelectedOwners else { return }
         base.keepsOnlySelectedOwners = keeps
@@ -308,7 +372,141 @@ extension AppStore {
     }
 }
 
+// MARK: Settings
+
+/// A module that's turned on in Settings → Modules, other than GitHub, whose settings are made by hand.
+struct OptionalModule: Identifiable {
+    var id: String
+    var name: String
+    var manifest: ModuleManifest
+}
+
+extension AppStore {
+    /// Every module but GitHub, on or off, in the board's order. One the host refused isn't listed.
+    var optionalModules: [OptionalModule] {
+        AppStore.moduleIDs.compactMap { id in
+            guard id != GitHubModuleID.module, let manifest = manifest(of: id) else { return nil }
+            return OptionalModule(id: id, name: name(of: id), manifest: manifest)
+        }
+    }
+
+    func isModuleOn(_ moduleID: String) -> Bool {
+        if moduleID == GitHubModuleID.module { return base.githubEnabled }
+        return base.moduleInstances.contains { $0.moduleID == moduleID && $0.isEnabled }
+    }
+
+    /// Turns a module on or off. Turning it off stops its refresh and keeps its settings.
+    func setModule(_ moduleID: String, on: Bool) {
+        guard moduleID != GitHubModuleID.module else { return setGitHubEnabled(on) }
+        guard on != isModuleOn(moduleID) else { return }
+        updateInstance(of: moduleID) { $0.isEnabled = on }
+        let run = run(of: moduleID)
+        run.message = nil
+        // Cards from before it was off may no longer be right.
+        run.isStale = true
+        run.isRefreshing = false
+        changed()
+        if on {
+            runOwned { await $0.refreshNow(moduleID) }
+        } else {
+            let (host, instanceID) = (modules, run.instanceID)
+            Task { await host.cancel(moduleID: moduleID, instanceID: instanceID) }
+        }
+        onModuleWindowsChange?()
+    }
+
+    /// A setting the module declares, as it's saved or at its default.
+    func moduleSetting(_ settingID: String, of moduleID: String) -> JSONValue {
+        setting(settingID, of: moduleID)?.value(in: slot(of: moduleID).configuration) ?? .null
+    }
+
+    /// Saves a setting the module declares and refreshes the module. A value the setting can't hold changes nothing.
+    func setModuleSetting(_ settingID: String, of moduleID: String, to value: JSONValue) {
+        guard moduleID != GitHubModuleID.module, let value = setting(settingID, of: moduleID)?.accepted(value),
+            value != moduleSetting(settingID, of: moduleID)
+        else { return }
+        updateInstance(of: moduleID) {
+            var saved: [String: JSONValue] = if case .object(let object) = $0.configuration { object } else { [:] }
+            saved[settingID] = value
+            $0.configuration = .object(saved)
+        }
+        // A module that's off runs nothing; its refresh once it's on reads the setting.
+        if isModuleOn(moduleID) { follow(.configuration, in: moduleID) }
+        changed()
+        runOwned { await $0.refreshNow(moduleID) }
+    }
+
+    private func setting(_ settingID: String, of moduleID: String) -> ModuleSettingSpec? {
+        manifest(of: moduleID)?.settings.first { $0.id == settingID }
+    }
+
+    /// Changes the module's saved instance, adding one that's off the first time.
+    private func updateInstance(of moduleID: String, _ change: (inout ModuleInstanceState) -> Void) {
+        if !base.moduleInstances.contains(where: { $0.moduleID == moduleID }) {
+            base.moduleInstances.append(.init(moduleID: moduleID))
+        }
+        for index in base.moduleInstances.indices where base.moduleInstances[index].moduleID == moduleID {
+            change(&base.moduleInstances[index])
+        }
+    }
+}
+
+// MARK: Windows
+
+extension AppStore {
+    /// True while the module is on and shows in a window of its own instead of on the board.
+    func isInWindow(_ moduleID: String) -> Bool {
+        isModuleOn(moduleID) && base.moduleWindows[moduleID]?.isOpen == true
+    }
+
+    /// Moves the module's sections from the board to a window of its own, or brings that window forward.
+    func openModuleWindow(_ moduleID: String) {
+        guard isModuleOn(moduleID) else { return }
+        if !isInWindow(moduleID) {
+            base.moduleWindows[moduleID, default: ModuleWindow()].isOpen = true
+            changed()
+            onModuleWindowsChange?()
+        }
+        onShowModule?(moduleID)
+    }
+
+    /// Puts the module's sections back on the board. Closing the window does the same.
+    func closeModuleWindow(_ moduleID: String) {
+        guard !isTerminating, isInWindow(moduleID) else { return }
+        base.moduleWindows[moduleID]?.isOpen = false
+        changed()
+        onModuleWindowsChange?()
+    }
+
+    func toggleModuleAlwaysOnTop(_ moduleID: String) {
+        base.moduleWindows[moduleID]?.isAlwaysOnTop.toggle()
+        changed()
+        onModuleWindowsChange?()
+    }
+
+    /// The module whose own window shows the note under one of its cards.
+    func moduleWindow(holding id: UUID) -> String? {
+        card(holding: id).map(\.moduleID).flatMap { isInWindow($0) ? $0 : nil }
+    }
+
+    /// One line on a module in its own window, for the place it left on the board, and whether it needs attention.
+    func windowSummary(of moduleID: String) -> (text: String, needsAttention: Bool) {
+        let sections = boardRows(inWindowOf: moduleID).compactMap { row -> BoardCardSection? in
+            if case .cards(let section) = row { section } else { nil }
+        }
+        let needsAttention = sections.contains { $0.raisesAttention && !$0.cards.isEmpty }
+        guard sections.count == 1, let section = sections.first else {
+            return (sections.map { "\($0.title) \($0.cards.count)" }.joined(separator: " · "), needsAttention)
+        }
+        let cards = section.cards.prefix(2).map { $0.card.summary ?? $0.card.title }
+        return (cards.isEmpty ? section.emptyText ?? "" : cards.joined(separator: " · "), needsAttention)
+    }
+}
+
 // MARK: Refreshes
+
+/// Why modules refresh: someone asked, the timer woke, or Stow came forward.
+enum RefreshReason { case asked, timer, activation }
 
 /// A module that reads as another account than the profile uses.
 struct AccountMismatch: Identifiable {
@@ -320,8 +518,16 @@ struct AccountMismatch: Identifiable {
 }
 
 extension AppStore {
-    /// What the modules that are on say about their last refresh.
-    var moduleMessages: [String] { enabledModules.compactMap { run(of: $0).message } }
+    /// What the modules on the board, or the one in its own window, say about their last refresh. All but GitHub's
+    /// start with the module's name.
+    func moduleMessages(inWindowOf moduleID: String? = nil) -> [String] {
+        (moduleID.map { [$0] } ?? enabledModules.filter { !isInWindow($0) }).compactMap { id in
+            run(of: id).message.map { id == GitHubModuleID.module ? $0 : "\(name(of: id)): \($0)" }
+        }
+    }
+
+    /// True while a module that's on refreshes.
+    var isRefreshing: Bool { enabledModules.contains { run(of: $0).isRefreshing } }
 
     var accountMismatches: [AccountMismatch] {
         enabledModules.compactMap { id in
@@ -332,25 +538,86 @@ extension AppStore {
         }
     }
 
+    /// The refresh button and ⌘R: GitHub and every other module that's on.
+    func refreshBoard() async {
+        async let github: Void = refresh()
+        await refreshModules()
+        await github
+    }
+
+    /// Refreshes one module now, if it's on.
+    func refreshNow(_ moduleID: String) async {
+        guard moduleID != GitHubModuleID.module else { return await refresh() }
+        guard !isRestoringBackup, !isPaused, !isStopped else { return }
+        await refreshModule(moduleID)
+    }
+
+    /// Refreshes the modules that are on and due, side by side, other than GitHub, which has its own schedule.
+    func refreshModules(_ reason: RefreshReason = .asked) async {
+        await withTaskGroup(of: Void.self) { group in
+            for id in enabledModules where id != GitHubModuleID.module && isDue(id, for: reason) {
+                group.addTask { await self.refreshNow(id) }
+            }
+        }
+    }
+
+    private func isDue(_ moduleID: String, for reason: RefreshReason) -> Bool {
+        guard let policy = manifest(of: moduleID)?.refresh else { return false }
+        return switch reason {
+        case .asked: true
+        case .timer: !wasAsked(moduleID, within: policy.intervalSeconds)
+        case .activation: policy.onActivation && !wasAsked(moduleID, within: 60)
+        }
+    }
+
+    /// True when a refresh that didn't fail began less than `seconds` ago.
+    func wasAsked(_ moduleID: String, within seconds: Int) -> Bool {
+        run(of: moduleID).lastAttempt.map { now() < $0 + .seconds(seconds) } ?? false
+    }
+
     /// Refreshes a module that's on and keeps what it brings. False when the refresh failed.
     @discardableResult func refreshModule(_ moduleID: String) async -> Bool {
         guard enabledModules.contains(moduleID) else { return true }
         let run = run(of: moduleID)
+        let attempt = now()
+        run.lastAttempt = attempt
+        let succeeded = await ask(moduleID)
+        // A refresh that failed is due again at once, unless a later attempt has started since.
+        if !succeeded, run.lastAttempt == attempt { run.lastAttempt = nil }
+        return succeeded
+    }
+
+    private func ask(_ moduleID: String) async -> Bool {
+        let run = run(of: moduleID)
         let generation = sessionGeneration
-        run.isRefreshing = true
         defer { if generation == sessionGeneration { run.isRefreshing = false } }
-        moduleRevision += 1
-        guard let asked = try? request(for: moduleID, revision: moduleRevision) else { return false }
-        let outcome = await modules.refresh(asked, moduleID: moduleID, enabled: true)
-        // One that ended after the account, the program or the profile's data changed brings nothing.
-        let isCurrent = generation == sessionGeneration && enabledModules.contains(moduleID)
-        switch outcome {
+        while true {
+            run.isRefreshing = true
+            moduleRevision += 1
+            guard let asked = try? request(for: moduleID, revision: moduleRevision) else { return false }
+            let answer = await modules.refresh(asked, moduleID: moduleID, enabled: true)
+            // One that ended after the account, the program or the profile's data changed brings nothing.
+            let isCurrent = generation == sessionGeneration && enabledModules.contains(moduleID)
+            let revision = answer.request.revision
+            // Keeping cards that began from older data could bring back what a newer refresh replaced.
+            let isOutdated = revision <= run.kept.newestRequest && revision != run.kept.revision
+            let succeeded = isOutdated || settle(answer, of: moduleID, isCurrent: isCurrent)
+            // The next request is made from what was just kept.
+            guard isCurrent, !Task.isCancelled, answer.needsFollowup || isOutdated else { return succeeded }
+        }
+    }
+
+    /// Keeps what a refresh brought, once for all its callers, or says why it failed. False when it failed.
+    private func settle(_ answer: ModuleAnswer, of moduleID: String, isCurrent: Bool) -> Bool {
+        let run = run(of: moduleID)
+        switch answer.outcome {
         case .success(let result):
-            guard isCurrent else { return true }
-            do { try commit(result, of: moduleID, asked: asked) } catch {
+            guard isCurrent, run.kept.revision != answer.request.revision else { return true }
+            do { try commit(result, of: moduleID, asked: answer.request) } catch {
                 failRefresh(of: moduleID, message: ModuleFailure.invalidResult("").message)
                 return false
             }
+            run.kept = (answer.request.revision, moduleRevision)
             return true
         // A newer refresh applies its own result.
         case .failure(.staleRevision): return true
@@ -418,7 +685,7 @@ extension AppStore {
         sessionGeneration += 1
         restartModules()
         changed()
-        await refresh()
+        await refreshNow(moduleID)
     }
 
     /// Cancels the refreshes in flight and starts a new host, so the next refresh never joins one that asked with
@@ -515,9 +782,7 @@ extension AppStore {
         }
         follow(.pins, in: moduleID)
         changed()
-        runOwned { store in
-            if moduleID == GitHubModuleID.module { await store.refresh() } else { await store.refreshModule(moduleID) }
-        }
+        runOwned { await $0.refreshNow(moduleID) }
     }
 
     func togglePin(_ card: BoardCard) {
