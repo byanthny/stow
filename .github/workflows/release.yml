@@ -1,15 +1,9 @@
 name: release
 
-# Builds a published release's DMG from its tag on GitHub's runners and attaches it with its SHA-256 and a build
-# provenance attestation, so a download can be traced to this workflow and commit. The `ship` workflow starts it at the
-# tag; a release published by hand starts it too. The `build` job runs the repository's scripts with read access only.
-# `dmg` can read the signing secrets and `publish` holds the write and attestation permissions; neither runs repository
-# code. Run it manually, choosing the tag as the ref, to build an existing release again. The app and DMG are signed
-# and notarized once the STOW_TEAM_ID variable is set; see docs/maintaining.md. Attestations need the repository to be
-# public.
+# Builds the DMG from a release tag and attaches it to the draft release with its SHA-256 and attestation. The `build` job
+# runs the repository's scripts with read access only. `dmg` reads the signing secrets and `publish` holds the write
+# permissions; neither runs repository code. A published release's files are never replaced.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -20,11 +14,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.event.release.tag_name || github.event.inputs.tag }}
+  group: release-${{ github.event.inputs.tag }}
   cancel-in-progress: false
 
 env:
-  STOW_TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+  STOW_TAG: ${{ github.event.inputs.tag }}
 
 jobs:
   build:
@@ -126,6 +120,7 @@ jobs:
           version=${STOW_TAG#v}
           dmg="Stow-$version.dmg"
           ln -s /Applications dmg/Applications
+          cp dmg/Stow.app/Contents/Resources/LICENSE dmg/LICENSE
           /usr/bin/hdiutil create -volname "Stow $version" -srcfolder dmg -fs HFS+ -format UDZO -ov "$dmg"
           /usr/bin/hdiutil verify "$dmg"
           printf 'dmg=%s\n' "$dmg" >> "$GITHUB_OUTPUT"
@@ -189,4 +184,9 @@ jobs:
       - name: attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$STOW_TAG" "$STOW_DMG" "$STOW_DMG.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          draft=$(gh release view "$STOW_TAG" --json isDraft --jq .isDraft)
+          if [ "$draft" = true ]; then replace=(--clobber); else replace=(); fi
+          gh release upload "$STOW_TAG" "$STOW_DMG" "$STOW_DMG.sha256" "${replace[@]}"

@@ -21,7 +21,7 @@ fail() {
 setting() {
     local yaml xcode
     yaml=$(/usr/bin/sed -n -E "s/^[[:space:]]*$1:[[:space:]]*([^[:space:]]+)[[:space:]]*\$/\1/p" project.yml)
-    xcode=$(/usr/bin/sed -n -E "s/^[[:space:]]*$1 = ([^;]+);\$/\1/p" Stow.xcodeproj/project.pbxproj | sort -u)
+    xcode=$(/usr/bin/sed -n -E "s/^[[:space:]]*$1 = ([^;]+);\$/\1/p" Stow.xcodeproj/project.pbxproj | tr -d '"' | sort -u)
     case $yaml in
         '' | *$'\n'*) fail "Expected one $1 in project.yml." ;;
     esac
@@ -31,9 +31,10 @@ setting() {
 
 # Replaces build setting $1's value $2 with $3 in project.yml and the Xcode project.
 replace() {
-    local old=${2//./\\.}
+    local old=${2//./\\.} quoted=$3
+    case $3 in *-*) quoted="\"$3\"" ;; esac
     /usr/bin/sed -i '' -E "s/^([[:space:]]*$1:[[:space:]]*)$old([[:space:]]*)\$/\1$3\2/" project.yml
-    /usr/bin/sed -i '' -E "s/^([[:space:]]*$1 = )$old;\$/\1$3;/" Stow.xcodeproj/project.pbxproj
+    /usr/bin/sed -i '' -E "s/^([[:space:]]*$1 = )\"?$old\"?;\$/\1$quoted;/" Stow.xcodeproj/project.pbxproj
 }
 
 # Succeeds when version $1 is higher than version $2. A release candidate comes before its release.
@@ -134,5 +135,5 @@ Prepared $version, build $next_build. Next steps:
    git commit -m 'chore(release): $version' -m 'Set the version to $version, build $next_build.'
    git push -u origin HEAD
    gh pr create --title 'chore(release): $version'
-3. Merge it. The ship workflow tags the merge v$version, publishes the release, and attaches the DMG.
+3. Merge it. The ship workflow tags the merge v$version, builds the DMG, and publishes the release with it.
 EOF

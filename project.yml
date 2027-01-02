@@ -27,6 +27,8 @@ targets:
     platform: macOS
     sources:
       - path: App
+      - path: LICENSE
+        buildPhase: resources
     dependencies:
       - package: StowModules
         product: StowCore
