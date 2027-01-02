@@ -116,7 +116,7 @@ final class StateCompatibilityTests: XCTestCase {
               "showsTitle": true, "visiblePullRequests": 3
             },
             "collapsedSections": ["waiting"],
-            "dismissedIDs": [],
+            "dismissedIDs": ["github.com/synthetic/compatibility/28"],
             "extensionInstances": [],
             "githubEnabled": true,
             "hideKeepsAlwaysOnTopNotes": false,
@@ -134,7 +134,7 @@ final class StateCompatibilityTests: XCTestCase {
               }
             ],
             "ownerSelection": {"owners": []},
-            "pins": [],
+            "pins": [{"host": "github.com", "number": 27, "owner": "synthetic", "repository": "compatibility"}],
             "pullRequests": [
               {
                 "authorLogin": "synthetic-viewer", "checksKnown": false, "fetchedAt": "2023-11-14T22:13:20Z",
@@ -177,6 +177,9 @@ final class StateCompatibilityTests: XCTestCase {
         XCTAssertEqual(state.notes.map(\.markdown), ["Keep this synthetic note."])
         XCTAssertEqual(state.pullRequests.map(\.state), ["MERGED"])
         XCTAssertEqual(state.viewerLogin, "synthetic-viewer")
+        XCTAssertEqual(state.pins.map(\.number), [27])
+        XCTAssertEqual(state.dismissedIDs, ["github.com/synthetic/compatibility/28"])
+        XCTAssertEqual(state.lastRefreshAt, Date(timeIntervalSince1970: 1_700_000_000))
         XCTAssertEqual(try Data(contentsOf: url), original, "Loading changes nothing")
         try await repository.save(state)
 
@@ -207,6 +210,58 @@ final class StateCompatibilityTests: XCTestCase {
         try FileManager.default.copyItem(at: try XCTUnwrap(try backups().first), to: url)
         let restored = try await StateRepository(url: url).load()
         XCTAssertEqual(restored, state)
+    }
+
+    /// The index's name leaves no room for the longer one of its backup.
+    func testWithoutABackupASchemaOneIndexStays() async throws {
+        let url = try schemaOneIndex(named: String(repeating: "s", count: 210) + ".json")
+        let repository = StateRepository(url: url)
+        let state = try await repository.load()
+        do {
+            try await repository.save(state)
+            XCTFail("Nothing is saved without the backup")
+        } catch { XCTAssertEqual(error as? StateError, .unwritable) }
+        XCTAssertEqual(try Data(contentsOf: url), Data(Self.version030Index.utf8))
+    }
+
+    func testRetriedSavesMakeOneBackupAndKeepAnEarlierOne() async throws {
+        let url = try schemaOneIndex(named: "state.json")
+        func backups() throws -> [URL] {
+            try FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+                .filter { $0.lastPathComponent.contains(".schema1-") }
+        }
+        let repository = StateRepository(url: url)
+        let state = try await repository.load()
+        // A locked index lets the backup be made and refuses the new index.
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: url.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path) }
+        for _ in 0..<2 { try? await repository.save(state) }
+        XCTAssertEqual(try backups().count, 1)
+        try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: url.path)
+        try await repository.save(state)
+        XCTAssertEqual(try backups().count, 1)
+
+        // Going back to an older version and updating again keeps both old indexes.
+        let first = try XCTUnwrap(try backups().first)
+        try Data((Self.version030Index + "\n").utf8).write(to: url)
+        let again = StateRepository(url: url)
+        try await again.save(try await again.load())
+        XCTAssertEqual(try backups().count, 2)
+        XCTAssertEqual(try Data(contentsOf: first), Data(Self.version030Index.utf8))
+    }
+
+    /// A temporary data folder whose index is `version030Index`, with its note.
+    private func schemaOneIndex(named name: String) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StowCompatibilityTests-\(UUID().uuidString)", isDirectory: true)
+        let notes = directory.appendingPathComponent("notes", isDirectory: true)
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        try Data("Keep this synthetic note.".utf8).write(
+            to: notes.appendingPathComponent("00000000-0000-0000-0000-000000000027.md"))
+        let url = directory.appendingPathComponent(name)
+        try Data(Self.version030Index.utf8).write(to: url)
+        return url
     }
 
     func testANewerStateIsPreservedInsteadOfOverwritten() async throws {

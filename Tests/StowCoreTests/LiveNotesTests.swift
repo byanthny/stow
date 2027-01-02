@@ -901,6 +901,42 @@ final class LiveNotesTests: XCTestCase {
         XCTAssertEqual(reloadedDirectory, newDirectory)
     }
 
+    /// Another editor saves between Stow's read of a note and its write.
+    func testAnEditDuringASaveIsNotOverwritten() async throws {
+        final class Editor: NSObject, NSFilePresenter, @unchecked Sendable {
+            let presentedItemURL: URL?
+            let presentedItemOperationQueue = OperationQueue()
+            init(_ url: URL) { presentedItemURL = url }
+            func relinquishPresentedItem(toWriter writer: @escaping @Sendable ((@Sendable () -> Void)?) -> Void) {
+                if let presentedItemURL { try? Data("edited outside".utf8).write(to: presentedItemURL) }
+                writer(nil)
+            }
+        }
+        let repository = StateRepository(url: try directory().appendingPathComponent("state.json"))
+        var typed = state("original")
+        try await repository.save(typed)
+        let file = await repository.noteFileURL(id: typed.notes[0].id)
+        let editor = Editor(file)
+        NSFileCoordinator.addFilePresenter(editor)
+        defer { NSFileCoordinator.removeFilePresenter(editor) }
+        typed.notes[0].markdown = "typed"
+        _ = try? await repository.saveMerging(typed)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "edited outside")
+    }
+
+    func testAFolderReplacedAfterARestoreIsNotReadAsDeletions() async throws {
+        let url = try directory().appendingPathComponent("state.json")
+        let repository = StateRepository(url: url)
+        _ = try await repository.restore(state())
+        let notes = await repository.notesDirectory
+        try FileManager.default.moveItem(at: notes, to: url.deletingLastPathComponent().appendingPathComponent("away"))
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: false)
+        do {
+            _ = try await StateRepository(url: url).load()
+            XCTFail("An empty folder in its place isn't read")
+        } catch { XCTAssertEqual(error as? StateError, .notesMissing) }
+    }
+
     func testUnsupportedRestoreAndUnsafeDirectoryPointerPreserveExistingData() async throws {
         let url = try directory().appendingPathComponent("state.json")
         let repository = StateRepository(url: url)

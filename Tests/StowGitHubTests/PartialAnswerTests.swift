@@ -5,6 +5,27 @@ import Testing
 
 @testable import StowGitHub
 
+/// Asks for more pages everywhere, names the login only when asked, and records the queries.
+private actor RecordingTransport: GraphQLTransport {
+    private(set) var queries: [String] = []
+    func execute(query: String, variables: [String: GraphQLValue]) async throws -> GraphQLResponse {
+        queries.append(query)
+        let page = #""pageInfo":{"hasNextPage":false,"endCursor":null}"#
+        let more = #""pageInfo":{"hasNextPage":true,"endCursor":"next"}"#
+        let authored = query.contains("StowViewer") ? more : page
+        let login =
+            query.contains("viewer {")
+            ? #""viewer":{"id":"ID","login":"synthetic","pullRequests":{"nodes":[],\#(authored)}},"# : ""
+        let card =
+            #"{"id":"x","number":1,"title":"Synthetic","url":"u","state":"OPEN","isDraft":false,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","reviewDecision":null,"headRefOid":"h","author":{"login":"other"},"repository":{"name":"app","owner":{"login":"example"}},"statusCheckRollup":null,"reviewRequests":{"nodes":[],\#(more)}}"#
+        let data =
+            query.contains("StowReviewerPage")
+            ? #""node":{"reviewRequests":{"nodes":[],\#(page)}}"#
+            : #""search":{"issueCount":0,"nodes":[],\#(page)},"pr0":{"pullRequest":\#(card)}"#
+        return .init(body: Data(#"{"data":{\#(login)\#(data)}}"#.utf8), exitCode: 0)
+    }
+}
+
 /// Answers each query by what it asks for.
 private actor AnsweringTransport: GraphQLTransport {
     private let answer: @Sendable (String) -> GraphQLResponse
@@ -191,6 +212,47 @@ struct PartialAnswerTests {
                     ? Self.noPullRequests : Self.search([Self.pullRequest("private", 1)], login: "other")
             }
         }
+    }
+
+    @Test func everyQueryAsksForTheLogin() async throws {
+        let transport = RecordingTransport()
+        _ = try await GHClient(transport: transport).refresh(
+            pins: [reference("app", 1)], previous: [], expectedViewerLogin: "synthetic", includeReviewed: true)
+        let queries = await transport.queries
+        let names = Set(queries.compactMap { $0.split(separator: " ").dropFirst().first?.prefix { $0 != "(" } })
+        #expect(names.count == 6, "\(names)")
+        for query in queries { #expect(query.contains(/viewer \{ (id )?login/), "\(query.prefix(60))") }
+    }
+
+    @Test func anotherLoginOnALaterPageStopsTheRefresh() async throws {
+        await #expect(throws: ModuleError.identityMismatch(ModuleIdentity(account: "other"))) {
+            try await refresh { query in
+                let login = query.contains("StowAuthored") ? "other" : "synthetic"
+                let more = query.contains("StowViewer")
+                return Self.answer(
+                    #"{"data":{"viewer":{"id":"ID","login":"\#(login)","pullRequests":{"nodes":[],"pageInfo":{"hasNextPage":\#(more),"endCursor":"next"}}},"search":{"issueCount":0,"nodes":[],\#(Self.pageInfo)}}}"#
+                )
+            }
+        }
+    }
+
+    @Test func everyGapKeepsWhatTheCardSaid() {
+        let now = Date(timeIntervalSince1970: 1)
+        var previous = PullRequestSnapshot(
+            reference: reference("app", 1), title: "Synthetic", nodeID: "x", authorLogin: "other", isViewerAuthor: false,
+            isDraft: false, mergeable: "CONFLICTING", mergeStateStatus: "DIRTY", reviewDecision: "REVIEW_REQUIRED",
+            checksState: "FAILURE", checksKnown: true, hasDirectReviewRequest: true, createdAt: now, updatedAt: now)
+        previous.latestReviewStates = ["CHANGES_REQUESTED"]
+        previous.reviewActivity = ReviewActivity(threads: [])
+        let hole = PullRequestSnapshot(reference: previous.reference, title: "Synthetic", isStale: true)
+        let card = reconcileSnapshots(previous: [previous], incoming: [hole], pins: [], now: now).first
+        #expect(card?.latestReviewStates == previous.latestReviewStates)
+        #expect(card?.mergeable == "CONFLICTING")
+        #expect(card?.mergeStateStatus == "DIRTY")
+        #expect(card?.hasDirectReviewRequest == true)
+        #expect(card?.reviewActivity == previous.reviewActivity)
+        #expect(card?.authorLogin == "other" && card?.isViewerAuthor == false)
+        #expect(card.map { classify($0).reason } == .reviewRequested)
     }
 
     @Test func detailsReadAsAnotherLoginAreRefused() async throws {
