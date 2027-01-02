@@ -50,6 +50,15 @@ struct StowTheme: Equatable, Sendable {
         return Color(stowHex: mixed).opacity(effectiveBackgroundOpacity)
     }
 
+    /// The panel behind the sections of the module at `index` among the app's modules.
+    func panel(at index: Int) -> (fill: Color, edge: Color) {
+        let panel = ModulePanel(at: index, colors: settings.colors)
+        return (
+            Color(stowHex: panel.fill).opacity(effectiveBackgroundOpacity),
+            Color(stowHex: panel.edge).opacity(effectiveBackgroundOpacity)
+        )
+    }
+
     var textNSColor: NSColor { NSColor(Color(stowHex: settings.colors.text)) }
     var appKitAppearance: NSAppearance? { NSAppearance(named: isDark ? .darkAqua : .aqua) }
 }

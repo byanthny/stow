@@ -8,7 +8,8 @@ public struct GitHubModule: StowModule {
         id: GitHubModuleID.module, name: "GitHub", apiVersion: 2, supportedSlots: [])
     public let manifest = ModuleManifest(
         stateVersion: GitHubModuleState.version, enableTitle: "Show pull requests",
-        summary: "Your pull requests and review requests, read with your GitHub CLI login.", itemNoun: "pull request",
+        summary: "Your pull requests and review requests, read with your GitHub CLI login.",
+        symbol: "arrow.triangle.pull", itemNoun: "pull request",
         refresh: RefreshPolicy(intervalSeconds: 120, timeoutSeconds: 300, onActivation: true),
         sections: [
             ModuleSectionSpec(

@@ -19,7 +19,7 @@ public struct WeatherStationModule: StowModule {
     public let descriptor = AccessoryDescriptor(id: id, name: "Weather station", apiVersion: 2, supportedSlots: [])
     public let manifest = ModuleManifest(
         enableTitle: "Show weather station", summary: "The latest readings from the station outside.",
-        refresh: RefreshPolicy(intervalSeconds: 300, timeoutSeconds: 10),
+        symbol: "cloud.sun", refresh: RefreshPolicy(intervalSeconds: 300, timeoutSeconds: 10),
         sections: [ModuleSectionSpec(id: id, title: "Weather", emptyText: "No readings yet.")],
         settings: [
             ModuleSettingSpec(id: "coldBelow", title: "Warn below (°C)", kind: .number(range: -20...20, default: 3))

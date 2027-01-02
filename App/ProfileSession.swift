@@ -16,6 +16,8 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     let store: AppStore
     private(set) var board: StowPanel!
     private(set) var noteWindows: [UUID: StowPanel] = [:]
+    /// The windows of modules shown apart from the board, by module ID.
+    private(set) var moduleWindows: [String: StowPanel] = [:]
     var settingsWindow: NSWindow?
     /// Whether the profile's windows are ordered out while it stays open.
     private(set) var isHidden = false
@@ -63,15 +65,17 @@ final class ProfileSession: NSObject, NSWindowDelegate {
             self?.noteWindows.removeValue(forKey: id)?.orderOut(nil)
             self?.applySettingsLevel()
         }
+        store.onModuleWindowsChange = { [weak self] in self?.updateModuleWindows() }
+        store.onShowModule = { [weak self] id in self?.showModule(id) }
         store.onAppearanceChange = { [weak self] in self?.applyWindowAppearance() }
         store.onBoardLevelChange = { [weak self] in self?.applyBoardLevel() }
         store.onPreviewsChange = { [weak self] in self?.applyTitles() }
         store.onRestoreWindows = { [weak self] in self?.restoreWindows() }
     }
 
-    /// Loads the profile, then shows its board and the notes that were detached. A profile reopened hidden is
-    /// paused before it loads and keeps its windows out of sight until it shows, except always-on-top notes it
-    /// keeps on screen while hidden.
+    /// Loads the profile, then shows its board and the notes and modules with their own windows. A profile reopened
+    /// hidden is paused before it loads and keeps its windows out of sight until it shows, except always-on-top
+    /// notes it keeps on screen while hidden.
     func start(hidden: Bool = false) async {
         if hidden { store.isPaused = true }
         await store.start()
@@ -80,8 +84,9 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         isRestoring = true
         createBoard()
         let notes = store.notes.filter(\.isDetached).compactMap { notePanel($0.id) }
+        isHidden = hidden
+        updateModuleWindows()
         if hidden {
-            isHidden = true
             hiddenWindows = ownWindows.filter { !staysWhileHidden($0) }
             for panel in notes where staysWhileHidden(panel) { panel.orderFront(nil) }
         } else {
@@ -177,9 +182,54 @@ final class ProfileSession: NSObject, NSWindowDelegate {
             reveal()
             showNote(id)
         } else {
-            showBoard()
+            if let module = store.moduleWindow(holding: id) { showModule(module) } else { showBoard() }
             store.requestFocus(id)
         }
+    }
+
+    func showModule(_ id: String) {
+        guard let panel = moduleWindows[id] else { return }
+        reveal()
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Gives each module that shows apart from the board its window, and closes the others.
+    private func updateModuleWindows() {
+        // A store still loading, or a stopped session, has no board and opens no windows.
+        guard board != nil else { return }
+        for (id, panel) in moduleWindows where !store.isInWindow(id) {
+            moduleWindows[id] = nil
+            panel.delegate = nil
+            panel.close()
+        }
+        for id in store.enabledModules where store.isInWindow(id) {
+            let panel = moduleWindows[id] ?? makeModulePanel(id)
+            panel.level = store.base.moduleWindows[id]?.isAlwaysOnTop == false ? .normal : .floating
+            if moduleWindows.updateValue(panel, forKey: id) == nil, !isHidden { panel.orderFront(nil) }
+        }
+        applySettingsLevel()
+    }
+
+    private func makeModulePanel(_ id: String) -> StowPanel {
+        let size = NSSize(width: 260, height: 208)
+        let panel = makePanel(
+            frame: restoredFrame(store.moduleFrames[id], fallback: newWindowFrame(), minimum: size),
+            title: moduleTitle(id))
+        panel.moduleID = id
+        panel.minSize = size
+        panel.contentView = describedHost(
+            BoardView(store: store, profile: profile, module: id, showSettings: {}).themed(by: store.theme)
+                .environment(\.windowChrome, WindowChrome(window: panel)),
+            label: store.name(of: id), fillsTitleBar: true)
+        return panel
+    }
+
+    /// Where a window opens the first time: near the middle of the screen, a little off the ones before it.
+    private func newWindowFrame() -> NSRect {
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let offset = CGFloat((noteWindows.count + moduleWindows.count) % 8) * 24
+        return NSRect(x: screen.midX - 170 + offset, y: screen.midY - 190 - offset, width: 340, height: 380)
     }
 
     func showNote(_ id: UUID) {
@@ -195,12 +245,8 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         if let existing = noteWindows[id] {
             panel = existing
         } else {
-            let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
-            let offset = CGFloat(noteWindows.count % 8) * 24
             let frame = restoredFrame(
-                note.frame,
-                fallback: NSRect(x: screen.midX - 170 + offset, y: screen.midY - 190 - offset, width: 340, height: 380),
-                minimum: NSSize(width: 260, height: 180))
+                note.frame, fallback: newWindowFrame(), minimum: NSSize(width: 260, height: 180))
             panel = makePanel(frame: frame, title: store.windowTitle(of: note, profileName: showsName ? entry.name : nil))
             panel.noteID = id
             panel.minSize = NSSize(width: 260, height: 208)
@@ -243,9 +289,14 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) { onActivate?() }
 
     func windowWillClose(_ notification: Notification) {
-        guard let panel = notification.object as? StowPanel, let id = panel.noteID else { return }
+        guard let panel = notification.object as? StowPanel else { return }
+        if let id = panel.noteID {
         store.closeDetachedNote(id)
         noteWindows[id] = nil
+        } else if let id = panel.moduleID {
+            moduleWindows[id] = nil
+            store.closeModuleWindow(id)
+        }
         applySettingsLevel()
     }
 
@@ -254,13 +305,18 @@ final class ProfileSession: NSObject, NSWindowDelegate {
     private func recordFrame(_ notification: Notification) {
         guard !isRestoring, store.isLoaded, let panel = notification.object as? StowPanel else { return }
         let rect = panel.frame
-        store.saveFrame(.init(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height), noteID: panel.noteID)
+        let frame = WindowFrame(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
+        if let id = panel.moduleID {
+            store.saveFrame(frame, moduleID: id)
+        } else {
+            store.saveFrame(frame, noteID: panel.noteID)
+        }
     }
 
-    /// The board, the detached notes, and Settings once it exists.
+    /// The board, the detached notes, the modules' own windows, and Settings once it exists.
     private var ownWindows: [NSWindow] {
         var windows: [NSWindow] = board.map { [$0] } ?? []
-        windows += noteWindows.values.map { $0 as NSWindow }
+        windows += (Array(noteWindows.values) + Array(moduleWindows.values)).map { $0 as NSWindow }
         if let settingsWindow { windows.append(settingsWindow) }
         return windows
     }
@@ -281,18 +337,20 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         closeBoardAndNotes()
         createBoard()
         for note in store.notes where note.isDetached { showNote(note.id) }
+        updateModuleWindows()
         applyWindowAppearance()
         isRestoring = false
         showBoard()
     }
 
-    /// Closes the board and detached notes without marking the notes closed.
+    /// Closes the board and the windows of notes and modules without marking them closed.
     private func closeBoardAndNotes() {
-        for panel in noteWindows.values {
+        for panel in Array(noteWindows.values) + Array(moduleWindows.values) {
             panel.delegate = nil
             panel.close()
         }
         noteWindows.removeAll()
+        moduleWindows.removeAll()
         board?.delegate = nil
         board?.close()
     }
@@ -319,8 +377,13 @@ final class ProfileSession: NSObject, NSWindowDelegate {
         return suffix.map { "\(name) \($0)" } ?? name
     }
 
+    private func moduleTitle(_ id: String) -> String {
+        showsName ? "\(store.name(of: id)) — \(entry.name)" : store.name(of: id)
+    }
+
     private func applyTitles() {
         board?.title = title()
+        for (id, panel) in moduleWindows { panel.title = moduleTitle(id) }
         for (id, panel) in noteWindows {
             if let note = store.note(id) {
                 panel.title = store.windowTitle(of: note, profileName: showsName ? entry.name : nil)
@@ -370,13 +433,15 @@ final class ProfileSession: NSObject, NSWindowDelegate {
 
     /// Settings shares the level of the profile's pinned windows, so a pinned board or note never covers it.
     private func applySettingsLevel() {
-        let pinned = store.base.boardAlwaysOnTop || store.notes.contains { $0.isDetached && $0.isAlwaysOnTop }
+        let pinned =
+            store.base.boardAlwaysOnTop || store.notes.contains { $0.isDetached && $0.isAlwaysOnTop }
+            || moduleWindows.values.contains { $0.level == .floating }
         settingsWindow?.level = pinned ? .floating : .normal
     }
 
     private func applyWindowAppearance() {
         let appearance = store.theme.snapshot.appKitAppearance
-        for panel in [board].compactMap({ $0 }) + Array(noteWindows.values) {
+        for panel in [board].compactMap({ $0 }) + Array(noteWindows.values) + Array(moduleWindows.values) {
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.appearance = appearance

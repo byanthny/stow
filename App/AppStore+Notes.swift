@@ -256,6 +256,11 @@ extension AppStore {
         changed()
     }
 
+    func saveFrame(_ frame: WindowFrame, moduleID: String) {
+        moduleFrames[moduleID] = frame
+        changed()
+    }
+
     func pasteOutsideEditor(_ text: String) {
         switch parsePaste(text) {
         case .pin(let reference, let note):

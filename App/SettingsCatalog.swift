@@ -79,6 +79,16 @@ extension SettingsCatalog {
                     .control("board.visibleCards", "Cards before Show more", keywords: "pull requests number limit") {
                         VisibleCardsPicker(store: store)
                     },
+                    .toggle(
+                        "board.showsModulePanels", "Panels behind modules",
+                        hint: "Each module’s sections sit on a faint background of its own.",
+                        keywords: "module color background icon tell apart",
+                        get: { layout.showsModulePanels }, set: { store.setShowsModulePanels($0) }),
+                    .toggle(
+                        "board.showsModuleIcons", "Module icons",
+                        hint: "A small icon beside each section’s name says which module it comes from.",
+                        keywords: "module color background icon tell apart",
+                        get: { layout.showsModuleIcons }, set: { store.setShowsModuleIcons($0) }),
                 ]),
             SettingsSection(
                 .board, title: "Section order",
@@ -95,7 +105,7 @@ extension SettingsCatalog {
                     .control(
                         "board.reset", "Reset board layout",
                         hint:
-                            "Defaults: title shown; Needs you, Notes, Waiting, Watching, Merged; 3 cards per section; notes start collapsed; organizations A to Z and not grouped; the organization filter shows only when needed; it never hides notes.",
+                            "Defaults: title shown; Needs you, Notes, Waiting, Watching, Merged; 3 cards per section; no module panels or icons; notes start collapsed; organizations A to Z and not grouped; the organization filter shows only when needed; it never hides notes.",
                         keywords: "restore"
                     ) {
                         Button("Reset") { store.resetBoardLayout() }.disabled(layout == BoardLayout())

@@ -14,6 +14,7 @@ public struct SyntheticModule: StowModule {
     public let manifest = ModuleManifest(
         enableTitle: "Show sample cards",
         summary: "Made-up cards in a section of their own, to see how a module looks. Uses no network.",
+        symbol: "square.on.square",
         refresh: RefreshPolicy(intervalSeconds: 3_600, timeoutSeconds: 10, onActivation: false),
         sections: [ModuleSectionSpec(id: sectionID, title: "Sample cards", emptyText: "No sample cards.")],
         settings: [

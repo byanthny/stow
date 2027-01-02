@@ -53,6 +53,7 @@ extension AppStore {
         if !isDemo { run.isStale = true }
         configureGitHub()
         changed()
+        onModuleWindowsChange?()
         if enabled { runOwned { await $0.refresh() } }
     }
 

@@ -119,6 +119,18 @@ extension AppStore {
         }
     }
 
+    /// Settings → Board → Panels behind modules.
+    func setShowsModulePanels(_ shown: Bool) {
+        base.boardLayout.showsModulePanels = shown
+        changed()
+    }
+
+    /// Settings → Board → Module icons.
+    func setShowsModuleIcons(_ shown: Bool) {
+        base.boardLayout.showsModuleIcons = shown
+        changed()
+    }
+
     func setOwnerOrder(_ order: BoardLayout.OwnerOrder) {
         base.boardLayout.ownerOrder = order
         changed()

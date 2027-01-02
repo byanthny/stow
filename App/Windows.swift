@@ -67,6 +67,8 @@ extension View {
 
 final class StowPanel: NSPanel {
     var noteID: UUID?
+    /// Set on a module's own window.
+    var moduleID: String?
     var onPaste: ((String) -> Void)?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -104,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var store: AppStore! { manager?.activeSession?.store }
     var board: StowPanel! { manager?.activeSession?.board }
     var noteWindows: [UUID: StowPanel] { manager?.activeSession?.noteWindows ?? [:] }
+    var moduleWindows: [String: StowPanel] { manager?.activeSession?.moduleWindows ?? [:] }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Hosted unit tests construct their own app delegate with temporary state.

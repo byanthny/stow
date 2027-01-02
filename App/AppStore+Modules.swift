@@ -49,11 +49,29 @@ struct ModuleInputs: Equatable {
     var isStale: Bool
 }
 
+/// What the board, or a module's own window, lists from top to bottom.
+enum BoardRow: Identifiable {
+    case notes
+    case cards(BoardCardSection)
+    /// A module in its own window, where its first section would be.
+    case window(moduleID: String)
+
+    var id: String {
+        switch self {
+        case .notes: BoardLayout.Section.notes.rawValue
+        case .cards(let section): section.id
+        case .window(let moduleID): "window.\(moduleID)"
+        }
+    }
+}
+
 /// A board section the modules fill, with its cards in board order.
 struct BoardCardSection: Identifiable {
     /// What the section is collapsed and expanded by.
     var id: String
     var title: String
+    /// The module that fills it, or nil when several do.
+    var moduleID: String?
     var emptyText: String?
     /// Marks the collapsed section while it has cards.
     var raisesAttention = false
@@ -71,6 +89,14 @@ extension AppStore {
     func manifest(of moduleID: String) -> ModuleManifest? { modules.registry.manifests[moduleID] }
 
     func name(of moduleID: String) -> String { modules.registry.names[moduleID] ?? moduleID }
+
+    /// The module's SF Symbol, or a puzzle piece when it names none that this Mac has.
+    func symbol(of moduleID: String) -> String {
+        guard let name = manifest(of: moduleID)?.symbol, let icon = ProfileIcon.validated(.symbol(name)),
+            icon.displayable != nil
+        else { return "puzzlepiece.extension" }
+        return name
+    }
 
     /// What the host holds for the module. GitHub's is in the saved state's own keys.
     func slot(of moduleID: String) -> ModuleSlot {
@@ -189,29 +215,64 @@ extension AppStore {
         pinnedFirst(boardCards.filter { $0.card.sectionID == sectionID })
     }
 
-    /// One of the board's own sections as the modules fill it, or nil while no module that's on has it, or while it's
-    /// empty with nothing to say.
-    func section(_ section: BoardLayout.Section) -> BoardCardSection? {
-        if section == .watching {
-            let cards = cards(in: watchingSectionID)
-            return cards.isEmpty ? nil : BoardCardSection(id: section.rawValue, title: section.title, cards: cards)
+    /// What the board lists, leaving out the modules in windows of their own; or what such a window lists.
+    func boardRows(inWindowOf moduleID: String? = nil) -> [BoardRow] {
+        let order = base.boardLayout.order
+        if let moduleID {
+            return (order.compactMap { section($0, from: [moduleID]) } + ownSections(of: moduleID)).map(BoardRow.cards)
         }
-        let specs = enabledModules.compactMap { manifest(of: $0)?.sections.first { $0.id == section.rawValue } }
-        return specs.first.flatMap(filled)
+        let onBoard = enabledModules.filter { !isInWindow($0) }
+        var windows = enabledModules.filter(isInWindow)
+        var rows: [BoardRow] = []
+        for section in order {
+            if section == .notes { rows.append(.notes) }
+            if let index = windows.firstIndex(where: { spec(for: section, in: $0) != nil }) {
+                rows.append(.window(moduleID: windows.remove(at: index)))
+            }
+            if let filled = self.section(section, from: onBoard) { rows.append(.cards(filled)) }
+        }
+        for id in enabledModules {
+            if windows.contains(id) { rows.append(.window(moduleID: id)) }
+            if onBoard.contains(id) { rows += ownSections(of: id).map(BoardRow.cards) }
+        }
+        return rows
+    }
+
+    /// One of the board's own sections as these modules fill it, or every module that's on. Nil while none has it, or
+    /// while it's empty with nothing to say.
+    func section(_ section: BoardLayout.Section, from moduleIDs: [String]? = nil) -> BoardCardSection? {
+        let moduleIDs = moduleIDs ?? enabledModules
+        if section == .watching {
+            let cards = cards(in: watchingSectionID).filter { moduleIDs.contains($0.moduleID) }
+            guard let moduleID = cards.first?.moduleID else { return nil }
+            let isShared = cards.contains { $0.moduleID != moduleID }
+            return BoardCardSection(
+                id: section.rawValue, title: section.title, moduleID: isShared ? nil : moduleID, cards: cards)
+        }
+        for id in moduleIDs {
+            if let spec = spec(for: section, in: id) { return filled(spec, by: id) }
+        }
+        return nil
+    }
+
+    private func spec(for section: BoardLayout.Section, in moduleID: String) -> ModuleSectionSpec? {
+        manifest(of: moduleID)?.sections.first { $0.id == section.rawValue }
     }
 
     /// The sections modules add after the board's own, in the modules' order.
-    var moduleSections: [BoardCardSection] {
-        enabledModules.flatMap { manifest(of: $0)?.sections ?? [] }
-            .filter { BoardLayout.Section(rawValue: $0.id) == nil }.compactMap(filled)
+    var moduleSections: [BoardCardSection] { enabledModules.flatMap(ownSections) }
+
+    private func ownSections(of moduleID: String) -> [BoardCardSection] {
+        (manifest(of: moduleID)?.sections ?? []).filter { BoardLayout.Section(rawValue: $0.id) == nil }
+            .compactMap { filled($0, by: moduleID) }
     }
 
-    private func filled(_ spec: ModuleSectionSpec) -> BoardCardSection? {
+    private func filled(_ spec: ModuleSectionSpec, by moduleID: String) -> BoardCardSection? {
         let cards = cards(in: spec.id)
         guard !cards.isEmpty || spec.emptyText != nil else { return nil }
         return BoardCardSection(
-            id: spec.id, title: spec.title, emptyText: spec.emptyText, raisesAttention: spec.raisesAttention,
-            cards: cards)
+            id: spec.id, title: spec.title, moduleID: moduleID, emptyText: spec.emptyText,
+            raisesAttention: spec.raisesAttention, cards: cards)
     }
 
     /// Where the board shows each note. A note on a card the board lists sits under it. With Settings → Modules →
@@ -238,11 +299,14 @@ extension AppStore {
     /// The notes the Notes section lists.
     var visibleNotes: [NoteModel] { boardNotes.listed }
 
+    /// The card on the board, or in a module's own window, that the note sits under.
+    private func card(holding id: UUID) -> BoardCard? {
+        note(id)?.link?.item.flatMap { item in boardCards.first { $0.id == item } }
+    }
+
     /// The section that holds the note, by its section ID.
     func sectionID(holding id: UUID) -> String {
-        guard let item = note(id)?.link?.item, let card = boardCards.first(where: { $0.id == item }) else {
-            return BoardLayout.Section.notes.rawValue
-        }
+        guard let card = card(holding: id) else { return BoardLayout.Section.notes.rawValue }
         let sectionID = card.card.sectionID
         return sectionID == watchingSectionID ? BoardLayout.Section.watching.rawValue : sectionID
     }
@@ -346,6 +410,7 @@ extension AppStore {
             let (host, instanceID) = (modules, run.instanceID)
             Task { await host.cancel(moduleID: moduleID, instanceID: instanceID) }
         }
+        onModuleWindowsChange?()
     }
 
     /// A setting the module declares, as it's saved or at its default.
@@ -384,6 +449,58 @@ extension AppStore {
     }
 }
 
+// MARK: Windows
+
+extension AppStore {
+    /// True while the module is on and shows in a window of its own instead of on the board.
+    func isInWindow(_ moduleID: String) -> Bool {
+        isModuleOn(moduleID) && base.moduleWindows[moduleID]?.isOpen == true
+    }
+
+    /// Moves the module's sections from the board to a window of its own, or brings that window forward.
+    func openModuleWindow(_ moduleID: String) {
+        guard isModuleOn(moduleID) else { return }
+        if !isInWindow(moduleID) {
+            base.moduleWindows[moduleID, default: ModuleWindow()].isOpen = true
+            changed()
+            onModuleWindowsChange?()
+        }
+        onShowModule?(moduleID)
+    }
+
+    /// Puts the module's sections back on the board. Closing the window does the same.
+    func closeModuleWindow(_ moduleID: String) {
+        guard !isTerminating, isInWindow(moduleID) else { return }
+        base.moduleWindows[moduleID]?.isOpen = false
+        changed()
+        onModuleWindowsChange?()
+    }
+
+    func toggleModuleAlwaysOnTop(_ moduleID: String) {
+        base.moduleWindows[moduleID]?.isAlwaysOnTop.toggle()
+        changed()
+        onModuleWindowsChange?()
+    }
+
+    /// The module whose own window shows the note under one of its cards.
+    func moduleWindow(holding id: UUID) -> String? {
+        card(holding: id).map(\.moduleID).flatMap { isInWindow($0) ? $0 : nil }
+    }
+
+    /// One line on a module in its own window, for the place it left on the board, and whether it needs attention.
+    func windowSummary(of moduleID: String) -> (text: String, needsAttention: Bool) {
+        let sections = boardRows(inWindowOf: moduleID).compactMap { row -> BoardCardSection? in
+            if case .cards(let section) = row { section } else { nil }
+        }
+        let needsAttention = sections.contains { $0.raisesAttention && !$0.cards.isEmpty }
+        guard sections.count == 1, let section = sections.first else {
+            return (sections.map { "\($0.title) \($0.cards.count)" }.joined(separator: " · "), needsAttention)
+        }
+        let cards = section.cards.prefix(2).map { $0.card.summary ?? $0.card.title }
+        return (cards.isEmpty ? section.emptyText ?? "" : cards.joined(separator: " · "), needsAttention)
+    }
+}
+
 // MARK: Refreshes
 
 /// Why modules refresh: someone asked, the timer woke, or Stow came forward.
@@ -399,9 +516,10 @@ struct AccountMismatch: Identifiable {
 }
 
 extension AppStore {
-    /// What the modules that are on say about their last refresh. All but GitHub's start with the module's name.
-    var moduleMessages: [String] {
-        enabledModules.compactMap { id in
+    /// What the modules on the board, or the one in its own window, say about their last refresh. All but GitHub's
+    /// start with the module's name.
+    func moduleMessages(inWindowOf moduleID: String? = nil) -> [String] {
+        (moduleID.map { [$0] } ?? enabledModules.filter { !isInWindow($0) }).compactMap { id in
             run(of: id).message.map { id == GitHubModuleID.module ? $0 : "\(name(of: id)): \($0)" }
         }
     }

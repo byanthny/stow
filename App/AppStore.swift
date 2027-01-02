@@ -84,6 +84,8 @@ final class AppStore {
     var notes: [NoteModel] = []
     /// The board window's frame. Nothing observes it, so moving the board redraws nothing.
     @ObservationIgnored var boardFrame: WindowFrame?
+    /// The frames of modules' own windows, kept out of `base` like the board's.
+    @ObservationIgnored var moduleFrames: [String: WindowFrame] = [:]
     /// Kept out of `base` so note views follow it without redrawing when anything else changes.
     var showsChecklists = true
     /// Kept out of `base` like `showsChecklists`.
@@ -124,6 +126,9 @@ final class AppStore {
     }
     var onDetach: ((UUID) -> Void)?
     var onDelete: ((UUID) -> Void)?
+    /// Opens, closes and levels modules' own windows to match the store.
+    var onModuleWindowsChange: (() -> Void)?
+    var onShowModule: ((String) -> Void)?
     var onAppearanceChange: (() -> Void)?
     var onBoardLevelChange: (() -> Void)?
     /// Retitles note windows after Hide note previews changes.
@@ -263,6 +268,7 @@ final class AppStore {
         var state = base
         state.notes = notes.map(\.value)
         state.boardFrame = boardFrame
+        for (id, frame) in moduleFrames { state.moduleWindows[id]?.frame = frame }
         state.showsChecklists = showsChecklists
         state.secureNotesEnabled = secureNotesEnabled
         state.hidesNotePreviews = hidesNotePreviews
@@ -278,12 +284,14 @@ final class AppStore {
             return [NoteModel(Note(markdown: note.markdown)), NoteModel(note)]
         }
         boardFrame = state.boardFrame
+        moduleFrames = state.moduleWindows.compactMapValues(\.frame)
         showsChecklists = state.showsChecklists
         secureNotesEnabled = state.secureNotesEnabled
         hidesNotePreviews = state.hidesNotePreviews
         var rest = state
         rest.notes = []
         rest.boardFrame = nil
+        for id in moduleFrames.keys { rest.moduleWindows[id]?.frame = nil }
         rest.showsChecklists = true
         rest.secureNotesEnabled = false
         rest.hidesNotePreviews = false

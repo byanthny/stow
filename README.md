@@ -8,6 +8,8 @@ Keep notes on the board or detach them into separate windows. Each detached note
 
 Keep separate setups as profiles, such as work and personal. Each has its own notes, pull requests, layout, and theme, and profiles can be hidden, shown, and switched from the keyboard. Filter the board by GitHub organization or user, or group pull requests by organization or repository.
 
+What fills the board comes from [modules](docs/modules.md), and GitHub is one. Each can sit on a faint panel, carry an icon, or move to a window of its own, and you can build your own from one Swift file.
+
 GitHub is optional and stays off until you turn it on. Notes work without `gh`, an account, or a network connection. Accessories are optional too: the bundled `org.stow.sample` provider is disabled by default.
 
 Checking for updates is off until you turn it on in Settings → **General**. Stow then asks GitHub once a day whether a newer version is out, and again within the hour after a check fails. The board links to its release page; nothing is downloaded. **Check for updates…** in the Stow menu asks once, any time. The request sends no account or cookies, and GitHub sees your IP address; see [privacy](docs/privacy.md#update-check).

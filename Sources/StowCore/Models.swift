@@ -245,6 +245,21 @@ public struct ModuleInstanceState: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// A module's own window, apart from the board.
+public struct ModuleWindow: Codable, Equatable, Sendable {
+    /// The module's sections show in the window instead of on the board.
+    public var isOpen: Bool
+    public var isAlwaysOnTop: Bool
+    /// Where the window was last, also while it's closed.
+    public var frame: WindowFrame?
+
+    public init(isOpen: Bool = false, isAlwaysOnTop: Bool = true, frame: WindowFrame? = nil) {
+        self.isOpen = isOpen
+        self.isAlwaysOnTop = isAlwaysOnTop
+        self.frame = frame
+    }
+}
+
 /// The owners whose pull requests a profile shows. Empty means every owner.
 public struct OwnerSelection: Codable, Equatable, Sendable {
     /// Unique ignoring case, sorted ignoring case, keeping the first spelling given.
@@ -355,6 +370,12 @@ public struct AppState: Codable, Equatable, Sendable {
         set { storedModuleInstances = newValue.isEmpty ? nil : newValue }
     }
     private var storedModuleInstances: [ModuleInstanceState]?
+    /// The windows modules have been given, by module ID. Older versions drop them when they save.
+    public var moduleWindows: [String: ModuleWindow] {
+        get { storedModuleWindows ?? [:] }
+        set { storedModuleWindows = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedModuleWindows: [String: ModuleWindow]?
     /// Task-list lines in notes show boxes to tick, until turned off. Older versions drop it when they save.
     public var showsChecklists: Bool {
         get { storedShowsChecklists ?? true }
@@ -393,6 +414,7 @@ public struct AppState: Codable, Equatable, Sendable {
         case storedSecureNotesEnabled = "secureNotesEnabled"
         case storedHidesNotePreviews = "hidesNotePreviews"
         case storedModuleInstances = "moduleInstances"
+        case storedModuleWindows = "moduleWindows"
     }
 
     /// One saved module instance; an unreadable one reads as nil and is dropped.
@@ -438,6 +460,9 @@ public struct AppState: Codable, Equatable, Sendable {
         moduleInstances =
             ((try? container.decodeIfPresent([SavedModuleInstance].self, forKey: .storedModuleInstances)) ?? [])
             .compactMap(\.instance)
+        // Unreadable windows read as none, which leaves their modules on the board.
+        moduleWindows =
+            (try? container.decodeIfPresent([String: ModuleWindow].self, forKey: .storedModuleWindows)) ?? [:]
         // An unreadable value reads as none.
         secretScope = try? container.decodeIfPresent(UUID.self, forKey: .secretScope)
         // A missing or unreadable value reads as on; only a saved off stays off.

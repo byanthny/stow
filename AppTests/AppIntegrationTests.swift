@@ -350,6 +350,90 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertEqual(store.moduleSetting("itemCount", of: id), .number(20), "Turning a module off keeps its settings")
     }
 
+    func testAModuleMovesToItsOwnWindowAndClosingItPutsItBack() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try await prepare(directory)
+        defer { dispose(app) }
+        let store: AppStore = app.store
+        let (id, section) = ("org.stow.sample-cards", "org.stow.sample-cards.items")
+        store.openModuleWindow(id)
+        XCTAssertTrue(app.moduleWindows.isEmpty, "A module that's off has no window")
+        store.setModule(id, on: true)
+        for task in store.ownedTasks.values { await task.value }
+        XCTAssertTrue(app.moduleWindows.isEmpty, "Modules start on the board")
+        XCTAssertEqual(store.boardRows().map(\.id).last, section)
+
+        store.openModuleWindow(id)
+        let panel = try XCTUnwrap(app.moduleWindows[id])
+        XCTAssertTrue(panel.isVisible)
+        XCTAssertEqual(panel.title, "Sample cards")
+        XCTAssertEqual(panel.level, .floating)
+        XCTAssertEqual(store.boardRows().map(\.id).last, "window.\(id)", "One line stays on the board")
+        XCTAssertFalse(store.boardRows().contains { $0.id == section })
+        XCTAssertEqual(store.boardRows(inWindowOf: id).map(\.id), [section])
+        XCTAssertFalse(store.windowSummary(of: id).text.isEmpty)
+        store.toggleModuleAlwaysOnTop(id)
+        XCTAssertEqual(panel.level, .normal)
+
+        store.setModule(id, on: false)
+        XCTAssertFalse(panel.isVisible, "Turning the module off closes its window")
+        XCTAssertNil(app.moduleWindows[id])
+        XCTAssertFalse(store.boardRows().contains { $0.id.contains(id) })
+        store.setModule(id, on: true)
+        let reopened = try XCTUnwrap(app.moduleWindows[id], "It comes back in its window")
+        XCTAssertEqual(reopened.level, .normal)
+
+        reopened.performClose(nil)
+        XCTAssertNil(app.moduleWindows[id])
+        XCTAssertTrue(store.isModuleOn(id), "Closing the window leaves the module on")
+        XCTAssertEqual(store.boardRows().map(\.id).last, section)
+    }
+
+    func testAModulesWindowSurvivesARestartAndAClose() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let id = "org.stow.sample-cards"
+        let first = try await prepare(directory)
+        defer { dispose(first) }
+        first.store.setModule(id, on: true)
+        first.store.openModuleWindow(id)
+        let panel = try XCTUnwrap(first.moduleWindows[id])
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
+        let frame = NSRect(
+            x: screen.minX + 30, y: screen.minY + 40, width: min(330, screen.width), height: min(290, screen.height))
+        panel.setFrame(frame, display: true)
+        first.windowDidMove(Notification(name: NSWindow.didMoveNotification, object: panel))
+        let saved = await first.store.flush()
+        XCTAssertTrue(saved)
+        dispose(first)
+
+        let second = try await prepare(directory)
+        defer { dispose(second) }
+        let restored = try XCTUnwrap(second.moduleWindows[id])
+        XCTAssertTrue(restored.isVisible)
+        assertFrame(restored.frame, equals: frame)
+        XCTAssertEqual(second.store.snapshot().moduleWindows[id]?.isOpen, true)
+        restored.performClose(nil)
+        second.store.openModuleWindow(id)
+        assertFrame(try XCTUnwrap(second.moduleWindows[id]).frame, equals: frame)
+    }
+
+    func testPanelsAndIconsAreSwitchesAndEveryModuleHasAnIcon() async throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AppStore(stateURL: directory.appendingPathComponent("state.json"), accessoryProviders: [])
+        XCTAssertFalse(store.base.boardLayout.showsModulePanels || store.base.boardLayout.showsModuleIcons)
+        store.setShowsModulePanels(true)
+        store.setShowsModuleIcons(true)
+        XCTAssertTrue(store.snapshot().boardLayout.showsModulePanels && store.snapshot().boardLayout.showsModuleIcons)
+        store.resetBoardLayout()
+        XCTAssertEqual(store.base.boardLayout, BoardLayout(), "Reset turns both off")
+        XCTAssertEqual(store.symbol(of: "org.stow.github"), "arrow.triangle.pull")
+        XCTAssertEqual(store.symbol(of: "org.stow.sample-cards"), "square.on.square")
+        XCTAssertEqual(store.symbol(of: "org.example.unknown"), "puzzlepiece.extension")
+    }
+
     func testDetachedCloseHideReopenAndExplicitDelete() async throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

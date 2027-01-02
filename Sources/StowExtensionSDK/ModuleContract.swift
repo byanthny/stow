@@ -482,6 +482,9 @@ public struct ModuleManifest: Codable, Equatable, Sendable {
     public var enableTitle: String
     /// One line on what the module adds, shown beside its switch.
     public var summary: String
+    /// An SF Symbol for the module, such as "cloud.sun". Without one, or with one the Mac doesn't have, it gets a
+    /// puzzle piece.
+    public var symbol: String
     /// What one item is called in the card's actions, such as "pull request".
     public var itemNoun: String
     public var refresh: RefreshPolicy
@@ -493,14 +496,15 @@ public struct ModuleManifest: Codable, Equatable, Sendable {
     public var hasDetails: Bool
 
     public init(
-        stateVersion: Int = 1, enableTitle: String, summary: String = "", itemNoun: String = "card",
-        refresh: RefreshPolicy = .init(), sections: [ModuleSectionSpec], facets: [ModuleFacetSpec] = [],
-        settings: [ModuleSettingSpec] = [],
+        stateVersion: Int = 1, enableTitle: String, summary: String = "", symbol: String = "",
+        itemNoun: String = "card", refresh: RefreshPolicy = .init(), sections: [ModuleSectionSpec],
+        facets: [ModuleFacetSpec] = [], settings: [ModuleSettingSpec] = [],
         linkPatterns: [ModuleLinkPattern] = [], reportsIdentity: Bool = false, hasDetails: Bool = false
     ) {
         self.stateVersion = stateVersion
         self.enableTitle = enableTitle
         self.summary = summary
+        self.symbol = symbol
         self.itemNoun = itemNoun
         self.refresh = refresh
         self.sections = sections

@@ -94,6 +94,20 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(store.base.boardLayout, BoardLayout())
     }
 
+    func testSearchFindsTheSwitchesThatTellModulesApart() throws {
+        let store = try makeStore()
+        let catalog = catalog(store)
+        for (word, id) in [("panel", "board.showsModulePanels"), ("icon", "board.showsModuleIcons")] {
+            let found = catalog.sections(matching: SettingsQuery(word)).flatMap(\.entries).map(\.id)
+            XCTAssertTrue(found.contains(id), "\(word) finds \(found)")
+        }
+        let board = try XCTUnwrap(catalog.usableSections.first { $0.page == .board })
+        XCTAssertEqual(
+            board.entries.map(\.id),
+            ["board.showsTitle", "board.visibleCards", "board.showsModulePanels", "board.showsModuleIcons"])
+        XCTAssertFalse(store.base.boardLayout.showsModulePanels || store.base.boardLayout.showsModuleIcons)
+    }
+
     private func makeStore() throws -> AppStore {
         let state = try makeFolder().appendingPathComponent("state.json")
         return AppStore(stateURL: state, isDemo: true, accessoryProviders: [])

@@ -13,6 +13,14 @@ A module that's off does nothing and shows nothing. It keeps its settings for wh
 
 **Refresh board** (⌘R) refreshes every module that's on. When a refresh fails, the last cards stay, marked with a clock, and the bottom of the board says what went wrong.
 
+### Tell modules apart
+
+- **Panels behind modules**, under Settings → **Board**, puts each module's sections on a faint background of its own. The color comes from your theme and keeps text readable.
+- **Module icons**, in the same place, puts a small icon beside each section's name.
+- **A window of its own**: point at a section's name and click the arrow at its end, or right-click the name. All of that module's sections move to one window, and a one-line summary stays on the board. Click the line to bring the window forward. Close the window, or right-click the line, to put the module back.
+
+Both switches start off. A module's window remembers its place, and it comes back the next time Stow opens.
+
 ## Build your own
 
 A module is one Swift file, compiled into your own copy of Stow. There's no way yet to install one that someone else built. To share a module today, share its file.
@@ -45,7 +53,7 @@ public struct WeatherStationModule: StowModule {
     public let descriptor = AccessoryDescriptor(id: id, name: "Weather station", apiVersion: 2, supportedSlots: [])
     public let manifest = ModuleManifest(
         enableTitle: "Show weather station", summary: "The latest readings from the station outside.",
-        refresh: RefreshPolicy(intervalSeconds: 300, timeoutSeconds: 10),
+        symbol: "cloud.sun", refresh: RefreshPolicy(intervalSeconds: 300, timeoutSeconds: 10),
         sections: [ModuleSectionSpec(id: id, title: "Weather", emptyText: "No readings yet.")],
         settings: [
             ModuleSettingSpec(id: "coldBelow", title: "Warn below (°C)", kind: .number(range: -20...20, default: 3))
@@ -134,7 +142,7 @@ Stow calls a module at four moments:
 | `apply` | a setting, pin, or filter changed, or details arrived | optional; as quick as `render` |
 | `details` | a card is opened | optional; may use the network |
 
-- **The manifest** is plain data Stow reads without running the module: its sections, settings, and how often to refresh. Stow checks every two minutes for modules whose `intervalSeconds` have passed, and asks again at the next check after a failure. With `onActivation`, it also refreshes when Stow comes forward, at most once a minute.
+- **The manifest** is plain data Stow reads without running the module: its sections, settings, icon, and how often to refresh. `symbol` names the icon, from Apple's [SF Symbols](https://developer.apple.com/sf-symbols/); without one the module gets a puzzle piece. Stow checks every two minutes for modules whose `intervalSeconds` have passed, and asks again at the next check after a failure. With `onActivation`, it also refreshes when Stow comes forward, at most once a minute.
 - **Settings** are a `toggle`, a `choice`, or a `number` with a range. Stow draws and saves them; `setting("coldBelow", in: request)` reads one.
 - **Data** is what `refresh` returns and `render` gets back. `JSONValue(encoding:)` and `decoded(as:)` turn a type of your own into it and back.
 - **Cards** say what things mean, such as `failure` or `pending`, and Stow picks the color and icon, so a module fits every theme. A card has an ID, a title, and optional parts: a line above the title, a link, a status, an indicator, a date, a badge, an outline, details, and more links.

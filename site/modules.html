@@ -62,6 +62,7 @@
         </li>
       </ul>
       <p class="after">A module that's off does nothing and keeps its settings. <strong>Refresh board</strong> (<kbd>⌘R</kbd>) refreshes every module that's on. When a refresh fails, the last cards stay, marked with a clock.</p>
+      <p class="after">With a few modules on, tell them apart your way: a faint panel behind each one, a small icon beside each section's name, or a window of its own. Panels and icons are switches under Settings → <strong>Board</strong>. For a window, point at a section's name and click the arrow.</p>
     </section>
 
     <section class="band" id="build" aria-labelledby="build-title">
@@ -97,7 +98,7 @@ public struct WeatherStationModule: StowModule {
     public let descriptor = AccessoryDescriptor(id: id, name: "Weather station", apiVersion: 2, supportedSlots: [])
     public let manifest = ModuleManifest(
         enableTitle: "Show weather station", summary: "The latest readings from the station outside.",
-        refresh: RefreshPolicy(intervalSeconds: 300, timeoutSeconds: 10),
+        symbol: "cloud.sun", refresh: RefreshPolicy(intervalSeconds: 300, timeoutSeconds: 10),
         sections: [ModuleSectionSpec(id: id, title: "Weather", emptyText: "No readings yet.")],
         settings: [
             ModuleSettingSpec(id: "coldBelow", title: "Warn below (°C)", kind: .number(range: -20...20, default: 3))
