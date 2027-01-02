@@ -7,6 +7,30 @@ import XCTest
 
 @MainActor
 final class AppearanceIntegrationTests: XCTestCase {
+    func testTextChangedOutsideTheEditorClearsItsUndo() throws {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 200), styleMask: [.titled], backing: .buffered,
+            defer: true)
+        window.isReleasedWhenClosed = false
+        let editor = NoteTextView(frame: window.contentLayoutRect)
+        editor.allowsUndo = true
+        window.contentView = editor
+        let undo = try XCTUnwrap(editor.undoManager)
+        undo.groupsByEvent = false
+        func type(_ text: String) {
+            undo.beginUndoGrouping()
+            editor.insertText(text, replacementRange: NSRange(location: (editor.string as NSString).length, length: 0))
+            undo.endUndoGrouping()
+        }
+        type("Synthetic milk, eggs")
+        XCTAssertTrue(undo.canUndo)
+        NativeEditor.replaceText(of: editor, with: "Another synthetic text from outside")
+        XCTAssertFalse(undo.canUndo)
+        type(" and more")
+        undo.undo()
+        XCTAssertEqual(editor.string, "Another synthetic text from outside")
+    }
+
     func testNativeEditorAppearancePreservesSourceAndSelection() throws {
         let editor = NSTextView()
         editor.isRichText = false

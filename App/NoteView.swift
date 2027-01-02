@@ -204,8 +204,10 @@ private struct NoteActionsMenu: View {
     private func actions(appearance: NSAppearance?) -> [[PullDownMenu.Item]] {
         let id = note.id
         var links: [PullDownMenu.Item] = []
-        // A secure note takes no links, so nothing copies its secret beside one.
-        if note.secure == nil {
+        // A secure note takes no links, so nothing copies its secret beside one. One it still has can go.
+        if note.secure != nil, note.link != nil {
+            links.append(.init(title: "Remove link") { store.setLink(id, to: nil) })
+        } else if note.secure == nil {
             switch note.link {
             case nil:
                 links.append(
@@ -225,13 +227,13 @@ private struct NoteActionsMenu: View {
         }
         if note.secure != nil {
             sections.append([.init(title: "Make plain note…") { confirmMakePlain(appearance: appearance) }])
-        } else if store.secureNotesEnabled, !note.markdown.allSatisfy(\.isWhitespace) {
+        } else if store.secureNotesEnabled, !store.storageNeedsRecovery, !note.markdown.allSatisfy(\.isWhitespace) {
             sections.append([
                 .init(title: "Make secure…") {
                     let title = store.hidesNotePreviews ? "" : note.value.secureTitleSuggestion
-                    guard let answer = SecureNotePrompt.run(appearance: appearance, title: title, asksSecret: false)
-                    else { return }
-                    store.makeSecure(id, title: answer.title, expiry: answer.expiry)
+                    SecureNotePrompt.run(appearance: appearance, title: title, asksSecret: false) { answer in
+                        store.makeSecure(id, title: answer.title, expiry: answer.expiry)
+                    }
                 }
             ])
         }

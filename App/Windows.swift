@@ -419,9 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard session.store.isLoaded, !session.store.storageNeedsRecovery, !session.store.isRestoringBackup else {
             return
         }
-        let appearance = session.store.theme.snapshot.appKitAppearance
-        guard let answer = SecureNotePrompt.run(appearance: appearance) else { return }
-        session.store.addSecureNote(title: answer.title, secret: answer.secret, expiry: answer.expiry)
+        session.store.newSecureNote(appearance: session.store.theme.snapshot.appKitAppearance)
     }
     @objc func refresh() {
         guard let store = manager?.activeSession?.store else { return }

@@ -75,9 +75,7 @@ struct NativeEditor: NSViewRepresentable {
         // An undo the store hasn't heard about yet keeps the editor's text until it catches up.
         let sourceChanged = !context.coordinator.hasUnreportedEdit && editor.string != text
         if sourceChanged {
-            let selection = editor.selectedRange()
-            editor.string = text
-            editor.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
+            Self.replaceText(of: editor, with: text)
         }
         let coordinator = context.coordinator
         if sourceChanged || coordinator.appliedAppearance != appearance
@@ -109,6 +107,20 @@ struct NativeEditor: NSViewRepresentable {
         guard width > 0 else { return nil }
         let height = context.coordinator.textHeight(of: editor, width: width, limit: fitsText.upperBound)
         return CGSize(width: width, height: min(max(height, fitsText.lowerBound), fitsText.upperBound))
+    }
+
+    /// Shows text that changed outside the editor. Undo steps for the old text go, as their places no longer match.
+    static func replaceText(of editor: NSTextView, with text: String) {
+        let selection = editor.selectedRange()
+        editor.string = text
+        editor.setSelectedRange(NSRange(location: min(selection.location, (text as NSString).length), length: 0))
+        forgetUndo(of: editor)
+    }
+
+    private static func forgetUndo(of editor: NSTextView) {
+        guard let undo = editor.undoManager else { return }
+        undo.removeAllActions(withTarget: editor)
+        if let storage = editor.textStorage { undo.removeAllActions(withTarget: storage) }
     }
 
     /// The height `editor` needs for its text at `width`, measured on a copy and no further than `limit`.
@@ -263,10 +275,7 @@ struct NativeEditor: NSViewRepresentable {
         coordinator.stopWatchingClicks()
         NotificationCenter.default.removeObserver(coordinator)
         // An editor that's gone takes its undo history with it, such as text just made secure.
-        if let editor = scroll.documentView as? NSTextView, let undo = editor.undoManager {
-            undo.removeAllActions(withTarget: editor)
-            if let storage = editor.textStorage { undo.removeAllActions(withTarget: storage) }
-        }
+        if let editor = scroll.documentView as? NSTextView { forgetUndo(of: editor) }
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {

@@ -89,19 +89,27 @@ final class AppIntegrationTests: XCTestCase {
         let file = store.notesDirectory.appendingPathComponent("\(id.uuidString).md")
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), text)
 
+        let address = "https://example.com/synthetic?token=\(UUID().uuidString)"
+        store.setLink(id, to: NoteLink(address: address))
         XCTAssertTrue(store.makeSecure(id, title: "Synthetic title", expiry: .never))
         XCTAssertEqual(store.note(id)?.markdown, "")
-        XCTAssertEqual(store.secret(of: id), .found(text))
+        XCTAssertNil(store.note(id)?.link)
+        let hidden = "\(text)\n\n\(address)"
+        XCTAssertEqual(store.secret(of: id), .found(hidden), "The link is hidden with the text")
         saved = await store.flush()
         XCTAssertTrue(saved)
         XCTAssertEqual(try Data(contentsOf: file), Data(), "The note's file is emptied")
-        XCTAssertNil(try StowBackup.encode(store.snapshot()).range(of: Data(text.utf8)))
+        let index = try Data(contentsOf: directory.appendingPathComponent("state.json"))
+        for data in [index, try StowBackup.encode(store.snapshot())] {
+            XCTAssertNil(data.range(of: Data(text.utf8)))
+            XCTAssertNil(data.range(of: Data("token=".utf8)))
+        }
 
         let plain = await store.makePlain(id)
         XCTAssertTrue(plain)
         XCTAssertNil(store.note(id)?.secure)
-        XCTAssertEqual(store.note(id)?.markdown, text)
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), text, "Saved before the secret goes")
+        XCTAssertEqual(store.note(id)?.markdown, hidden)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), hidden, "Saved before the secret goes")
         XCTAssertTrue(secrets.ids.isEmpty)
     }
 

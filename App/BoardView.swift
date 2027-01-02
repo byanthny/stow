@@ -375,8 +375,7 @@ struct BoardView: View {
 
     /// New secure note…, from the lock beside the Notes composer.
     private func newSecureNote() {
-        guard let answer = SecureNotePrompt.run(appearance: theme.appKitAppearance) else { return }
-        store.addSecureNote(title: answer.title, secret: answer.secret, expiry: answer.expiry)
+        store.newSecureNote(appearance: theme.appKitAppearance)
     }
 
     private func confirmRecovery() {

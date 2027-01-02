@@ -20,6 +20,14 @@ extension AppStore {
         return note.id
     }
 
+    /// New secure note…: asks again, with what was typed still there, until it's saved or canceled.
+    func newSecureNote(appearance: NSAppearance?) {
+        guard canKeepSecrets() else { return }
+        SecureNotePrompt.run(appearance: appearance) { answer in
+            addSecureNote(title: answer.title, secret: answer.secret, expiry: answer.expiry) != nil
+        }
+    }
+
     /// Saves the secret first, so a note is made only once its secret is safe. Returns nil when that fails.
     /// `expiresAt`, when given, replaces the date `expiry` would set.
     @discardableResult func addSecureNote(
@@ -48,12 +56,12 @@ extension AppStore {
         return !storageNeedsRecovery
     }
 
-    /// Makes a note secure: its text becomes the secret, saved to the Keychain before the note changes, so a failed
-    /// write leaves the note as it was. The note's file is emptied on the next save.
+    /// Makes a note secure: its text, with its link after it, becomes the secret, saved to the Keychain before the
+    /// note changes, so a failed write leaves the note as it was. The note's file is emptied on the next save.
     @discardableResult func makeSecure(_ id: UUID, title: String, expiry: SecureNoteExpiry) -> Bool {
         guard let note = note(id), note.secure == nil, !note.markdown.isEmpty, canKeepSecrets() else { return false }
         if base.secretScope == nil { base.secretScope = UUID() }
-        do { try secrets.setSecret(note.markdown, for: id) } catch {
+        do { try secrets.setSecret(textWithLink(note.markdown, link: note.link), for: id) } catch {
             noteFileMessage = "The note couldn’t be saved to the Keychain, so it stays as it was."
             return false
         }
@@ -62,6 +70,7 @@ extension AppStore {
         let now = Date.now
         note.secure = SecureNote(title: title, expiresAt: expiry.expiry(from: now))
         note.markdown = ""
+        note.link = nil
         note.updatedAt = now
         changed()
         return true

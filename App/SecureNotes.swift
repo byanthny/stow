@@ -105,10 +105,12 @@ enum SecureNotePrompt {
         var expiry: SecureNoteExpiry
     }
 
-    /// Asks for a title, a secret unless `asksSecret` is false (making an existing note secure), and the expiry.
-    @MainActor static func run(appearance: NSAppearance?, title initialTitle: String = "", asksSecret: Bool = true)
-        -> Answer?
-    {
+    /// Asks for a title, a secret unless `asksSecret` is false (making an existing note secure), and the expiry. Asks
+    /// again while `save` fails.
+    @MainActor static func run(
+        appearance: NSAppearance?, title initialTitle: String = "", asksSecret: Bool = true,
+        save: (Answer) -> Bool
+    ) {
         let rows: CGFloat = asksSecret ? 3 : 2
         let title = NSTextField(frame: NSRect(x: 0, y: (rows - 1) * 32, width: 260, height: 24))
         title.stringValue = initialTitle
@@ -128,20 +130,21 @@ enum SecureNotePrompt {
         let explanation =
             asksSecret
             ? "A secure note hides its own text, such as a password or a code. The text is kept in your Keychain instead of the note’s file, backups, or exports, and shows only when you click it."
-            : "The note’s text stays the same but is hidden: it moves to your Keychain, its Markdown file is emptied, and it shows only when you click it. Backups made before now still hold the text."
+            : "The note’s text stays the same but is hidden: it moves to your Keychain with its link, its Markdown file is emptied, and it shows only when you click it. Backups made before now still hold the text."
         var problem: String?
         while true {
             let choice = StowAlert.run(
                 asksSecret ? "New secure note" : "Make this note secure", problem ?? explanation,
                 buttons: [asksSecret ? "Save" : "Make secure", "Cancel"], accessory: fields, appearance: appearance)
-            guard choice == 0 else { return nil }
+            guard choice == 0 else { return }
             if asksSecret, secret.stringValue.isEmpty {
                 problem = "Enter the text to keep hidden."
                 continue
             }
             let chosen = SecureNoteExpiry.allCases[max(0, expiry.indexOfSelectedItem)]
             let trimmed = title.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            return Answer(title: trimmed, secret: secret.stringValue, expiry: chosen)
+            if save(Answer(title: trimmed, secret: secret.stringValue, expiry: chosen)) { return }
+            problem = "The Keychain didn’t save the text. It may be locked. Try again, or cancel."
         }
     }
 }
@@ -204,6 +207,10 @@ struct SecureNoteBody: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .onDisappear { shown = nil }
+        .task(id: shown) {
+            guard shown != nil, (try? await Task.sleep(for: .seconds(60))) != nil else { return }
+            shown = nil
+        }
         // Hidden again once Stow isn't in front, as an always-on-top note can stay on screen.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             shown = nil
