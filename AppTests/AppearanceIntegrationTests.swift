@@ -557,6 +557,8 @@ final class AppearanceIntegrationTests: XCTestCase {
         let (host, first) = try await showNote()
         let focused = await waitUntil(host) { window.firstResponder === first }
         XCTAssertTrue(focused, "A new note takes focus")
+        let taken = await waitUntil(host) { store.focusNoteID == nil }
+        XCTAssertTrue(taken)
         window.makeFirstResponder(nil)
 
         // Rebuilt, as collapsing and expanding Notes does, the note leaves focus where it is.

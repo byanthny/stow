@@ -88,13 +88,19 @@ final class SavedDataTests: XCTestCase {
     }
 
     func testARecoveryTakesBackThatItWasNeeded() async throws {
-        try Data("damaged".utf8).write(to: stateURL)
+        let first = await open()
+        first.addNote("Synthetic note")
+        _ = await first.flush()
+        first.stop()
+        // Nothing unreadable is left to report once the notes folder is gone.
+        try FileManager.default.removeItem(at: first.notesDirectory)
         let store = await open()
         defer { store.stop() }
         XCTAssertNil(store.addSecureNote(title: "Synthetic", secret: "synthetic secret", expiry: .never))
         XCTAssertNotNil(store.noteFileMessage)
         await store.recoverState()
-        XCTAssertEqual(store.noteFileMessage?.contains("before keeping text in the Keychain"), false)
+        XCTAssertFalse(store.storageNeedsRecovery)
+        XCTAssertNil(store.noteFileMessage)
     }
 
     func testAnOutsideEditUndoneInStowStaysUndone() async throws {

@@ -175,7 +175,7 @@ extension AppStore {
         // An empty state saved before the profile loads would delete its notes.
         let blocked = !isLoaded || storageNeedsRecovery || isRestoringBackup || isStopped
         // Saved data that didn't open stays as it is, so without changes since there is nothing to lose.
-        let losesNothing = storageNeedsRecovery && changeRevision == persistedRevision
+        let losesNothing = storageNeedsRecovery && recoveryTask == nil && changeRevision == persistedRevision
         let save = Task.detached {
             guard !blocked else { return losesNothing }
             // A quit cancelled before this one may still be reopening the repository.
