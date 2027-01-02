@@ -1,10 +1,5 @@
 # Roadmap
 
-## Next
-
-- A signed and notarized app.
-- 1.0, the first stable release.
-
 Have an idea? [Suggest a feature](https://github.com/byanthny/stow/issues/new?template=feature.yml).
 
 ## Shipped

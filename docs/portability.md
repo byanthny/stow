@@ -22,7 +22,7 @@ Use Stow's import action for arbitrary external Markdown files instead of droppi
 - Exports are independent copies. Stow does not watch the export folder or update those copies.
 - Import creates new notes with new IDs and leaves source files unchanged. Every selected file must be valid UTF-8 and no larger than 8 MiB; all are validated before any notes are added.
 
-Before exporting notes or saving a full backup, Stow synchronizes live edits. If synchronization fails, the transfer is refused. Markdown copies do not preserve window placement, a note's link or color, or accessory settings. Keep them private when their contents are private.
+Before exporting notes or saving a full backup, Stow synchronizes live edits. If saving fails, they have what Stow holds in memory, without edits made in other apps. If saved data needs recovery, they're refused. Markdown copies do not preserve window placement, a note's link or color, or accessory settings. Keep them private when their contents are private.
 
 ## Profiles
 
@@ -35,11 +35,11 @@ Settings → **Backup** → **Settings as text** has every setting in one short 
 - A setting that isn't in the text stays as it is, so a few lines are enough to share one change.
 - The theme is one setting: any theme line replaces the whole theme. A [theme config](appearance.md) works here too.
 - A mistake names its line and changes nothing.
-- It holds no notes, pull requests, accounts, organizations, profile names, or file locations.
+- It holds no notes, pull requests, accounts, organizations, profile names, or file locations. It does name the modules you added, with their choices.
 - It never turns on GitHub, a module, an accessory, an update check, or opening at login. Turn those on yourself.
-- Settings of a module your Stow doesn't have are skipped.
+- A setting your Stow doesn't have is skipped and named, such as one of a module you haven't added.
 
-Lines under **Every profile** change this Mac's menu bar item, quick note shortcut, and profile names. The rest change only the profile whose Settings you use.
+Lines under **Every profile** change this Mac's menu bar item, quick note shortcut, and whether the profile's name always shows. The rest change only the profile whose Settings you use.
 
 To share only colors and fonts, use the theme config under Settings → **Appearance**.
 
@@ -57,13 +57,15 @@ For unreadable normal state, use the separate flow in [privacy and recovery](pri
 
 ## Go back to 0.9
 
-Stow 1.0 saves `state.json` in a newer format that 0.9 doesn't open. The first save keeps the old file beside it as `state.json.schema1-<UUID>.backup`. Each profile has its own. To go back:
+Stow 1.0 saves `state.json` in a newer format that 0.9 doesn't open. Do this before you open 0.9. If 0.9 already offers **Recover saved data…**, don't choose it: quit and follow these steps.
 
-1. In Stow 1.0, choose **Make plain note…** for each note you made secure since the update. Then quit Stow.
-2. In the profile's data folder, move `state.json` somewhere safe and rename a copy of the `.schema1-` file to `state.json`.
-3. Open Stow 0.9.
+1. In Stow 1.0, in each profile, choose **Make plain note…** for each note you made secure since the update. Choose Settings → **Backup** → **Show data folder**, then quit Stow.
+2. In that folder, move `state.json` somewhere safe. Copy the newest `state.json.schema1-<UUID>.backup` and name the copy `state.json`. A profile made in 1.0 has no such file: only move its `state.json` away.
+3. Put Stow 0.9 from [Releases](https://github.com/byanthny/stow/releases) in Applications and open it.
 
-Notes come from their files, so what you wrote or deleted since the update stays that way. Settings, pins, links, colors, and window places go back to how they were. If you restored a backup since the update, the notes from before that restore come back instead, and the newer ones stay in the `notes-<UUID>` folder.
+If you already recovered in 0.9, quit it, move the new `state.json` and `notes` folder away, and rename both `.backup-<UUID>` items back to `state.json` and `notes`. Then start at step 1.
+
+Notes come from their files, so what you wrote or deleted since the update stays that way. Settings, pins, links, colors, and window places go back to how they were. A secure note you deleted or made plain since the update comes back empty; delete it. If you restored a backup since the update, the notes from before that restore come back instead, and the newer ones stay in the `notes-<UUID>` folder. 0.9 can't restore a backup saved in 1.0.
 
 ## Limits
 

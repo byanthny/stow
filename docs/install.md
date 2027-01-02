@@ -35,14 +35,14 @@ Stow starts with one profile. To keep separate setups, such as work and personal
 
 1. Quit Stow.
 2. Download the new DMG, open it, and drag Stow to Applications. Choose **Replace**.
-3. Open Stow. Your notes and settings are where you left them.
+3. Open Stow. Your notes and settings are where you left them. If macOS asks for Keychain access to a secure note, choose **Always Allow**.
 
 Settings → General → **Check for updates** tells you when a new version is out. To go back to 0.9, see [notes, configs, and backups](portability.md#go-back-to-09).
 
 ## Uninstall
 
-1. To keep your notes, save a backup or export them first.
-2. In Stow, delete your secure notes, which removes their text from your Keychain. If Stow is already gone, delete the "Stow secure note" items in Keychain Access.
+1. To keep your notes, open each profile. Choose **Make plain note…** for every secure note whose text you want, because backups and exports leave that text out. Then save a backup or export the notes, outside Stow's folder.
+2. In each profile, delete the secure notes that are left, which removes their text from your Keychain. If Stow is already gone, delete the "Stow secure note" items in Keychain Access.
 3. Turn off Settings → General → **Open at login**, then quit Stow.
 4. Move Stow from Applications to the Trash, and with it `~/Library/Application Support/Stow/`, which holds every profile's notes, and `~/Library/Preferences/com.byanthny.stow.plist`.
 

@@ -19,6 +19,8 @@ To install Stow, see [installation](install.md).
 | ⌃⌥1 to ⌃⌥9 | Switch to that profile, once you have two |
 | ⌃⌥] and ⌃⌥[ | Next and previous profile, once you have two |
 
+With VoiceOver on, ⌃⌥ is VoiceOver's own key, so switch profiles from the **Profiles** menu.
+
 ## The board
 
 The board shows **Needs you**, **Notes**, **Waiting**, **Watching**, then **Merged**. Watching and Merged hide while empty.
@@ -37,7 +39,7 @@ Cards come from [modules](modules.md), and GitHub is one. Each module can sit on
 - Markdown shows as you type: headings, bold, italic, strikethrough, quotes, lists, links, and code. The marks stay visible, and the file stays plain Markdown. Inline code and fenced code blocks show in a fixed-width font.
 - Open a link with a ⌘-click, with **Open link** in its context menu, or with **Edit → Open link** when the cursor is in it.
 - Notes show as one-line rows. Click one to open it to a few lines, and keep as many open as you like. The one you type in grows to all of its text. It shrinks back when you click elsewhere or switch to another app, and opens again when you return. **Notes start collapsed** in Settings → **Notes** sets how they start.
-- An open note's header has its color, export, delete, and **Detach note**, which gives it a window of its own. **Show Markdown file** is in its ⋯ menu. The **Note** menu in the menu bar has the same actions for the open note.
+- An open note's header has its color, export, delete, and **Detach note**, which gives it a window of its own. **Show Markdown file** is in its ⋯ menu. The **Note** menu in the menu bar has the same actions for the open note, and steps to the next and previous note.
 - Each detached note has its own pin to stay on top. Closing its window keeps the note. Only deleting it removes it.
 - Drag a folded note to put Notes in your own order, or use **Move Up**, **Move Down**, and **Move to Top** in its ⋯ menu. New notes start at the top.
 - Pick a color with the palette button. It mixes into the theme only as far as the text stays readable, on the board and in the note's own window. The slashed circle, **None**, goes back to the theme's note color.
