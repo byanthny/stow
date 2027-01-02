@@ -76,7 +76,7 @@ gh repo edit "$repo" --homepage "$site"
 ## Releases
 
 1. On a branch cut from an up-to-date `main`, run `./scripts/release.sh`. It suggests the next version from the conventional commits since the last `v*` tag. While Stow is 0.x, a `feat` commit or a breaking change bumps the minor number, and any other commit bumps the patch. To choose another version, pass it, as in `./scripts/release.sh 0.3.0`; it must be higher than the current one. The script sets `MARKETING_VERSION` and raises `CURRENT_PROJECT_VERSION` by one in `project.yml` and the Xcode project, runs `./scripts/test.sh`, and prints the commands for the next steps. It doesn't push, tag, or publish anything.
-2. In the same branch, write the release notes in `docs/releases/X.Y.Z.md`, and update the site: the hero's "Alpha · X.Y.Z" line and the `gh attestation verify` command in `site/index.html`. Commit it all as `chore(release): X.Y.Z` and open a pull request with that title. The `ship` workflow's `check release` job fails if the title or notes are missing.
+2. In the same branch, write the release notes in `docs/releases/X.Y.Z.md`, and update the site: the hero's "Beta · X.Y.Z" line and the `gh attestation verify` command in `site/index.html`. Commit it all as `chore(release): X.Y.Z` and open a pull request with that title. The `ship` workflow's `check release` job fails if the title or notes are missing.
 3. Merge the pull request. This is the approval to ship: the `ship` workflow tags the merge commit `vX.Y.Z` and publishes it as a pre-release. A merge that doesn't change `MARKETING_VERSION` never ships.
 4. `ship` then starts the `release` workflow at the tag and waits for it. Its `build` job makes the unsigned DMG and its SHA-256 from the tag with read access only and passes them on as an artifact kept for one day. Its `publish` job runs no repository code: it checks the SHA-256, attests build provenance, and attaches both files to the release.
 
@@ -86,9 +86,9 @@ The tag is made with the workflow's own token, so it carries no personal signatu
 
 ```sh
 git fetch origin
-git tag -s vX.Y.Z -m 'Stow X.Y.Z (alpha)' <merge commit>
+git tag -s vX.Y.Z -m 'Stow X.Y.Z (beta)' <merge commit>
 git push origin vX.Y.Z
-gh release create vX.Y.Z --prerelease --verify-tag --title 'Stow X.Y.Z (alpha)' --notes-file docs/releases/X.Y.Z.md
+gh release create vX.Y.Z --prerelease --verify-tag --title 'Stow X.Y.Z (beta)' --notes-file docs/releases/X.Y.Z.md
 ```
 
 Builds stay unsigned until Developer ID signing and notarization are in place; see the [roadmap](roadmap.md). Attestations need the repository to be public.

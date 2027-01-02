@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Stow">
   <meta property="og:title" content="Stow, a quiet board for notes and pull requests">
   <meta property="og:description" content="Markdown notes and the GitHub pull requests that need you, in one small native Mac window. Free and open source.">
-  <meta property="og:image" content="https://stow.byanthny.com/assets/og-0.3.0.png">
+  <meta property="og:image" content="https://stow.byanthny.com/assets/og-0.9.0.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="The Stow board with pull requests that need you, each repository in its own color, and Markdown notes, beside the headline.">
@@ -58,7 +58,7 @@
             View on GitHub
           </a>
         </div>
-        <p class="fine">Alpha · 0.8.0 · Free under GPL-3.0-or-later · No account needed</p>
+        <p class="fine">Beta · 0.9.0 · Free under GPL-3.0-or-later · No account needed</p>
       </div>
 
       <figure class="demo">
@@ -314,7 +314,7 @@ npm test -- --grep upload
     <section class="band split" id="modules" aria-labelledby="modules-title">
       <div class="split-copy">
         <h2 id="modules-title">Only the parts you want</h2>
-        <p>What fills your board comes from modules, each with its own switch. Pull requests are one. Turn it off and Stow is a notes app.</p>
+        <p>What fills your board comes from modules, each with its own switch. Pull requests are one. Turn it off and Stow is a notes app. Put each one on a panel in its own color to tell them apart, or move one to a window of its own.</p>
         <p>You can also build your own, such as one that reads a weather station at home. It's one Swift file and one line, compiled into your own copy.</p>
         <p><a href="/modules">How modules work and how to build one</a></p>
       </div>
@@ -330,12 +330,12 @@ npm test -- --grep upload
         <article class="card card-wide" id="download" aria-labelledby="download-title">
           <div class="card-part">
             <h3 id="download-title">Download</h3>
-            <p>An alpha DMG for Apple silicon and Intel. Open it and drag Stow to Applications. It's unsigned for now, so macOS asks you to allow Stow the first time it opens.</p>
+            <p>A beta DMG for Apple silicon and Intel. Open it and drag Stow to Applications. It's unsigned for now, so macOS asks you to allow Stow the first time it opens.</p>
             <a class="btn btn-primary btn-small" href="https://github.com/byanthny/stow/releases">Download from Releases</a>
           </div>
           <div class="card-part">
             <p>GitHub Actions builds each DMG from its release tag. To check yours, run this command, or compare it with its <code>.sha256</code> file. The <a href="https://github.com/byanthny/stow/blob/main/docs/install.md">installation guide</a> has the details.</p>
-            <pre class="code" translate="no" data-copy="Copy verify command"><code><span class="line">gh attestation verify Stow-0.8.0.dmg <span class="flag">--repo</span> byanthny/stow</span></code></pre>
+            <pre class="code" translate="no" data-copy="Copy verify command"><code><span class="line">gh attestation verify Stow-0.9.0.dmg <span class="flag">--repo</span> byanthny/stow</span></code></pre>
           </div>
         </article>
         <article class="card" aria-labelledby="build-title">

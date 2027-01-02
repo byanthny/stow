@@ -1,6 +1,6 @@
 name: release
 
-# Builds a published release's unsigned alpha DMG from its tag on GitHub's runners and attaches it with its SHA-256
+# Builds a published release's unsigned DMG from its tag on GitHub's runners and attaches it with its SHA-256
 # and a build provenance attestation, so a download can be traced to this workflow and commit. The `ship` workflow
 # starts it at the tag; a release published by hand starts it too. The `build` job runs the repository's scripts with
 # read access only; `publish` holds the write and attestation permissions and runs no repository code. Run it manually,

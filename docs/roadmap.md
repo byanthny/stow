@@ -4,6 +4,11 @@ Work through this queue in order. These are future tasks, not authorization to p
 
 ## Next
 
+- [x] Settings on one page with a search box, grouped into General, Profiles, Appearance, Board, Notes, Modules, and Backup. Saved choices carry over (0.9.0, 2027-01-01).
+- [x] Every card comes from a module that can be turned off, and GitHub is one. A module is one Swift file and one line, built into your own copy, with a [guide](modules.md) and a page on the site (0.9.0, 2027-01-01).
+- [x] Tell modules apart on the board: a window of its own for any module, and two switches, off by default, for a panel behind each module, in colors you can pick, and an icon beside each section's name (0.9.0, 2027-01-01).
+- [x] Secure notes: Show displays all of the text, deleting a secure note's empty file no longer deletes its text, and a second Copy keeps its full minute on the clipboard (0.9.0, 2027-01-01).
+- [x] Releases are beta from here until 1.0. They stay GitHub pre-releases (0.9.0, 2027-01-01).
 - [x] Group pull requests by repository in each section, as the board already can by organization: Settings → Board → Group by repository, off by default (0.8.0, 2026-12-29).
 - [x] Secure notes, off until turned on in Settings: a title on the board, the note's own text in the login Keychain and hidden until clicked, Copy that clears the clipboard after a minute, and an optional expiry. Make one from the lock beside the Notes composer, or turn a note secure and back from its ⋯ menu. The hidden text never reaches the note's file, the state file, a backup, or an export (0.8.0, 2026-12-29).
 - [x] Hide note previews, off by default: folded notes blur on the board until the pointer rests on one, and note text stays out of window titles and the menu bar (0.8.0, 2026-12-29).

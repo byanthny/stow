@@ -3199,7 +3199,7 @@ private final class ReleaseFeed: @unchecked Sendable {
         }
     }
 
-    /// Answers with these tags as pre-releases, as every Stow release is during the alpha.
+    /// Answers with these tags as pre-releases, as every Stow release is before 1.0.
     func answer(_ tags: [String]) {
         let releases = tags.compactMap { tag in
             ReleaseVersion(tag).flatMap {
