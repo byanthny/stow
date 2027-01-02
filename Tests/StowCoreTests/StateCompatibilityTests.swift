@@ -1,4 +1,5 @@
 import Foundation
+import StowExtensionSDK
 import XCTest
 
 @testable import StowCore
@@ -255,17 +256,73 @@ final class StateCompatibilityTests: XCTestCase {
             try decode(JSONSerialization.data(withJSONObject: saved)), "A GitHub pin without its pull request")
     }
 
-    func testEveryOptionalValueSurvivesASchemaTwoRoundTrip() throws {
+    func testEverySavedValueSurvivesASchemaTwoRoundTrip() async throws {
+        let date = Date(timeIntervalSinceReferenceDate: 800_000_000)
         var state = fixture()
+        state.dismissedIDs = ["github.com/acme/app/2"]
+        state.pullRequests = [PullRequestSnapshot(reference: state.pins[0], title: "Synthetic", fetchedAt: date)]
+        state.pullRequests[0].observedStateSince = date
+        state.boardAlwaysOnTop = false
+        state.githubEnabled = false
+        state.viewerLogin = "synthetic"
+        state.lastRefreshAt = date
+        state.appearance.editorFontSize = 15
+        state.appearance.moduleColors = ["org.example.module": ModuleColors(panel: "#102030", cards: "#203040")]
+        state.collapsedSections = ["waiting"]
+        state.boardLayout.showsModulePanels = true
+        state.boardLayout.showsModuleIcons = true
+        state.ownerSelection = OwnerSelection(["synthetic"])
+        state.keepsOnlySelectedOwners = true
+        state.terminalCardKeepTime = .week
+        state.hideKeepsAlwaysOnTopNotes = true
+        state.hidesWhenSwitchingAway = false
         state.showsChecklists = false
+        state.secureNotesEnabled = true
+        state.hidesNotePreviews = true
         state.secretScope = UUID()
         state.keepsReviewedPullRequests = true
-        state.reviewSeenAt = ["github.com/acme/app/1": Date(timeIntervalSinceReferenceDate: 800_000_000)]
+        state.reviewSeenAt = ["github.com/acme/app/1": date]
         state.expandedSections = ["merged"]
         state.moduleInstances = [ModuleInstanceState(moduleID: "org.stow.sample-cards", isEnabled: true)]
+        state.moduleWindows = [
+            "org.stow.sample-cards": ModuleWindow(isOpen: true, frame: WindowFrame(x: 5, y: 6, width: 300, height: 400))
+        ]
         state.boardFrame = WindowFrame(x: 1, y: 2, width: 300, height: 400)
         state.ghExecutablePath = "/synthetic/gh"
-        XCTAssertEqual(try decode(encode(state)), state, "The schema 2 writer keeps every saved value")
+        state.setSlot(
+            ModuleSlot(
+                pins: [ModulePin(itemID: "one", data: .object(["kept": .bool(true)])), ModulePin(itemID: "two")],
+                dismissedItemIDs: ["three"], seenAt: ["one": date], identity: ModuleIdentity(account: "synthetic"),
+                lastRefreshAt: date), of: "org.example.module")
+        try state.setModuleState(
+            ModuleState(version: 2, data: .array([.string("synthetic")])), of: "org.example.module")
+
+        // A value added to the state has to be set above, so that this test sees whether it's saved.
+        for (value, start) in zip(Mirror(reflecting: state).children, Mirror(reflecting: AppState()).children)
+        where value.label != "schemaVersion" {
+            XCTAssertNotEqual(String(describing: value.value), String(describing: start.value), value.label ?? "")
+        }
+        XCTAssertEqual(try decode(encode(state)), state)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StowCompatibilityTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("state.json")
+        try await StateRepository(url: url).save(state)
+        let loaded = try await StateRepository(url: url).load()
+        XCTAssertEqual(loaded, state)
+        let restored = try StowBackup.decode(StowBackup.encode(state))
+        XCTAssertEqual(restored.slot(of: "org.example.module"), state.slot(of: "org.example.module"))
+        XCTAssertEqual(
+            try restored.moduleState(of: "org.example.module"), try state.moduleState(of: "org.example.module"))
+    }
+
+    func testWhatWasSeenInAModuleStaysSeen() throws {
+        let seen = Date(timeIntervalSinceReferenceDate: 800_000_000.25)
+        var state = AppState()
+        state.setSlot(ModuleSlot(seenAt: ["one": seen]), of: "org.example.module")
+        let read = try XCTUnwrap(decode(encode(state)).seenAt("one", of: "org.example.module"))
+        XCTAssertGreaterThanOrEqual(read, seen)
+        XCTAssertLessThanOrEqual(read.timeIntervalSince(seen), 1)
     }
 
     func testOwnerSelectionNormalizesAndIgnoresCase() throws {

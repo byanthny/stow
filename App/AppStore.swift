@@ -97,8 +97,7 @@ final class AppStore {
     var offersGitHubSetup = false
     var storageNeedsRecovery = false
     /// Each module's refreshes and memory this session, GitHub's too.
-    let moduleRuns = Dictionary(
-        AppStore.moduleIDs.map { ($0, ModuleRun()) }, uniquingKeysWith: { first, _ in first })
+    let moduleRuns: [String: ModuleRun]
     /// The cards whose details are open this session.
     var expandedItems: Set<ModuleItemKey> = []
     /// Board notes shown open this session; `boardLayout` decides the starting state.
@@ -151,6 +150,10 @@ final class AppStore {
     let sampleID = "org.stow.sample"
     @ObservationIgnored let repository: StateRepository
     @ObservationIgnored let accessoryHost: AccessoryHost
+    /// Every module but GitHub, in the board's order.
+    @ObservationIgnored let otherModules: [any StowModule]
+    /// GitHub, then the others, in the order the board lists them.
+    @ObservationIgnored let moduleIDs: [String]
     /// Runs every module, GitHub's too. Another account or `gh` starts a new one.
     @ObservationIgnored lazy var modules = makeModules()
     /// Makes the store for a profile's secret scope.
@@ -204,8 +207,11 @@ final class AppStore {
         githubClientFactory: (@MainActor (URL) -> any GitHubClient)? = nil,
         accessoryProviders: [any AccessoryProvider] = [SyntheticAccessoryProvider()], arrival: Bool = false,
         arrivalKeepsSecrets: Bool = false, clock: MinuteClock = .shared, secrets: (any SecretStore)? = nil,
-        makeSecrets: ((String) -> any SecretStore)? = nil
+        makeSecrets: ((String) -> any SecretStore)? = nil, modules: [any StowModule] = BuiltInModules.all
     ) {
+        otherModules = modules
+        moduleIDs = [GitHubModuleID.module] + modules.map(\.descriptor.id)
+        moduleRuns = Dictionary(moduleIDs.map { ($0, ModuleRun()) }, uniquingKeysWith: { first, _ in first })
         let fixed = secrets ?? (isDemo ? InMemorySecretStore() : nil)
         self.makeSecrets = fixed.map { store in { _ in store } } ?? makeSecrets ?? SecretStores.make
         self.stateURL = stateURL

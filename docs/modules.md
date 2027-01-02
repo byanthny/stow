@@ -146,7 +146,7 @@ Stow calls a module at four moments:
 
 - **The manifest** is plain data Stow reads without running the module: its sections, settings, icon, and how often to refresh. `symbol` names the icon, from Apple's [SF Symbols](https://developer.apple.com/sf-symbols/); without one the module gets a puzzle piece. Stow checks every two minutes for modules whose `intervalSeconds` have passed, and asks again at the next check after a failure. With `onActivation`, it also refreshes when Stow comes forward, at most once a minute.
 - **Settings** are a `toggle`, a `choice`, or a `number` with a range. Stow draws and saves them; `setting("coldBelow", in: request)` reads one.
-- **Data** is what `refresh` returns and `render` gets back. `JSONValue(encoding:)` and `decoded(as:)` turn a type of your own into it and back.
+- **Data** is what `refresh` returns and `render` gets back. `JSONValue(encoding:)` and `decoded(as:)` turn a type of your own into it and back. Its `state` is saved with the profile and goes into backups, and so do pins and dismissals, so the last cards show at launch, marked as old. Put what shouldn't be saved in `memory`. Saved data can come from an earlier version of your module: when it doesn't read, show no cards until the next refresh.
 - **Cards** say what things mean, such as `failure` or `pending`, and Stow picks the color and icon, so a module fits every theme. A card has an ID, a title, and optional parts: a line above the title, a link, a status, an indicator, a date, a badge, an outline, details, and more links. `facts`, `links`, and `details` show once the card is opened, which needs `hasDetails` on the card. Set `hasDetails` in the manifest too if the module has a `details` function.
 - **Old data must not look fresh.** While `request.isStale` is true, pass `isStale` on to each card and leave out any status that says how things stand now.
 - **Errors**: throw `ModuleError.failed` with a sentence for people. The board shows it with the module's name.
@@ -157,7 +157,6 @@ A board holds at most 1,000 cards. Section IDs are limited to 64 bytes of UTF-8,
 
 ## What isn't there yet
 
-- A module's cards, pins, and dismissals last until Stow quits, except GitHub's. Cards come back with the first refresh after launch. Leave `pin` and `dismiss` off in `CardActions` until Stow saves them.
 - Settings has no text field for a module, so an address or a name goes in the file. Keep keys and passwords out of the file too, if you share it.
 - `banners`, `wantsRefresh`, `linkPatterns`, and the `path` and `info` settings are part of the contract, but Stow doesn't use them yet. The same goes for the manifest's `stateVersion` and `reportsIdentity`, and for a facet's `title`, `noun`, and `ignoresCase`.
 - Settings are saved with the profile and go into backups, so don't ask for something that belongs to one Mac.

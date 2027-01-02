@@ -402,17 +402,21 @@ public struct AppState: Codable, Equatable, Sendable {
     /// Names this profile's secure note secrets in the Keychain. Set with the first secure note; kept on this Mac,
     /// never in a backup.
     public var secretScope: UUID?
-    /// Other modules' saved data, pins and dismissals, kept as found.
-    private var otherModules: [String: SavedModule] = [:]
-    private var otherItemPins: [ItemPin] = []
-    private var otherItemDismissals: [ItemDismissal] = []
+    /// What's saved for modules other than GitHub, by module ID, also for ones this version doesn't have.
+    var otherModules: [String: OtherModule] = [:]
     public init() {}
 
-    /// A module's saved data in a schema 2 file.
-    private struct SavedModule: Codable, Equatable, Sendable {
+    /// A module's data, and its slot without the configuration, which is in `moduleInstances`.
+    struct OtherModule: Equatable, Sendable {
+        var state = ModuleState()
+        var slot = ModuleSlot()
+    }
+    /// A module's entry under `modules` in a schema 2 file.
+    private struct SavedModule: Codable {
         var state: ModuleState
         var identity: ModuleIdentity?
         var lastRefreshAt: Date?
+        var seenAt: [String: Date]?
     }
     private struct ItemPin: Codable, Equatable, Sendable {
         var moduleID: String
@@ -505,7 +509,7 @@ public struct AppState: Codable, Equatable, Sendable {
         hidesNotePreviews = (try? container.decodeIfPresent(Bool.self, forKey: .storedHidesNotePreviews)) == true
     }
 
-    /// GitHub's data from the module keys. Other modules' data is kept as found. A damaged entry rejects the state,
+    /// Every module's data, pins, and dismissals from the module keys. A damaged entry rejects the state,
     /// so the repository preserves the file instead of dropping cards.
     private mutating func decodeModules(from container: KeyedDecodingContainer<CodingKeys>) throws {
         let github = GitHubModuleID.module
@@ -518,13 +522,27 @@ public struct AppState: Codable, Equatable, Sendable {
                     viewerLogin = saved.identity?.account
                     lastRefreshAt = saved.lastRefreshAt
                 } else {
-                    otherModules[key.stringValue] = try modules.decode(SavedModule.self, forKey: key)
+                    let saved = try modules.decode(SavedModule.self, forKey: key)
+                    otherModules[key.stringValue] = OtherModule(
+                        state: saved.state,
+                        slot: ModuleSlot(
+                            seenAt: saved.seenAt ?? [:], identity: saved.identity, lastRefreshAt: saved.lastRefreshAt))
                 }
             }
         }
-        var itemPins = try container.decodeIfPresent([ItemPin].self, forKey: .itemPins) ?? []
-        var dismissals = try container.decodeIfPresent([ItemDismissal].self, forKey: .itemDismissals) ?? []
-        for pin in itemPins where pin.moduleID == github {
+        for dismissal in try container.decodeIfPresent([ItemDismissal].self, forKey: .itemDismissals) ?? [] {
+            if dismissal.moduleID == github {
+                dismissedIDs.append(dismissal.itemID)
+            } else {
+                otherModules[dismissal.moduleID, default: .init()].slot.dismissedItemIDs.append(dismissal.itemID)
+            }
+        }
+        for pin in try container.decodeIfPresent([ItemPin].self, forKey: .itemPins) ?? [] {
+            guard pin.moduleID == github else {
+                otherModules[pin.moduleID, default: .init()].slot.pins
+                    .append(ModulePin(itemID: pin.itemID, data: pin.data))
+                continue
+            }
             // A number GitHub never gives is left out, as below.
             if case .object(let data)? = pin.data, case .number(let number)? = data["number"],
                 number < 1 || number > Double(Int32.max)
@@ -537,11 +555,6 @@ public struct AppState: Codable, Equatable, Sendable {
             }
             pins.append(reference)
         }
-        dismissedIDs = dismissals.filter { $0.moduleID == github }.map(\.itemID)
-        itemPins.removeAll { $0.moduleID == github }
-        dismissals.removeAll { $0.moduleID == github }
-        otherItemPins = itemPins
-        otherItemDismissals = dismissals
     }
 
     /// GitHub's entry under `modules`, typed so its dates are written as the rest of the file's are.
@@ -570,11 +583,24 @@ public struct AppState: Codable, Equatable, Sendable {
                 state: .init(version: GitHubModuleState.version, data: GitHubModuleState(pullRequests: pullRequests)),
                 identity: viewerLogin.map(ModuleIdentity.init), lastRefreshAt: lastRefreshAt),
             forKey: ModuleKey(stringValue: github))
-        for (id, saved) in otherModules { try modules.encode(saved, forKey: ModuleKey(stringValue: id)) }
-        let githubPins = pins.map(\.modulePin).map { ItemPin(moduleID: github, itemID: $0.itemID, data: $0.data) }
-        try container.encode(otherItemPins + githubPins, forKey: .itemPins)
-        try container.encode(
-            otherItemDismissals + dismissedIDs.map { ItemDismissal(moduleID: github, itemID: $0) }, forKey: .itemDismissals)
+        var itemPins = pins.map(\.modulePin).map { ItemPin(moduleID: github, itemID: $0.itemID, data: $0.data) }
+        var dismissals = dismissedIDs.map { ItemDismissal(moduleID: github, itemID: $0) }
+        for (id, module) in otherModules.sorted(by: { $0.key < $1.key }) {
+            let slot = module.slot
+            // Dates are written in whole seconds; rounded up, what was seen still counts as seen.
+            let seenAt = slot.seenAt.mapValues {
+                Date(timeIntervalSinceReferenceDate: $0.timeIntervalSinceReferenceDate.rounded(.up))
+            }
+            try modules.encode(
+                SavedModule(
+                    state: module.state, identity: slot.identity, lastRefreshAt: slot.lastRefreshAt,
+                    seenAt: seenAt.isEmpty ? nil : seenAt),
+                forKey: ModuleKey(stringValue: id))
+            itemPins += slot.pins.map { ItemPin(moduleID: id, itemID: $0.itemID, data: $0.data) }
+            dismissals += slot.dismissedItemIDs.map { ItemDismissal(moduleID: id, itemID: $0) }
+        }
+        try container.encode(itemPins, forKey: .itemPins)
+        try container.encode(dismissals, forKey: .itemDismissals)
     }
 
     public func encode(to encoder: any Encoder) throws {

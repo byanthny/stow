@@ -23,9 +23,6 @@ final class ModuleRun {
     /// The account the module reads as while it differs from the one this profile uses. Cleared when it reads as the
     /// profile's account again, or when the person chooses to use the current account here.
     var mismatch: ModuleIdentity?
-    /// Pins, dismissals and saved state of a module the state file has no place for yet.
-    var slot = ModuleSlot()
-    var state = ModuleState()
     /// The cards last drawn, and what they were drawn from.
     @ObservationIgnored var drawn: (inputs: ModuleInputs, cards: [BoardCard])?
     /// Details fetched this session, with the newest refresh asked for by then.
@@ -84,7 +81,7 @@ struct BoardCardSection: Identifiable {
 
 extension AppStore {
     /// GitHub when it's on, then the other modules this app has that are on.
-    var enabledModules: [String] { AppStore.moduleIDs.filter(isModuleOn) }
+    var enabledModules: [String] { moduleIDs.filter(isModuleOn) }
 
     func run(of moduleID: String) -> ModuleRun { moduleRuns[moduleID] ?? ModuleRun() }
 
@@ -100,19 +97,13 @@ extension AppStore {
         return name
     }
 
-    /// What the host holds for the module. GitHub's is in the saved state's own keys.
-    func slot(of moduleID: String) -> ModuleSlot {
-        if moduleID == GitHubModuleID.module { return base.githubSlot }
-        var slot = run(of: moduleID).slot
-        slot.configuration =
-            base.moduleInstances.first { $0.moduleID == moduleID }?.configuration ?? slot.configuration
-        return slot
-    }
+    /// What the host holds for the module.
+    func slot(of moduleID: String) -> ModuleSlot { base.slot(of: moduleID) }
 
     func updateSlot(of moduleID: String, _ change: (inout ModuleSlot) -> Void) {
         var slot = slot(of: moduleID)
         change(&slot)
-        if moduleID == GitHubModuleID.module { base.githubSlot = slot } else { run(of: moduleID).slot = slot }
+        base.setSlot(slot, of: moduleID)
     }
 
     private func request(for moduleID: String, revision: UInt64 = 0) throws -> ModuleRequest {
@@ -120,8 +111,7 @@ extension AppStore {
         let slot = slot(of: moduleID)
         return ModuleRequest(
             instanceID: run.instanceID, revision: revision, configuration: slot.configuration,
-            data: ModuleData(
-                state: moduleID == GitHubModuleID.module ? try base.githubState() : run.state, memory: run.memory),
+            data: ModuleData(state: try base.moduleState(of: moduleID), memory: run.memory),
             pins: slot.pins, facetSelections: slot.facetSelections, expectedIdentity: slot.identity,
             isStale: run.isStale)
     }
@@ -129,7 +119,7 @@ extension AppStore {
     /// Keeps a module's new data, and drops the seen dates of cards that aren't saved any more.
     func keep(_ data: ModuleData, of moduleID: String) throws {
         let run = run(of: moduleID)
-        if moduleID == GitHubModuleID.module { try base.setGitHubState(data.state) } else { run.state = data.state }
+        try base.setModuleState(data.state, of: moduleID)
         run.memory = data.memory
         let seenAt = slot(of: moduleID).seenAt
         guard !seenAt.isEmpty else { return }
@@ -150,7 +140,7 @@ extension AppStore {
     /// The same for every module that's on or has saved cards.
     func followInEveryModule(_ change: ModuleChange) {
         let on = Set(enabledModules)
-        for id in AppStore.moduleIDs
+        for id in moduleIDs
         where on.contains(id) || (id == GitHubModuleID.module && !base.pullRequests.isEmpty) {
             follow(change, in: id)
         }
@@ -171,7 +161,7 @@ extension AppStore {
         let isGitHub = moduleID == GitHubModuleID.module
         let inputs = ModuleInputs(
             github: isGitHub ? base.githubInputs : nil, slot: isGitHub ? nil : slot(of: moduleID),
-            state: isGitHub ? nil : run.state, memory: run.memory, isStale: run.isStale)
+            state: isGitHub ? nil : try? base.moduleState(of: moduleID), memory: run.memory, isStale: run.isStale)
         if let drawn = run.drawn, drawn.inputs == inputs { return drawn.cards }
         let pinned = Set(slot(of: moduleID).pins.map(\.itemID))
         let board: ModuleBoard
@@ -200,8 +190,7 @@ extension AppStore {
     private var dismissedItems: Set<ModuleItemKey> {
         Set(
             enabledModules.flatMap { id in
-                let dismissed = id == GitHubModuleID.module ? base.dismissedIDs : run(of: id).slot.dismissedItemIDs
-                return dismissed.map { ModuleItemKey(moduleID: id, itemID: $0) }
+                base.dismissedItemIDs(of: id).map { ModuleItemKey(moduleID: id, itemID: $0) }
             })
     }
 
@@ -315,13 +304,19 @@ extension AppStore {
 
     /// Every module's dismissed items, also while it's off, with the titles Stow still knows.
     var dismissedCards: [(item: ModuleItemKey, title: String)] {
-        AppStore.moduleIDs.flatMap { id -> [(item: ModuleItemKey, title: String)] in
+        moduleIDs.flatMap { id -> [(item: ModuleItemKey, title: String)] in
             let dismissed = slot(of: id).dismissedItemIDs
             guard !dismissed.isEmpty else { return [] }
-            let titles = Dictionary(
-                drawnCards(of: id).map { ($0.card.id, $0.card.title) }, uniquingKeysWith: { first, _ in first })
+            let titles = Dictionary(knownTitles(of: id), uniquingKeysWith: { first, _ in first })
             return dismissed.map { (ModuleItemKey(moduleID: id, itemID: $0), titles[$0] ?? $0) }
         }
+    }
+
+    /// The titles of a module's cards by item ID. A module that's off draws nothing, so its last cards answer.
+    private func knownTitles(of moduleID: String) -> [(String, String)] {
+        if isModuleOn(moduleID) { return drawnCards(of: moduleID).map { ($0.card.id, $0.card.title) } }
+        if moduleID == GitHubModuleID.module { return base.pullRequests.map { ($0.reference.id, $0.title) } }
+        return (run(of: moduleID).drawn?.cards ?? []).map { ($0.card.id, $0.card.title) }
     }
 }
 
@@ -384,7 +379,7 @@ struct OptionalModule: Identifiable {
 extension AppStore {
     /// Every module but GitHub, on or off, in the board's order. One the host refused isn't listed.
     var optionalModules: [OptionalModule] {
-        AppStore.moduleIDs.compactMap { id in
+        moduleIDs.compactMap { id in
             guard id != GitHubModuleID.module, let manifest = manifest(of: id) else { return nil }
             return OptionalModule(id: id, name: name(of: id), manifest: manifest)
         }
@@ -770,9 +765,7 @@ extension AppStore {
 
     /// What a card's badge shows, counting what others added since the card was last seen.
     func badge(for card: BoardCard) -> BadgeSummary? {
-        let seenAt =
-            card.moduleID == GitHubModuleID.module ? base.reviewSeenAt : run(of: card.moduleID).slot.seenAt
-        return card.card.badge?.summary(seenAt: seenAt[card.card.id])
+        card.card.badge?.summary(seenAt: base.seenAt(card.card.id, of: card.moduleID))
     }
 
     func pin(_ pin: ModulePin, in moduleID: String) {

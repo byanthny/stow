@@ -44,6 +44,16 @@ After restoring, reopen notes in external editors using **Show Markdown file**. 
 
 For unreadable normal state, use the separate flow in [privacy and recovery](privacy.md). Resolve unsaved-change errors before relying on a backup or transfer.
 
+## Go back to 0.9
+
+Stow 1.0 saves `state.json` in a newer format that 0.9 doesn't open. The first save keeps the old file beside it as `state.json.schema1-<UUID>.backup`. Each profile has its own. To go back:
+
+1. In Stow 1.0, choose **Make plain note…** for each note you made secure since the update. Then quit Stow.
+2. In the profile's data folder, move `state.json` somewhere safe and rename a copy of the `.schema1-` file to `state.json`.
+3. Open Stow 0.9.
+
+Notes come from their files, so what you wrote or deleted since the update stays that way. Settings, pins, links, colors, and window places go back to how they were. If you restored a backup since the update, the notes from before that restore come back instead, and the newer ones stay in the `notes-<UUID>` folder.
+
 ## Limits
 
 Only managed note files are live. Exported notes and configs remain copies; full backups are snapshots, not merges. Choosing a different managed folder and automatic cloud or cross-device synchronization are not implemented. External editing support is not a cloud-sync guarantee.

@@ -8,13 +8,13 @@ import StowSampleExtension
 /// What only GitHub needs: finding `gh`, asking before using its login, and its settings. Its cards, pins, details
 /// and refreshes go through the same code as every module's.
 extension AppStore {
-    /// GitHub, then the other modules this app has, in the order the board shows them.
+    /// GitHub, then the modules Stow is built with, in the order the board shows them.
     static let moduleIDs = [GitHubModuleID.module] + BuiltInModules.all.map(\.descriptor.id)
 
     /// Every module this app has. GitHub's draws its saved cards even without a client.
     func makeModules() -> ModuleHost {
         let github: [any StowModule] = [GitHubModule(client: githubClient)]
-        return ModuleHost(modules: github + BuiltInModules.all)
+        return ModuleHost(modules: github + otherModules)
     }
 
     func configureGitHub() {

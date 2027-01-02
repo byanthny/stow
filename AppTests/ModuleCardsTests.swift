@@ -1,5 +1,6 @@
 import Foundation
 import StowCore
+import StowExtensionSDK
 import StowGitHub
 import XCTest
 
@@ -123,7 +124,48 @@ final class ModuleCardsTests: XCTestCase {
         XCTAssertEqual(store.boardCards.map(\.card.title), ["Synthetic ready card"])
     }
 
+    func testAnotherModulesCardsPinsAndDismissalsComeBackAfterAQuit() async throws {
+        let folder = try makeFolder()
+        let stateURL = folder.appendingPathComponent("state.json")
+        let id = ReadingsModule.id
+        func makeStore() async -> AppStore {
+            let store = AppStore(stateURL: stateURL, accessoryProviders: [], modules: [ReadingsModule()])
+            await store.start()
+            return store
+        }
+        let first = await makeStore()
+        first.setModule(id, on: true)
+        await first.refreshNow(id)
+        XCTAssertEqual(first.cards(in: id).map(\.card.title), ["one", "two", "three"])
+        first.togglePin(try XCTUnwrap(first.boardCards.first { $0.card.id == "three" }))
+        first.dismiss(ModuleItemKey(moduleID: id, itemID: "two"))
+        first.stop()
+        let saved = await first.saveAndClose()
+        XCTAssertTrue(saved)
+
+        let second = await makeStore()
+        XCTAssertEqual(second.cards(in: id).map(\.card.title), ["three", "one"])
+        XCTAssertEqual(second.cards(in: id).map(\.isPinned), [true, false])
+        XCTAssertEqual(second.dismissedCards.map(\.title), ["two"])
+        // Off, it draws nothing, also not for the names in Settings.
+        second.setModule(id, on: false)
+        XCTAssertTrue(second.boardCards.isEmpty)
+        second.stop()
+        _ = await second.saveAndClose()
+        let third = await makeStore()
+        XCTAssertEqual(third.dismissedCards.map(\.item.itemID), ["two"])
+        XCTAssertNil(third.run(of: id).drawn)
+        third.stop()
+    }
+
     // MARK: helpers
+
+    private func makeFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StowCards-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
 
     private func card(_ number: Int, _ title: String) -> PullRequestSnapshot {
         PullRequestSnapshot(
@@ -150,10 +192,7 @@ final class ModuleCardsTests: XCTestCase {
     private func startStore(
         answer: (@Sendable (Int, [PullRequestSnapshot]) -> GitHubRefreshResult)? = nil
     ) async throws -> (AppStore, ReadyClient) {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StowCards-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
-        let stateURL = folder.appendingPathComponent("state.json")
+        let stateURL = try makeFolder().appendingPathComponent("state.json")
         var state = AppState()
         state.githubEnabled = true
         state.pullRequests = [ready]
@@ -171,6 +210,28 @@ final class ModuleCardsTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(10))
         }
         return false
+    }
+}
+
+/// Three cards kept as the module's saved data.
+private struct ReadingsModule: StowModule {
+    static let id = "org.example.readings"
+    let descriptor = AccessoryDescriptor.module(id: id, name: "Readings")
+    let manifest = ModuleManifest(
+        enableTitle: "Show readings", summary: "Synthetic readings.",
+        refresh: RefreshPolicy(intervalSeconds: 3_600, timeoutSeconds: 10),
+        sections: [ModuleSectionSpec(id: id, title: "Readings")])
+
+    func refresh(_ request: ModuleRequest) async throws -> ModuleRefreshResult {
+        ModuleRefreshResult(
+            revision: request.revision,
+            data: ModuleData(state: ModuleState(data: try JSONValue(encoding: ["one", "two", "three"]))))
+    }
+
+    func render(_ request: ModuleRequest) throws -> ModuleBoard {
+        let names = (try? request.data.state.data.decoded(as: [String].self)) ?? []
+        return ModuleBoard(
+            cards: names.map { ModuleCard(id: $0, sectionID: Self.id, title: $0, isStale: request.isStale) })
     }
 }
 
