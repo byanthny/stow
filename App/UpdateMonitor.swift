@@ -3,7 +3,7 @@ import Observation
 import StowCore
 import StowUpdates
 
-/// Settings → Updates: daily checks while on, Check for updates… on request, and the board notice.
+/// Settings → General → Check for updates: daily checks while on, Check for updates… on request, and the board notice.
 @MainActor @Observable
 final class UpdateMonitor {
     /// Asks GitHub for Stow's releases; tests replace it.

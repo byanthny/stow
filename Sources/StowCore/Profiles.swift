@@ -237,9 +237,9 @@ public struct ProfileIndex: Codable, Equatable, Sendable {
     public var lastActiveID: UUID?
     public var seenIDs: [UUID] = []
     public var alwaysShowProfileName = false
-    /// Settings → Updates, which applies to every profile.
+    /// Settings → General → Check for updates, which applies to every profile.
     public var updates = UpdateSettings()
-    /// Settings → Desktop, which applies to every profile.
+    /// The desktop settings in Settings → General, which apply to every profile.
     public var desktop = DesktopSettings()
 
     public init() {}

@@ -233,7 +233,10 @@ final class ProfileSession: NSObject, NSWindowDelegate {
             settingsWindow = window
         }
         applySettingsLevel()
+        let isOpening = settingsWindow?.isVisible == false
         settingsWindow?.makeKeyAndOrderFront(nil)
+        // AppKit starts a new window in its first field, which is the search.
+        if isOpening { settingsWindow?.makeFirstResponder(nil) }
         NSApp.activate(ignoringOtherApps: true)
     }
 

@@ -390,12 +390,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         manager?.session(owning: window)?.windowDidMove(notification)
     }
 
-    /// New secure note… shows only while the active profile has secure notes on.
+    /// New secure note… shows only while the active profile has secure notes on, and the refresh while a module is on.
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        guard item.action == #selector(newSecureNote) else { return true }
-        let enabled = manager?.activeSession?.store.secureNotesEnabled == true
-        item.isHidden = !enabled
-        return enabled
+        let store = manager?.activeSession?.store
+        let isOn: Bool
+        switch item.action {
+        case #selector(newSecureNote): isOn = store?.secureNotesEnabled == true
+        case #selector(refresh): isOn = store?.enabledModules.isEmpty == false
+        default: return true
+        }
+        item.isHidden = !isOn
+        return isOn
     }
 
     @objc func showBoard() { manager?.activeSession?.showBoard() }
@@ -420,7 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task { await store.refreshBoard() }
     }
     @objc func showSettings() { manager?.activeSession?.showSettings() }
-    /// Asks GitHub now, with Settings → Updates on or off, and says what it found.
+    /// Asks GitHub now, with daily checks on or off, and says what it found.
     @objc func checkForUpdates() {
         guard let updates = manager?.updates else { return }
         Task { await updates.checkAndReport() }

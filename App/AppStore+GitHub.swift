@@ -56,7 +56,7 @@ extension AppStore {
         if enabled { runOwned { await $0.refresh() } }
     }
 
-    /// Settings → GitHub → Keep pull requests you’ve reviewed. Turning it off drops those cards at once; the refresh
+    /// Settings → Modules → Keep pull requests you’ve reviewed. Turning it off drops those cards at once; the refresh
     /// it starts adds them when turned on.
     func setKeepsReviewedPullRequests(_ keeps: Bool) {
         guard keeps != base.keepsReviewedPullRequests else { return }
@@ -66,7 +66,7 @@ extension AppStore {
         runOwned { await $0.refresh() }
     }
 
-    /// Settings → Board → Keep merged and closed. A shorter time takes cards already past it off the board at once.
+    /// Settings → Modules → Keep merged and closed. A shorter time takes cards already past it off the board at once.
     func setTerminalCardKeepTime(_ keepTime: TerminalCardKeepTime) {
         guard keepTime != base.terminalCardKeepTime else { return }
         base.terminalCardKeepTime = keepTime

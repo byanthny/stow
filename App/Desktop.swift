@@ -4,7 +4,7 @@ import Observation
 import ServiceManagement
 import StowCore
 
-/// Settings → Desktop: open at login, the menu bar item, and the quick-note shortcut, for every profile.
+/// Settings → General: open at login, the menu bar item, and the quick-note shortcut, for every profile.
 @MainActor @Observable
 final class DesktopController {
     private(set) var settings = DesktopSettings()

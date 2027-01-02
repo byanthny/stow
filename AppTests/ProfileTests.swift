@@ -125,6 +125,21 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(settings.level, .normal, "So does deleting its note")
     }
 
+    func testOpeningSettingsStartsNoTextEntry() async throws {
+        let folder = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await seed(folder)
+        let manager = makeManager(folder)
+        defer { stop(manager) }
+        let started = await manager.start()
+        XCTAssertTrue(started)
+        let session = try XCTUnwrap(manager.activeSession)
+        session.showSettings()
+        let settings = try XCTUnwrap(session.settingsWindow)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(settings.firstResponder is NSText, "The search waits for a click or ⌘F")
+    }
+
     func testTwoProfilesStayIsolated() async throws {
         let folder = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -1718,6 +1733,26 @@ final class ProfileTests: XCTestCase {
             "Refresh board in Work")
     }
 
+    func testRefreshShowsInTheFileMenuOnlyWhileAModuleIsOn() async throws {
+        let folder = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await seed(folder)
+        let app = try await makeApp(folder)
+        defer { stop(app) }
+        let store = try XCTUnwrap(app.store)
+        let refresh = try XCTUnwrap(menu("File", in: app).items.first { $0.action == #selector(AppDelegate.refresh) })
+
+        XCTAssertFalse(app.validateMenuItem(refresh), "⌘R does nothing with every module off")
+        XCTAssertTrue(refresh.isHidden)
+        store.setModule(SyntheticModule.id, on: true)
+        XCTAssertTrue(app.validateMenuItem(refresh))
+        XCTAssertFalse(refresh.isHidden)
+        store.setModule(SyntheticModule.id, on: false)
+        XCTAssertFalse(app.validateMenuItem(refresh))
+        store.base.githubEnabled = true
+        XCTAssertTrue(app.validateMenuItem(refresh))
+    }
+
     func testDockMenuListsProfilesWithState() async throws {
         let folder = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -2699,7 +2734,7 @@ final class ProfileTests: XCTestCase {
             defer { stop(manager) }
             let opened = await manager.start()
             XCTAssertTrue(opened)
-            // Settings → Updates → Check for updates reads this.
+            // Settings → General → Check for updates reads this.
             XCTAssertFalse(manager.updates.settings.checksForUpdates)
             // A launch check would have run by now. None does, the board offers nothing, and nothing is saved.
             try await Task.sleep(for: .milliseconds(200))

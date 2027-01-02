@@ -43,7 +43,7 @@ final class AccessibilityAuditTests: XCTestCase {
             app.buttons["Settings"].click()
             let settings = app.windows["Stow settings"]
             XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings did not open")
-            XCTAssertTrue(settings.checkBoxes["Show pull requests"].exists, "Settings controls are not visible")
+            XCTAssertTrue(settings.checkBoxes["Check for updates"].exists, "Settings controls are not visible")
             try closeBoard(app)
             try audit(settings, in: app)
         }
